@@ -5,6 +5,9 @@
 // Run as `fakeagent -state FILE`, or under an agent's name (claude, codex, agy, pi) through a symlink with
 // any arguments, as baton add --spawn starts it; then the control file is $HOME/fakeagent/$MAESTRO_MEMBER.
 //
+// Every line it receives is appended to the control file plus ".log", with the time, the status it last
+// reported and how many milliseconds before: "unixms<TAB>state<TAB>ms<TAB>line".
+//
 // A control file holds one line: a status word, then optionally kind=K, progress=N and msg=free text, last.
 package main
 
@@ -44,14 +47,20 @@ func main() {
 		}
 		close(lines)
 	}()
-	last := ""
+	last, lastAt := "", time.Now()
 	var busyUntil time.Time
 	report := func(payload string) {
 		if payload != last {
 			fmt.Printf("\x1b]7501;%s\x07[state] %s\n", payload, payload)
-			last = payload
+			last, lastAt = payload, time.Now()
 		}
 	}
+	received, err := os.OpenFile(state+".log", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "fakeagent:", err)
+		os.Exit(2)
+	}
+	defer received.Close()
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
 	for {
@@ -66,6 +75,8 @@ func main() {
 				return
 			}
 			fmt.Printf("> %s\n", l)
+			word, _, _ := strings.Cut(strings.TrimPrefix(last, "state="), ":")
+			fmt.Fprintf(received, "%d\t%s\t%d\t%s\n", time.Now().UnixMilli(), word, time.Since(lastAt).Milliseconds(), l)
 			report("state=working")
 			busyUntil = time.Now().Add(turn)
 		case <-tick.C:
