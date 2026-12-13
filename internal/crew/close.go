@@ -3,12 +3,7 @@ package crew
 import (
 	"context"
 	"fmt"
-
-	"github.com/progamesigner/maestro/internal/hc"
 )
-
-// labelRole marks terminals Maestro itself runs for a crew, such as its courier.
-const labelRole = "maestro.role"
 
 // Close marks a crew closed in its document and in maestro-index. Only the lead or You may close it.
 // Closing a closed crew again is not an error, so `baton close --cleanup` can be rerun.
@@ -49,9 +44,4 @@ func (s *Store) Close(ctx context.Context, id, by string) (*Crew, error) {
 	}
 	c.Closed = true
 	return &c, nil
-}
-
-// Couriers lists the live terminals Maestro started for a crew's delivery. Member agents are never among them.
-func Couriers(ctx context.Context, t hc.Terminals, id string) ([]hc.Terminal, error) {
-	return t.List(ctx, map[string]string{LabelCrew: id, labelRole: "courier"})
 }

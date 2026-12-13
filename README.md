@@ -9,7 +9,7 @@ Maestro has two parts:
 
 The names come from an orchestra. The maestro does not play; it reads the score and cues each player. The baton is also a relay baton: `baton pass` hands the lead to someone else.
 
-> Status: early. `baton` can start a crew, add members, post and deliver, read, pass the lead, take leases and install the git hook. The courier, `baton wait`, worktrees, remote outboxes and the panel come next. Nothing is released yet.
+> Status: early. `baton` can start a crew, add members, post and deliver, read, pass the lead, take leases and install the git hook. `baton init` also starts a courier terminal that delivers posts as members go idle, and `baton wait` blocks until new posts arrive. Worktrees, remote outboxes and the panel come next. Nothing is released yet.
 
 ## How it works
 
@@ -102,7 +102,8 @@ baton read [N] [--me] [--since N] [--json]
 baton status                  baton pass NAME
 baton lease GLOB [--ttl D]    baton unlease [GLOB]
 baton hook install|uninstall  baton lease check --staged
-baton wait [--since N] *      baton courier *          baton outbox wait *
+baton wait [--since N] [--me] baton wait --changed TOKEN
+baton courier                 baton outbox wait *
 baton task add|claim|done *   baton diff NAME *        baton kill|revive NAME *
 baton close [--cleanup] *     baton snapshot --json *
 ```

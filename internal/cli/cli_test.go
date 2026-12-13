@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,9 +31,15 @@ func newHarness(t *testing.T) *harness {
 func (h *harness) run(args ...string) (string, string, int) {
 	h.t.Helper()
 	var out, errb bytes.Buffer
-	e := Env{
+	code := Run(context.Background(), h.with(&out, &errb), args)
+	return out.String(), errb.String(), code
+}
+
+// with returns the Env of a test run that writes to stdout and stderr.
+func (h *harness) with(stdout, stderr io.Writer) Env {
+	return Env{
 		Getenv: func(k string) string { return h.env[k] },
-		Stdout: &out, Stderr: &errb, Executable: "/opt/maestro/bin/baton",
+		Stdout: stdout, Stderr: stderr, Executable: "/opt/maestro/bin/baton",
 		Now:  func() time.Time { return time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC) },
 		Dial: func(context.Context, string) (hc.Full, func(), error) { return h.core, func() {}, nil },
 		Git: func(ctx context.Context, args ...string) (string, error) {
@@ -42,8 +49,6 @@ func (h *harness) run(args ...string) (string, string, int) {
 			return string(b), err
 		},
 	}
-	code := Run(context.Background(), e, args)
-	return out.String(), errb.String(), code
 }
 
 func (h *harness) ok(args ...string) string {
