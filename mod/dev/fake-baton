@@ -3,7 +3,9 @@
 
   fake-baton use busy|empty|needs|longpost|overflow   switch the fixture (times move to now)
   fake-baton fail core|missing-crew|off               make snapshot fail like baton would
+  fake-baton fail no-give                             answer task give like a baton without it
   fake-baton log                                      the actions the panel ran
+  fake-baton say FROM "@you text"                     a member posts (a post to you becomes a need)
 
 Everything else follows the panel contract in docs/panel.md. State lives in $FAKE_BATON_STATE,
 else dev/.state next to this script.
@@ -101,20 +103,27 @@ def drop_needs(s, keep):
     s["needs_you"] = [n for n in s["needs_you"] if keep(n)]
 
 
-def cue(s, text):
+def cue(s, text, sender=None):
     to = re.findall(r"@([\w.-]+)", text)
     if not to:
         sys.exit('baton: name someone: baton cue "@name text", or @all')
     if "all" in to:
         to = [m["name"] for m in s["members"]]
     seq = s["last_seq"] + 1
-    s["posts"].append({"seq": seq, "from": s["me"], "to": to, "text": text, "att": "", "size": 0, "at": iso(now())})
+    s["posts"].append({"seq": seq, "from": sender or s["me"], "to": to, "text": text, "att": "", "size": 0, "at": iso(now())})
     s["posts"] = s["posts"][-100:]
     s["last_seq"] = seq
     for m in s["members"]:
         if m["name"] in to and m["status"] not in ("idle", "done"):
             m["undelivered"] += 1
-    drop_needs(s, lambda n: n["type"] != "post" and not (n["type"] == "idle" and n["member"] in to))
+    if sender:
+        if s["me"] in to:
+            p = s["posts"][-1]
+            s["needs_you"].append({"type": "post", "seq": seq, "from": sender, "text": text, "since": p["at"]})
+            rank = {"blocked": 0, "post": 1, "idle": 2, "error": 3}
+            s["needs_you"].sort(key=lambda n: rank[n["type"]])
+    else:
+        drop_needs(s, lambda n: n["type"] != "post" and not (n["type"] == "idle" and n["member"] in to))
     print(f"posted #{seq}")
 
 
@@ -124,7 +133,7 @@ def main(argv):
         return 2
     cmd, rest = argv[0], argv[1:]
     os.makedirs(STATE, exist_ok=True)
-    if cmd not in ("snapshot", "wait", "use", "fail", "log", "peek"):
+    if cmd not in ("snapshot", "wait", "use", "fail", "log", "say", "peek"):
         with open(LOG, "a") as f:
             f.write(json.dumps(argv) + "\n")
     flags, pos = parse(rest)
@@ -225,6 +234,31 @@ def main(argv):
                  "  ✓ 12 tests passed", "\x1b]0;title\x07$ "]
         print(json.dumps({"member": m["name"], "terminal": m["terminal"], "status": m["status"], "lines": lines[-n:]}))
         return 0
+    elif cmd == "say":
+        cue(s, " ".join(pos[1:]), sender=pos[0])
+    elif cmd == "close":
+        cid, title = s["crew"]["id"], s["crew"]["title"]
+        s["crews"] = [c for c in s["crews"] if c["id"] != cid]
+        s.update(crew=None, members=[], needs_you=[], posts=[], last_seq=0, tasks=[], leases=[])
+        print(f"Crew {cid} ({title}) is closed.")
+        if "cleanup" in flags:
+            print("Stopped courier t99.\nWorktrees members used; remove each once its work is merged or saved:")
+            print("  git worktree remove .worktrees/engineer")
+        print("Left running: pm (t2), engineer (t3). Stop them yourself once their work is saved.")
+    elif cmd == "task" and pos and pos[0] == "give" and os.path.exists(FAIL) and open(FAIL).read().strip() == "no-give":
+        print('baton: usage: baton task add "title" [--to NAME] | claim N | done N [--note TEXT] | drop N | list [--json]', file=sys.stderr)
+        return 2
+    elif cmd == "task" and pos and pos[0] == "give":
+        tid, name = int(pos[1]), pos[2]
+        t = next((t for t in s["tasks"] if t["id"] == tid), None)
+        if not t or t["state"] != "open":
+            print(f"baton: task {tid} is not open", file=sys.stderr)
+            return 1
+        member(s, name)
+        t.update(owner=name, state="claimed", updated=iso(now()))
+        member(s, name)["task"] = tid
+        drop_needs(s, lambda n: not (n["type"] == "idle" and n["member"] == name))
+        cue(s, f"@{name} task #{tid}: {t['title']}")
     elif cmd == "pass":
         name = pos[0]
         if name != s["me"]:

@@ -210,7 +210,8 @@
       "type": "blocked",
       "member": "db",
       "kind": "permission",
-      "msg": "run migrations on staging"
+      "msg": "run migrations on staging",
+      "since": "2026-12-13T10:30:00Z"
     },
     {
       "type": "idle",
@@ -225,7 +226,8 @@
     {
       "type": "error",
       "member": "docs",
-      "msg": "terminal ended"
+      "msg": "terminal ended",
+      "since": "2026-12-13T10:51:00Z"
     }
   ],
   "posts": [
