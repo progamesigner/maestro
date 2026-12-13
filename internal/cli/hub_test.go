@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -187,5 +188,25 @@ func TestHubRefusesToActOnMembersItCannotSee(t *testing.T) {
 	}
 	if out := h.ok("close"); !strings.Contains(out, "far (on box, status unknown)") {
 		t.Fatalf("close said:\n%s", out)
+	}
+}
+
+// Under a hub, close --cleanup asks the hub's git about a hub member's worktree, not this machine's.
+func TestHubCleanupAsksTheHubAboutWorktrees(t *testing.T) {
+	h, id := hubHarness(t)
+	h.core.AddTerminal("vps/t5", map[string]string{"maestro.crew": id})
+	wt := crew.Member{Name: "wt", Agent: "codex", Mode: crew.Worktree, Terminal: "t5", Cwd: "/srv/shop/.worktrees/wt"}
+	if _, err := (&crew.Store{Core: h.core}).Add(context.Background(), id, wt); err != nil {
+		t.Fatal(err)
+	}
+	h.core.ExecFunc = func(_ context.Context, s hc.ExecSpec) (hc.ExecResult, error) {
+		if s.On == "vps" && slices.Contains(s.Argv, "rev-parse") {
+			return hc.ExecResult{Stdout: []byte("/srv/shop/.worktrees/wt\n/srv/shop/.git/worktrees/wt\n/srv/shop/.git\n")}, nil
+		}
+		return hc.ExecResult{Code: 1}, nil
+	}
+	out := h.ok("close", "--cleanup")
+	if want := "on vps: git -C '/srv/shop' worktree remove '/srv/shop/.worktrees/wt'"; !strings.Contains(out, want) {
+		t.Fatalf("close lacks %q:\n%s", want, out)
 	}
 }

@@ -113,6 +113,9 @@ func (r *runner) worktreeRemovals(c *crew.Crew) []string {
 			}
 			cwd = t.Cwd
 		}
+		if machine == "" {
+			machine = r.Getenv("MAESTRO_HUB") // its folder is on the hub, which this connection reaches
+		}
 		cmd, ok, err := r.linkedWorktree(machine, cwd)
 		if err != nil && machine != "" {
 			fmt.Fprintf(r.Stdout, "Could not ask %s about the worktree of %s at %s (%v); check it there by hand.\n", machine, n, cwd, err)
