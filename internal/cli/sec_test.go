@@ -2,6 +2,8 @@ package cli
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -168,5 +170,34 @@ func TestRemoveDecidesTheKillFromTheWrite(t *testing.T) {
 	h.core.BeforeSet = nil
 	if got, _ := h.core.Get(context.Background(), addr); got.State != "live" {
 		t.Fatalf("remove refused, but ended the new lead's agent: %s", got.State)
+	}
+}
+
+func TestClaudeHookRefusesALinkOutOfTheRepository(t *testing.T) {
+	global := filepath.Join(t.TempDir(), "settings.json")
+	os.WriteFile(global, []byte("{}\n"), 0o644)
+	for name, plant := range map[string]func(dir string){
+		"file link": func(dir string) {
+			os.MkdirAll(filepath.Join(dir, ".claude"), 0o755)
+			os.Symlink(global, filepath.Join(dir, ".claude/settings.local.json"))
+		},
+		"dangling link": func(dir string) {
+			os.MkdirAll(filepath.Join(dir, ".claude"), 0o755)
+			os.Symlink(filepath.Join(filepath.Dir(global), "new.json"), filepath.Join(dir, ".claude/settings.local.json"))
+		},
+		"folder link": func(dir string) { os.Symlink(filepath.Dir(global), filepath.Join(dir, ".claude")) },
+	} {
+		h := newHarness(t)
+		h.git("init", "-q")
+		plant(h.dir)
+		if _, errs, code := h.run("hook", "install", "--claude"); code != 1 || !strings.Contains(errs, "outside the repository") {
+			t.Errorf("%s: exit %d, %q", name, code, errs)
+		}
+	}
+	if b, _ := os.ReadFile(global); string(b) != "{}\n" {
+		t.Fatalf("wrote the global settings: %s", b)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(global), "new.json")); err == nil {
+		t.Fatal("created a file outside the repository")
 	}
 }
