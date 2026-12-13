@@ -400,7 +400,7 @@ func deliveryNote(p crew.Post, ds []crew.Delivery, idleHint func() string) strin
 	for _, d := range ds {
 		var e *hc.Error
 		switch {
-		case d.Posts > 0 && d.Cursor >= p.Seq:
+		case d.Posts > 0: // its text went in, even when another deliverer took the claim before the cursor moved
 			sent = append(sent, d.Member)
 		case errors.As(d.Err, &e) && (e.Kind == "finished" || e.Kind == "not_found"):
 			waiting = append(waiting, fmt.Sprintf("%s (its terminal has ended; baton revive %[1]s)", d.Member))

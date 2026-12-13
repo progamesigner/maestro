@@ -59,3 +59,13 @@ func TestCueBehindAnotherDelivery(t *testing.T) {
 		t.Fatalf("typed in while another delivery held the engineer: %q", sent)
 	}
 }
+
+// TestCueCountsTextThatWentInAsDelivered: the claim was taken over between the send and the cursor write, so
+// the cursor still sits before the post. The text did go in.
+func TestCueCountsTextThatWentInAsDelivered(t *testing.T) {
+	p := crew.Post{Seq: 3}
+	note := deliveryNote(p, []crew.Delivery{{Member: "engineer", Posts: 1, Status: "idle", Cursor: 2}}, func() string { return "" })
+	if note != " Delivered to engineer." {
+		t.Fatalf("note = %q", note)
+	}
+}
