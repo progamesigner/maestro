@@ -12,6 +12,15 @@ import (
 // ensureHooks installs the git lease hooks in the repository that holds dir, and with claude the Claude Code
 // hook too, unless they are there already. It tells w what it did. Failures are warnings: the crew still runs.
 func (r *runner) ensureHooks(dir string, claude bool, w io.Writer) {
+	if hub := r.Getenv("MAESTRO_HUB"); hub != "" {
+		// dir is a folder on the hub; this machine's git and files say nothing about it.
+		cmd := "baton hook install"
+		if claude {
+			cmd += " && baton hook install --claude"
+		}
+		fmt.Fprintf(w, "%s is on %s, so no lease hooks were installed from here; leases stay advisory until you run `%s` in it on %[2]s.\n", dir, hub, cmd)
+		return
+	}
 	in := *r
 	in.Stdout = w
 	git := r.Git

@@ -125,7 +125,7 @@ Leases are advisory while an agent edits. They are enforced when it commits and 
 
 `baton hook install` adds a `pre-commit` and a `pre-push` hook to the repository. They reject a commit or push that touches a path another live member holds. An existing hook is kept and still runs.
 
-`baton init --shape` and `baton add --spawn` for a `shared` member install these git hooks in the member's repository when they are missing, and the Claude Code hook too when a shared member runs Claude Code, and say so. `--no-hooks` skips this. Outside a git repository they say that leases stay advisory. Under `core.hooksPath` they install no git hooks and say so in one line, unless that folder's hooks already run `lease check`. With `--json`, `init` says it on standard error.
+`baton init --shape` and `baton add --spawn` for a `shared` member install these git hooks in the member's repository when they are missing, and the Claude Code hook too when a shared member runs Claude Code, and say so. `--no-hooks` skips this. Outside a git repository they say that leases stay advisory. Under `core.hooksPath` they install no git hooks and say so in one line, unless that folder's hooks already run `lease check`. Under `MAESTRO_HUB` the folder is on the hub, so they install nothing and say what to run there. With `--json`, `init` says it on standard error.
 
 The hooks know who is committing from the terminal they run in (`HC_TERMINAL_ID`), or from `MAESTRO_MEMBER`. A commit from a terminal outside the crew, or from outside herdr, goes through unchecked.
 

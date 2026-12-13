@@ -126,3 +126,30 @@ func TestAddUsageNamesNoHooksOnce(t *testing.T) {
 		t.Fatalf("exit %d, usage %q", code, errs)
 	}
 }
+
+func TestHubSpawnLeavesLocalHooksAlone(t *testing.T) {
+	h, _ := hubHarness(t)
+	h.repo(false)
+	// The folder names one on the hub; a local repository at the same path is someone else's.
+	out := h.ok("add", "impl", "--agent", "claude", "--spawn", "--cwd", h.dir)
+	if run := h.core.Runs[len(h.core.Runs)-1]; run.Spec.On != "vps" {
+		t.Fatalf("not a hub spawn: %+v", run.Spec)
+	}
+	if git, claude := h.hooksIn(); git || claude {
+		t.Fatalf("hub spawn installed local hooks: git %v, claude %v", git, claude)
+	}
+	if !strings.Contains(out, "baton hook install") || !strings.Contains(out, "vps") {
+		t.Errorf("add should say how to install the hooks on the hub:\n%s", out)
+	}
+}
+
+func TestHubShapeLeavesLocalHooksAlone(t *testing.T) {
+	h := newHarness(t)
+	h.getwd = h.dir
+	h.repo(false)
+	h.env["MAESTRO_HUB"] = "vps"
+	out, errs, _ := h.run("init", "--shape", "pair", "--title", "Checkout", "--goal", "Ship the cart")
+	if git, claude := h.hooksIn(); git || claude {
+		t.Fatalf("hub shape installed local hooks: git %v, claude %v\n%s%s", git, claude, out, errs)
+	}
+}
