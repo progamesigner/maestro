@@ -73,3 +73,17 @@ func TestFakeAnswersAsTheRealCore(t *testing.T) {
 }
 
 func second[T any](_ T, err error) error { return err }
+
+// TestLocalExecTimeout: as on the real core, a command past its timeout ends with TimedOut and no exit code.
+func TestLocalExecTimeout(t *testing.T) {
+	res, err := LocalExec(t.Context(), hc.ExecSpec{Argv: []string{"sleep", "5"}, Timeout: 0.1})
+	if err != nil || !res.TimedOut || res.Code != -1 {
+		t.Fatalf("exec past its timeout = %+v, %v", res, err)
+	}
+	if res, err := LocalExec(t.Context(), hc.ExecSpec{Argv: []string{"true"}, Timeout: 5}); err != nil || res.TimedOut || res.Code != 0 {
+		t.Fatalf("exec within its timeout = %+v, %v", res, err)
+	}
+	if _, err := LocalExec(t.Context(), hc.ExecSpec{Argv: []string{"true"}, Timeout: 601}); kindOf(err) != "invalid_params" {
+		t.Fatalf("exec with a 601 s timeout: %v", err)
+	}
+}
