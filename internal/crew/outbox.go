@@ -187,6 +187,9 @@ func (s *Store) Drain(ctx context.Context, c *Crew, machine, member string) (int
 	}
 	n := 0
 	var stopped error
+	// Look for an op's earlier post from where the record stood when this drain read it. last.Seq moves past
+	// posts that a racing drainer, or a run whose record was lost, may already have made for the ops ahead.
+	since := last.Seq
 	for _, op := range opsAfter(ops, last.Op) {
 		if op.N <= last.Op {
 			continue // a second op under a number already applied: only the first counts
@@ -196,7 +199,7 @@ func (s *Store) Drain(ctx context.Context, c *Crew, machine, member string) (int
 			stopped = err
 			break
 		}
-		seq, applyErr := s.apply(ctx, cur, member, op, last.Seq)
+		seq, applyErr := s.apply(ctx, cur, member, op, since)
 		if applyErr != nil && !errors.As(applyErr, new(refusal)) {
 			// Not applied: leave it queued and unrecorded, so the next drain retries it.
 			stopped = fmt.Errorf("apply #%d from %s: %w", op.N, member, applyErr)

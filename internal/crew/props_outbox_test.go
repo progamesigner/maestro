@@ -34,9 +34,13 @@ func hubState(t *testing.T, s *Store, id string) string {
 		for _, f := range cp.Failed {
 			failed = append(failed, fmt.Sprintf("%d %s", f.N, f.Op))
 		}
-		cp.Failed, last = nil, &cp
+		cp.Failed, cp.Seq, last = nil, 0, &cp // Seq is how far the log had got, which moves on between runs
 	}
-	b, _ := json.Marshal(map[string]any{"lead": c.Lead, "leases": c.Live(t0), "posts": posts, "applied": last, "failed": failed})
+	var leases []string // who holds what; when each ends is compared on its own
+	for _, l := range c.Live(t0) {
+		leases = append(leases, l.Member+" "+l.Glob)
+	}
+	b, _ := json.Marshal(map[string]any{"lead": c.Lead, "leases": leases, "posts": posts, "applied": last, "failed": failed})
 	return string(b)
 }
 
@@ -100,6 +104,16 @@ func checkOutboxReplay(t *testing.T, in []byte) {
 		t.Fatal(err)
 	}
 	hub.Statuses["t2"], hub.Statuses["lap/t7"] = "idle", "idle"
+	ck := &clock{t0}
+	s.Now = ck.now
+	if len(in)%2 == 1 {
+		// Fill the log to one short of a segment, so lap's first post closes it and later posts roll over.
+		for range SegmentMaxPosts - 1 {
+			if _, err := s.appendPost(ctx, c, Post{From: "pm", To: []string{"qa"}, Text: "@qa fill", At: t0}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	s.Mirror(ctx, c, "lap")
 	fakeRemoteWait(t, hub, lap, 10*time.Millisecond)
 	rs := &Store{Core: lap, Now: s.Now}
@@ -121,9 +135,17 @@ func checkOutboxReplay(t *testing.T, in []byte) {
 		t.Fatal("the outbox never emptied")
 	}
 	drain()
+	// The crew goes on before the replay: pm posts to qa, who is working, so nothing is typed in.
+	for range 3 {
+		if _, err := s.Post(ctx, c, "pm", "@qa meanwhile"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	once, sentOnce := hubState(t, s, c.ID), delivered(hub)
+	leasesOnce := leaseEnds(t, s, c.ID)
 
-	// Apply the same ops again, as if the hub had lost its record of applying them.
+	// Apply the same ops again a minute later, as if the hub had lost its record of applying them.
+	ck.t = t0.Add(time.Minute)
 	now, _ := lap.DocGet(ctx, outboxDoc(c.ID, "lap"))
 	if _, err := lap.DocSet(ctx, outboxDoc(c.ID, "lap"), queued.Value, now.Version); err != nil {
 		t.Fatal(err)
@@ -139,6 +161,26 @@ func checkOutboxReplay(t *testing.T, in []byte) {
 	if got := delivered(hub); got != sentOnce {
 		t.Fatalf("posts typed in: once %s, twice %s", sentOnce, got)
 	}
+	// A replayed lease renews from the time of the replay, so it may end later, never earlier.
+	for k, end := range leaseEnds(t, s, c.ID) {
+		if end.Before(leasesOnce[k]) {
+			t.Fatalf("replaying shortened lease %s from %s to %s", k, leasesOnce[k], end)
+		}
+	}
+}
+
+// leaseEnds maps each live lease, as "member glob", to when it ends.
+func leaseEnds(t *testing.T, s *Store, id string) map[string]time.Time {
+	t.Helper()
+	c, err := s.Load(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]time.Time{}
+	for _, l := range c.Live(t0) {
+		out[l.Member+" "+l.Glob] = l.Expires
+	}
+	return out
 }
 
 var outboxSeeds = [][]byte{
@@ -147,6 +189,8 @@ var outboxSeeds = [][]byte{
 	{1, 0, 2, 0, 1, 0},             // lease, unlease, lease
 	{3, 0, 3, 1, 0, 0},             // pass to engineer, pass to pm (refused), cue
 	{3, 4, 0, 3, 1, 4, 1, 8, 2, 3}, // pass to you, cue a stranger, bad ttl, bad glob, unlease all
+	{0, 0, 0},                      // odd length: lap's cue lands as #200, pm's next posts open segment 2
+	{1, 0, 0, 1, 2},                // odd length: a lease, then a cue across the boundary
 }
 
 func TestOutboxReplaySeeds(t *testing.T) {
