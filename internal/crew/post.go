@@ -229,7 +229,7 @@ func (s *Store) Read(ctx context.Context, c *Crew, seq int) (Post, string, error
 }
 
 // Clean makes post text safe to type into a terminal: \r\n and \r become \n, and other C0 controls
-// (ESC, ^C…), DEL, C1 and bytes that are not UTF-8 are dropped.
+// (ESC, ^C…), DEL, C1, bytes that are not UTF-8 and U+FFFD, which JSON makes of them, are dropped.
 func Clean(text string) string {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	var b strings.Builder
@@ -241,7 +241,7 @@ func Clean(text string) string {
 			b.WriteByte('\n')
 		case r == '\n' || r == '\t':
 			b.WriteRune(r)
-		case r == utf8.RuneError && n == 1, r < 0x20, r >= 0x7f && r <= 0x9f:
+		case r == utf8.RuneError, r < 0x20, r >= 0x7f && r <= 0x9f:
 		default:
 			b.WriteRune(r)
 		}

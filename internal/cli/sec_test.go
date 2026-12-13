@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -80,5 +81,33 @@ func TestBriefSaysSendersAreSelfDeclared(t *testing.T) {
 	c := &crew.Crew{ID: "abc123", Title: "Shop", Lead: "pm", Members: map[string]*crew.Member{"dev": {Name: "dev", Mode: crew.Shared}}}
 	if b := crew.Brief(c, c.Members["dev"]); !strings.Contains(b, "sender is self-declared") {
 		t.Fatalf("brief:\n%s", b)
+	}
+}
+
+// controls holds ESC key sequences, ^C, a bare \r, DEL and C1 (as a rune and as a raw byte).
+const controls = "@pm stop\x1b[A\x03 here\rnext\x7f \u009b2J\x9bend\tok"
+
+func TestPostsArriveWithoutControlCharacters(t *testing.T) {
+	h := newHarness(t)
+	h.crew()
+	h.env["HC_TERMINAL_ID"] = "t2"
+	h.core.SetStatus("t1", "idle")
+	h.ok("cue", controls)
+	want := "[maestro #1 from engineer] @pm stop[A here\n" + crew.Continuation + "next 2Jend\tok"
+	if sent := h.core.SentTo("t1"); len(sent) != 1 || sent[0] != want {
+		t.Fatalf("typed %q, want %q", sent, want)
+	}
+}
+
+func TestRemotePostsArriveWithoutControlCharacters(t *testing.T) {
+	h, s, hub, c := remoteHarness(t)
+	h.ok("cue", controls)
+	hub.SetStatus("t1", "idle")
+	if _, err := s.Drain(context.Background(), c, "lap", "lap"); err != nil {
+		t.Fatal(err)
+	}
+	want := "[maestro #1 from lap] @pm stop[A here\n" + crew.Continuation + "next 2Jend\tok"
+	if sent := hub.SentTo("t1"); len(sent) != 1 || sent[0] != want {
+		t.Fatalf("typed %q, want %q", sent, want)
 	}
 }
