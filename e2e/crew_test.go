@@ -311,7 +311,6 @@ func TestCloseCleanupStopsOnlyCourier(t *testing.T) {
 	}
 }
 
-// TestCoreMatchesFake checks the real core against what internal/hctest assumes and baton relies on.
 // TestCoreMatchesFake makes the same calls on the real core and on the fake in internal/hctest and
 // compares the answers: each error kind baton or the fake relies on.
 func TestCoreMatchesFake(t *testing.T) {
