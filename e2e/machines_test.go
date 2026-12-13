@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -160,27 +159,6 @@ func TestInstallRemote(t *testing.T) {
 	mustContain(t, "a second install-remote", out, "Replaced baton ", "Installed ")
 }
 
-// pullCall is a call of Store.PullLoop, as opposed to its definition.
-var pullCall = regexp.MustCompile(`\.PullLoop\(`)
-
-// courierPulls reports whether any non-test code under internal/ calls PullLoop, which drains remote
-// outboxes and keeps their mirrors; the w-wire branch adds the call to the courier.
-func courierPulls(t *testing.T) bool {
-	found := false
-	err := filepath.WalkDir(filepath.Join("..", "internal"), func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
-			return err
-		}
-		b, err := os.ReadFile(p)
-		found = found || pullCall.Match(b)
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return found
-}
-
 // waitLong is poll for up to d, for steps that cross the machine link and the courier's outbox wait.
 func waitLong(d time.Duration, ok func() bool) bool {
 	for end := time.Now().Add(d); ; time.Sleep(pollEvery) {
@@ -196,9 +174,6 @@ func waitLong(d time.Duration, ok func() bool) bool {
 // TestRemoteMemberOutbox is a member on b with MAESTRO_OUTBOX=1: the hub on a mirrors the crew to b,
 // delivers to the member at b/tN, and drains the member's outbox with the baton install-remote put on b.
 func TestRemoteMemberOutbox(t *testing.T) {
-	if !courierPulls(t) {
-		t.Skip("the courier does not run PullLoop yet (branch w-wire), so nothing drains b's outbox or mirrors to b")
-	}
 	hub, lap := Pair(t)
 	lap.agentsOnPath() // the spawn on b must find the stand-ins there, never a real agent
 	if _, err := hub.Run(hub.Dir, "", hub.Baton, "install-remote", "b"); err != nil {
@@ -242,7 +217,7 @@ func TestRemoteMemberOutbox(t *testing.T) {
 	hub.WaitStatus(remote, "working") // the hub sees the remote terminal's status by its full address
 
 	// Hub to b: queued while qa works, typed in by the courier once qa is idle.
-	mustContain(t, "cue", hub.Do(pm.Addr, "cue", "@qa please test the cart"), "Waiting: qa (working).")
+	mustContain(t, "cue", hub.Do(pm.Addr, "cue", "@qa please test the cart"), "Queued until idle: qa (working).")
 	flipped := time.Now()
 	qa.Set("idle")
 	want := "> [maestro #1 from pm] @qa please test the cart"
