@@ -8,12 +8,13 @@ import (
 )
 
 // crew starts a core with a working lead pm and an idle engineer, both in crew "E2E crew".
-func crew(t *testing.T) (c *Core, pm, eng *Agent) {
+// Extra arguments go to baton init, such as --no-courier.
+func crew(t *testing.T, init ...string) (c *Core, pm, eng *Agent) {
 	t.Helper()
 	c = Start(t)
 	pm = c.Agent("pm", "working")
 	eng = c.Agent("eng", "idle")
-	c.Do(pm.Addr, "init", "--title", "E2E crew", "--lead-self", "--name", "pm", "--agent", "claude")
+	c.Do(pm.Addr, append([]string{"init", "--title", "E2E crew", "--lead-self", "--name", "pm", "--agent", "claude"}, init...)...)
 	c.Do(pm.Addr, "add", "engineer", "--agent", "codex", "--terminal", eng.Addr)
 	return c, pm, eng
 }
@@ -54,14 +55,14 @@ func firstField(f []string) string {
 }
 
 func TestCueDeliveredToIdle(t *testing.T) {
-	c, pm, eng := crew(t)
+	c, pm, eng := crew(t, "--no-courier") // with a courier, either one may deliver first
 	out := c.Do(pm.Addr, "cue", "@engineer please take the cart")
 	mustContain(t, "cue", out, "Posted #1.", "Delivered to engineer.")
 	c.WaitScreen(eng.Addr, "> [maestro #1 from pm] @engineer please take the cart")
 }
 
 func TestCueQueuedWhileWorkingThenDelivered(t *testing.T) {
-	c, pm, eng := crew(t)
+	c, pm, eng := crew(t, "--no-courier") // only the later cue may deliver the queued post
 	eng.Set("working")
 	out := c.Do(pm.Addr, "cue", "@engineer second note")
 	mustContain(t, "cue", out, "Posted #1.", "Waiting: engineer (working).")
