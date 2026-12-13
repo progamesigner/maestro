@@ -2,6 +2,7 @@ package crew
 
 import (
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -231,17 +232,21 @@ func segmentOverlap(a, b []token) (string, bool) {
 
 // commonChars reports whether '.' is in both sets, and returns some other character in both when there is one.
 func commonChars(a, b charSet) (dot bool, other rune, ok bool) {
-	// Every non-empty run of the intersection, with '.' and '/' taken out, starts at one of these.
-	cands := []rune{0, '0', 0xE000}
+	// Every non-empty run of the intersection, with '.' and '/' taken out, starts at one of 0, '0', 0xE000
+	// or a range bound. The readable ones go first, since the witness ends up in an error message.
+	cands := []rune{'a', '0', '_', 0xE000, 0}
 	for _, c := range []charSet{a, b} {
 		for _, rg := range c.ranges {
 			cands = append(cands, rg[0], rg[1]+1)
 		}
 	}
-	for _, r := range cands {
-		if r != '.' && utf8.ValidRune(r) && a.has(r) && b.has(r) {
-			return a.has('.') && b.has('.'), r, true
+	dot = a.has('.') && b.has('.')
+	for _, readable := range []bool{true, false} {
+		for _, r := range cands {
+			if r != '.' && (!readable || !unicode.IsControl(r)) && utf8.ValidRune(r) && a.has(r) && b.has(r) {
+				return dot, r, true
+			}
 		}
 	}
-	return a.has('.') && b.has('.'), 0, false
+	return dot, 0, false
 }

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 )
 
 func TestOverlap(t *testing.T) {
@@ -35,6 +36,9 @@ func TestOverlap(t *testing.T) {
 		{"src/.?", "src/*", true},
 		{"src/\\*", "src/x", false},
 		{"src/\\*", "src/[*]", true},
+		{"src/*", "src/*", true},
+		{"**", "**", true},
+		{"a/[^a]", "a/[^b]", true},
 	} {
 		w, got := Overlap(tc.a, tc.b)
 		if got != tc.want {
@@ -43,7 +47,15 @@ func TestOverlap(t *testing.T) {
 		if got && (!Match(tc.a, w) || !Match(tc.b, w)) {
 			t.Errorf("Overlap(%q, %q) witness %q does not match both", tc.a, tc.b, w)
 		}
+		if hasControl(w) {
+			t.Errorf("Overlap(%q, %q) witness %q has a control character", tc.a, tc.b, w)
+		}
 	}
+}
+
+// hasControl reports whether s has a character that would garble a refusal printed in a terminal.
+func hasControl(s string) bool {
+	return strings.ContainsFunc(s, unicode.IsControl)
 }
 
 // TestOverlapProperty checks Overlap against brute force: a path in the set that matches both globs means they
@@ -97,6 +109,9 @@ func TestOverlapProperty(t *testing.T) {
 				yes++
 				if !Match(a, w) || !Match(b, w) {
 					t.Fatalf("Overlap(%q, %q) witness %q does not match both", a, b, w)
+				}
+				if hasControl(w) {
+					t.Fatalf("Overlap(%q, %q) witness %q has a control character", a, b, w)
 				}
 				continue
 			}
