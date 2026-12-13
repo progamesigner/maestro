@@ -24,6 +24,7 @@ type Task struct {
 	Note    string    `json:"note,omitempty"`
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
+	Op      string    `json:"op,omitempty"` // member#n for a task added from a remote outbox
 }
 
 // Task returns the task with id n.
@@ -50,6 +51,10 @@ func (c *Crew) isMember(name string) bool { return name == You || c.Members[name
 
 // AddTask puts a task on the list. A non-empty to claims it for that member at once.
 func (s *Store) AddTask(ctx context.Context, id, by, title, to string) (Task, error) {
+	return s.addTask(ctx, id, by, title, to, "")
+}
+
+func (s *Store) addTask(ctx context.Context, id, by, title, to, op string) (Task, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
 		return Task{}, errors.New("a task needs a title")
@@ -66,14 +71,23 @@ func (s *Store) AddTask(ctx context.Context, id, by, title, to string) (Task, er
 		if to != "" && !c.isMember(to) {
 			return fmt.Errorf("%s is not in the crew; members: %s", to, strings.Join(c.MemberNames(), ", "))
 		}
+		for _, o := range c.Tasks {
+			if op != "" && o.Op == op {
+				t = o // added already, before a crash or by a racing drainer
+				return errStop
+			}
+		}
 		c.NextTask = max(c.NextTask, len(c.Tasks)) + 1
-		t = Task{ID: c.NextTask, Title: title, State: Open, Created: now, Updated: now}
+		t = Task{ID: c.NextTask, Title: title, State: Open, Created: now, Updated: now, Op: op}
 		if to != "" {
 			t.Owner, t.State = to, Claimed
 		}
 		c.Tasks = append(c.Tasks, t)
 		return nil
 	})
+	if errors.Is(err, errStop) {
+		err = nil
+	}
 	return t, err
 }
 

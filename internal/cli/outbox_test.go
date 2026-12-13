@@ -136,3 +136,33 @@ func TestOutboxRoutingDoesNotDependOnRegistrationOrder(t *testing.T) {
 		t.Fatalf("cue said %q", out)
 	}
 }
+
+func TestOutboxQueuesTaskCommands(t *testing.T) {
+	h, s, _, c := remoteHarness(t)
+	ctx := context.Background()
+	if _, err := s.AddTask(ctx, c.ID, "pm", "Test the cart", ""); err != nil {
+		t.Fatal(err)
+	}
+	s.Mirror(ctx, c, "lap")
+	if out := h.ok("task", "add", "Write", "the", "API", "--to", "pm"); out != "Queued #1 for the hub.\n" {
+		t.Fatalf("task add said %q", out)
+	}
+	h.ok("task", "claim", "1")
+	h.ok("task", "done", "#1", "--note", "green")
+	if _, errs, code := h.run("task", "claim", "9"); code != 1 || !strings.Contains(errs, "no task #9") {
+		t.Fatalf("claim 9: exit %d, %s", code, errs)
+	}
+	if _, errs, code := h.run("task", "done"); code != 1 || !strings.Contains(errs, "usage") {
+		t.Fatalf("done without N: exit %d, %s", code, errs)
+	}
+	if out := h.ok("task", "list"); strings.Contains(out, "Write the API") {
+		t.Fatalf("the mirror changed before draining: %q", out)
+	}
+	if n, err := s.Drain(ctx, c, "lap", "lap"); err != nil || n != 3 {
+		t.Fatalf("drain = %d, %v", n, err)
+	}
+	out := h.ok("task", "list")
+	if !strings.Contains(out, "#2  claimed  pm   Write the API") || !strings.Contains(out, "#1  done     lap  Test the cart (green)") {
+		t.Fatalf("lap lists %q", out)
+	}
+}

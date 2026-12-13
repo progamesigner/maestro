@@ -185,7 +185,7 @@ func (s *Store) Drain(ctx context.Context, c *Crew, machine, member string) (int
 	if err := json.Unmarshal(res.Stdout, &ops); err != nil {
 		return 0, fmt.Errorf("baton outbox wait on %s: %w", machine, err)
 	}
-	n := 0
+	n, recorded := 0, last.Op
 	var stopped error
 	for _, op := range opsAfter(ops, last.Op) {
 		cur, err := s.Load(ctx, c.ID)
@@ -223,13 +223,13 @@ func (s *Store) Drain(ctx context.Context, c *Crew, machine, member string) (int
 			stopped = fmt.Errorf("record #%d from %s: %w", op.N, member, err)
 			break
 		}
-		n++
+		n, recorded = n+1, op.N
 		if applyErr != nil {
 			s.tell(ctx, cur, member, fmt.Sprintf("[maestro] the hub could not apply your queued #%d (%s): %v", op.N, op.Op, applyErr))
 		}
 	}
 	if n > 0 {
-		if err := s.ack(ctx, c.ID, machine, member, last.Op); err != nil {
+		if err := s.ack(ctx, c.ID, machine, member, recorded); err != nil {
 			return n, errors.Join(stopped, err)
 		}
 	}
@@ -351,6 +351,8 @@ func (s *Store) apply(ctx context.Context, c *Crew, member string, op Op, since 
 		}
 		s.Notify(ctx, c, p)
 		return p.Seq, nil
+	case OpTaskAdd, OpTaskClaim, OpTaskDone, OpTaskDrop:
+		return s.applyTask(ctx, c, member, op, key, since)
 	}
 	return 0, refuse(fmt.Errorf("unknown op %q", op.Op))
 }
