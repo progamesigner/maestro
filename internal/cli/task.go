@@ -50,7 +50,7 @@ func (r *runner) task(args []string) error {
 		}
 		fmt.Fprintln(r.Stdout, ".")
 		if t.Owner != "" && t.Owner != me {
-			r.tell(c, me, fmt.Sprintf("@%s task #%d: %s", t.Owner, t.ID, t.Title))
+			r.tell(c, me, crew.TaskNotice(t.Owner, t.ID, t.Title))
 		}
 		return nil
 	}
@@ -83,7 +83,7 @@ func (r *runner) task(args []string) error {
 			if what == "" {
 				what = t.Title
 			}
-			r.tell(c, me, fmt.Sprintf("@%s task #%d done: %s", c.Lead, t.ID, what))
+			r.tell(c, me, crew.TaskDoneNotice(c.Lead, t.ID, what))
 		}
 	case "drop":
 		t, err := r.st.DropTask(r.ctx, c.ID, n, me)

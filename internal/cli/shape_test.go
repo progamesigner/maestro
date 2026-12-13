@@ -65,10 +65,10 @@ func TestShapeTrio(t *testing.T) {
 	if len(posts) != 1 || posts[0].From != crew.You || !slices.Equal(posts[0].To, []string{"lead"}) {
 		t.Fatalf("posts = %+v", posts)
 	}
-	for _, want := range []string{"Goal: Ship the cart", "impl (claude, implementer, shared)", "review (codex, reviewer, readonly)"} {
-		if !strings.Contains(posts[0].Text, want) {
-			t.Errorf("goal post lacks %q: %s", want, posts[0].Text)
-		}
+	want := `@lead You lead this crew. Goal: Ship the cart. Members: impl (claude, implementer, shared), review (codex, reviewer, readonly). ` +
+		`Split the goal into tasks with baton task add "title" --to NAME, and ask @you for decisions.`
+	if posts[0].Text != want {
+		t.Errorf("goal post:\n%s\nwant:\n%s", posts[0].Text, want)
 	}
 }
 

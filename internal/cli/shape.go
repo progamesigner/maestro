@@ -125,9 +125,10 @@ func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) (ini
 	for _, m := range started[1:] {
 		roster = append(roster, fmt.Sprintf("%s (%s, %s, %s)", m.Name, m.Agent, m.Role, m.Mode))
 	}
-	text := fmt.Sprintf("@%s You lead this crew. Goal: %s\nCrew: %s.\n"+
-		"Split the goal into tasks (baton task add \"title\" --to NAME), cue each member, and ask @you for decisions.",
-		lead, goal, strings.Join(roster, ", "))
+	// One line: a newline typed into an agent's prompt can submit the post halfway.
+	text := fmt.Sprintf("@%s You lead this crew. Goal: %s. Members: %s. "+
+		"Split the goal into tasks with baton task add \"title\" --to NAME, and ask @you for decisions.",
+		lead, strings.TrimSuffix(goal, "."), strings.Join(roster, ", "))
 	p, err := r.st.Post(r.ctx, c, crew.You, text)
 	if err != nil {
 		return done, fmt.Errorf("crew %s runs, but the goal post to %s failed: %w", done.id, lead, err)

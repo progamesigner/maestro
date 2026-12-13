@@ -14,7 +14,7 @@ func TestTaskCommands(t *testing.T) {
 	if out := h.ok("task", "add", "Build", "the", "cart", "--to", "engineer"); out != "Task #1 added, claimed by engineer.\nPosted #1. Delivered to engineer.\n" {
 		t.Fatalf("add said %q", out)
 	}
-	if sent := h.core.SentTo("t2"); len(sent) != 1 || sent[0] != "[maestro #1 from pm] @engineer task #1: Build the cart" {
+	if sent := h.core.SentTo("t2"); len(sent) != 1 || sent[0] != `[maestro #1 from pm] @engineer task #1 is yours: Build the cart. When it is done, run baton task done 1 --note "what came of it".` {
 		t.Fatalf("engineer got %q", sent)
 	}
 	h.ok("task", "add", "Write docs")
@@ -28,7 +28,7 @@ func TestTaskCommands(t *testing.T) {
 	if out := h.ok("task", "done", "1", "--note", "reducer merged"); out != "Task #1 is done.\nPosted #2. Delivered to pm.\n" {
 		t.Fatalf("done said %q", out)
 	}
-	if sent := h.core.SentTo("t1"); len(sent) != 1 || sent[0] != "[maestro #2 from engineer] @pm task #1 done: reducer merged" {
+	if sent := h.core.SentTo("t1"); len(sent) != 1 || sent[0] != "[maestro #2 from engineer] @pm task #1 is done: reducer merged" {
 		t.Fatalf("lead got %q", sent)
 	}
 

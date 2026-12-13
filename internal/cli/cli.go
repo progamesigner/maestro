@@ -570,7 +570,7 @@ func (r *runner) pass(args []string) error {
 		return nil
 	}
 	fmt.Fprintf(r.Stdout, "%s now leads crew %s.", c.Lead, c.ID)
-	p, err := r.st.Post(r.ctx, c, r.me(c), "@"+c.Lead+" You lead this crew now. Run baton status and baton read to catch up.")
+	p, err := r.st.Post(r.ctx, c, r.me(c), crew.PassNotice(c.Lead))
 	if err == nil {
 		r.st.Notify(r.ctx, c, p)
 		fmt.Fprintf(r.Stdout, " Told %s in #%d.", c.Lead, p.Seq)

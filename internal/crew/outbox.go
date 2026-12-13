@@ -357,11 +357,6 @@ func (s *Store) apply(ctx context.Context, c *Crew, member string, op Op, since 
 	return 0, refuse(fmt.Errorf("unknown op %q", op.Op))
 }
 
-// PassNotice is the post that tells a member it leads the crew now.
-func PassNotice(to string) string {
-	return "@" + to + " You lead this crew now. Run baton status and baton read to catch up."
-}
-
 // postOnce posts unless a post carrying key is already in the log after since, as after a crash between
 // posting and recording the op.
 func (s *Store) postOnce(ctx context.Context, c *Crew, from, text, key string, since int) (Post, error) {
