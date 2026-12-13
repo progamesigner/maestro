@@ -200,6 +200,9 @@ func (s *Store) Drain(ctx context.Context, c *Crew, machine, member string) (int
 			break
 		}
 		last.Op, last.Seq = op.N, max(last.Seq, seq)
+		if end, err := s.logEnd(ctx, cur); err == nil {
+			last.Seq = max(last.Seq, end) // the next op is not applied yet, so its post comes after this
+		}
 		if applyErr != nil {
 			last.Failed = append(last.Failed, Failed{N: op.N, Op: op.Op, Err: applyErr.Error(), At: s.now()})
 			if len(last.Failed) > keepFailed {
@@ -373,16 +376,9 @@ func (s *Store) postOnce(ctx context.Context, c *Crew, from, text, key string, s
 // tail returns the posts after since, reading only the segments that hold them: it finds the newest
 // segment and walks back, where Posts reads the log from the start.
 func (s *Store) tail(ctx context.Context, c *Crew, since int) ([]Post, error) {
-	n := max(c.Segments, 1)
-	for {
-		d, err := s.Core.DocGet(ctx, segmentDoc(c.ID, n+1))
-		if err != nil {
-			return nil, err
-		}
-		if !d.Exists() {
-			break
-		}
-		n++
+	n, err := s.newest(ctx, c)
+	if err != nil {
+		return nil, err
 	}
 	var out []Post
 	for ; n >= 1; n-- {
@@ -405,6 +401,34 @@ func (s *Store) tail(ctx context.Context, c *Crew, since int) ([]Post, error) {
 		}
 	}
 	return out, nil
+}
+
+// newest returns the number of the newest log segment, probing past the crew's hint.
+func (s *Store) newest(ctx context.Context, c *Crew) (int, error) {
+	n := max(c.Segments, 1)
+	for {
+		d, err := s.Core.DocGet(ctx, segmentDoc(c.ID, n+1))
+		if err != nil {
+			return 0, err
+		}
+		if !d.Exists() {
+			return n, nil
+		}
+		n++
+	}
+}
+
+// logEnd returns the seq of the newest post, or 0 for an empty log.
+func (s *Store) logEnd(ctx context.Context, c *Crew) (int, error) {
+	n, err := s.newest(ctx, c)
+	if err != nil {
+		return 0, err
+	}
+	g, _, err := get[segment](ctx, s.Core, segmentDoc(c.ID, n))
+	if err != nil || g.First == 0 {
+		return 0, err
+	}
+	return g.First + len(g.Posts) - 1, nil
 }
 
 // tell types a short notice into a member's terminal if it can take input now. It is best effort.
@@ -445,7 +469,9 @@ func (s *Store) mirrorLoop(ctx context.Context, c *Crew, machine string) {
 	backoff := mirrorBackoff
 	for ctx.Err() == nil {
 		if ch, err := ev.Subscribe(ctx, hc.Watch{Docs: []string{crewDoc(c.ID) + "*"}}); err == nil {
-			s.followMirror(ctx, ch, c.ID, machine)
+			if s.followMirror(ctx, ch, c.ID, machine) {
+				backoff = mirrorBackoff // that stream worked; start over
+			}
 		}
 		if !sleep(ctx, backoff) {
 			return
@@ -456,22 +482,24 @@ func (s *Store) mirrorLoop(ctx context.Context, c *Crew, machine string) {
 
 const mirrorBackoff = 200 * time.Millisecond
 
-// followMirror mirrors on each burst of events until the stream ends.
-func (s *Store) followMirror(ctx context.Context, ch <-chan hc.Event, id, machine string) {
+// followMirror mirrors on each burst of events until the stream ends. It reports whether any event came.
+func (s *Store) followMirror(ctx context.Context, ch <-chan hc.Event, id, machine string) bool {
 	var retry <-chan time.Time
 	backoff := mirrorBackoff
+	saw := false
 	for {
 		select {
 		case _, open := <-ch:
 			if !open {
-				return
+				return saw
 			}
+			saw = true
 			for len(ch) > 0 {
 				<-ch // one copy covers a burst of changes
 			}
 		case <-retry:
 		case <-ctx.Done():
-			return
+			return saw
 		}
 		retry = nil
 		if err := s.remirror(ctx, id, machine); err != nil {

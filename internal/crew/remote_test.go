@@ -543,3 +543,47 @@ func TestTailReadsOnlyTheNewestSegments(t *testing.T) {
 		t.Fatalf("tail read %v", read)
 	}
 }
+
+func TestDrainRecordsTheLogEndForAnyOp(t *testing.T) {
+	s, hub, c, lap := remoteCrew(t)
+	ctx := context.Background()
+	for i := range SegmentMaxPosts + 3 {
+		s.Post(ctx, c, "pm", fmt.Sprintf("@engineer #%d", i+1))
+	}
+	(&Store{Core: lap}).Queue(ctx, c.ID, "lap", OpLease, LeaseArgs{Glob: "api/**", TTL: "1h"})
+	fakeRemoteWait(t, hub, lap, 20*time.Millisecond)
+	if n, err := s.Drain(ctx, c, "lap", "lap"); err != nil || n != 1 {
+		t.Fatalf("drain = %d, %v", n, err)
+	}
+	if got := hub.Doc(appliedDoc(c.ID)); !strings.Contains(got, fmt.Sprintf(`"seq":%d`, SegmentMaxPosts+3)) {
+		t.Fatalf("applied = %s", got)
+	}
+}
+
+func TestMirrorLoopResubscribesQuicklyEveryTime(t *testing.T) {
+	s, hub, c, lap := remoteCrew(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	hub.ExecFunc = func(ctx context.Context, _ hc.ExecSpec) (hc.ExecResult, error) {
+		<-ctx.Done()
+		return hc.ExecResult{}, ctx.Err()
+	}
+	done := make(chan struct{})
+	go func() { s.PullLoop(ctx, c, "lap", "lap"); close(done) }()
+	for i := range 6 {
+		hub.EndSubscriptions()
+		s.Post(ctx, c, "pm", fmt.Sprintf("@lap #%d", i+1))
+		deadline := time.Now().Add(time.Second) // without a reset the fifth wait alone is 3.2 s
+		for {
+			if posts, _ := (&Store{Core: lap}).Posts(ctx, c, 0); len(posts) == i+1 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("stream end %d: lap never got the post", i+1)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	cancel()
+	<-done
+}
