@@ -72,7 +72,11 @@ func TestSpawnStartsEachAgent(t *testing.T) {
 			t.Errorf("%s runs in %s, want %s", name, got.Cwd, c.Dir)
 		}
 		s := c.Screen(a.Addr)
-		mustContain(t, name+"'s screen", s, `member "`+name+`"`, "args: --model m-"+name+" You are "+name+", the helper", "E2E crew")
+		args := "args: --model m-" + name + " "
+		if members[name] == "agy" {
+			args += "-i " // agy takes its first message only after -i
+		}
+		mustContain(t, name+"'s screen", s, `member "`+name+`"`, args+"You are "+name+", the helper", "E2E crew")
 		if st := statusOf(t, c.Do(pm.Addr, "status"), name); st != "idle" {
 			t.Errorf("%s status %s, want idle", name, st)
 		}
