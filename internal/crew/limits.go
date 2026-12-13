@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Caps keep one field from filling the crew document, which herdr-core holds to 1 MiB, and so blocking
@@ -14,8 +16,13 @@ const (
 	MaxTaskTitle = 300
 	MaxNote      = 2 << 10 // a done task's note
 	MaxGlob      = 200
-	MaxPost      = 256 << 10 // a post's text, attachment included
-	MaxOpenTasks = 200       // open and claimed tasks
+	// A member's agent, model, terminal and machine; its role; its folder.
+	MaxMemberWord = 64
+	MaxRole       = 100
+	MaxCwd        = 4096
+	MaxFailure    = 200       // a remote refusal as stored and told
+	MaxPost       = 256 << 10 // a post's text, attachment included
+	MaxOpenTasks  = 200       // open and claimed tasks
 	// Once the crew document passes TaskBudget, adding or finishing a task drops the oldest done tasks
 	// beyond the last KeepDone.
 	TaskBudget = 512 << 10
@@ -33,6 +40,26 @@ func capped(what, s string, max int) error {
 		return fmt.Errorf("%s is %d bytes; the limit is %d", what, len(s), max)
 	}
 	return nil
+}
+
+// clip shortens s to at most max bytes, cut at a rune boundary and marked with "…".
+func clip(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	n := max - len("…")
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + "…"
+}
+
+// isCommitID reports whether s is a full SHA-1 or SHA-256 commit id in lowercase hex.
+func isCommitID(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	return strings.Trim(s, "0123456789abcdef") == ""
 }
 
 // taskRoom refuses a new task once the crew has MaxOpenTasks open or claimed ones.

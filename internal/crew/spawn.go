@@ -213,7 +213,10 @@ func Diff(ctx context.Context, t hc.Terminals, m *Member, stat bool) (string, er
 	if m.Mode == Worktree && m.Base != "" {
 		base = m.Base
 	}
-	args = append(args, "--end-of-options", base) // base comes from the crew document; never read it as an option
+	if !isCommitID(base) && base != "HEAD" {
+		return "", fmt.Errorf("%s's base %q is not a commit id", m.Name, clip(base, 40))
+	}
+	args = append(args, base)
 	r, err := git(ctx, t, m.On, m.Cwd, gitTimeout, args...)
 	if err != nil {
 		return "", err

@@ -207,7 +207,7 @@ func (s *Store) Drain(ctx context.Context, c *Crew, machine, member string) (int
 			last.Seq = max(last.Seq, end) // the next op is not applied yet, so its post comes after this
 		}
 		if applyErr != nil {
-			last.Failed = append(last.Failed, Failed{N: op.N, Op: op.Op, Err: applyErr.Error(), At: s.now()})
+			last.Failed = append(last.Failed, Failed{N: op.N, Op: op.Op, Err: clip(applyErr.Error(), MaxFailure), At: s.now()})
 			if len(last.Failed) > keepFailed {
 				last.Failed = last.Failed[len(last.Failed)-keepFailed:]
 			}
@@ -228,7 +228,7 @@ func (s *Store) Drain(ctx context.Context, c *Crew, machine, member string) (int
 		}
 		n, recorded = n+1, op.N
 		if applyErr != nil {
-			s.tell(ctx, cur, member, fmt.Sprintf("[maestro] the hub could not apply your queued #%d (%s): %v", op.N, op.Op, applyErr))
+			s.tell(ctx, cur, member, fmt.Sprintf("[maestro] the hub could not apply your queued #%d (%s): %s", op.N, op.Op, clip(applyErr.Error(), MaxFailure)))
 		}
 	}
 	if n > 0 {

@@ -310,7 +310,9 @@ func checkMember(m *Member) error {
 	if !slices.Contains([]string{Shared, Worktree, Readonly}, m.Mode) {
 		return fmt.Errorf("mode %q: use shared, worktree or readonly", m.Mode)
 	}
-	return nil
+	return errors.Join(capped("agent", m.Agent, MaxMemberWord), capped("model", m.Model, MaxMemberWord),
+		capped("terminal", m.Terminal, MaxMemberWord), capped("machine", m.On, MaxMemberWord),
+		capped("role", m.Role, MaxRole), capped("folder", m.Cwd, MaxCwd))
 }
 
 // Add puts a member in the crew.

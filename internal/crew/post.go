@@ -80,13 +80,16 @@ func (c *Crew) CheckPost(from, text string) ([]string, error) {
 	if from != You && c.Members[from] == nil {
 		return nil, fmt.Errorf("%s is not in the crew", from)
 	}
+	if err := capped("the post", text, MaxPost); err != nil {
+		return nil, err
+	}
 	to := Recipients(text)
 	if len(to) == 0 {
 		return nil, errors.New(`start the message with @name, @you or @all, for example: baton cue "@engineer the cart is yours"`)
 	}
 	for _, n := range to {
 		if n != "all" && n != You && c.Members[n] == nil {
-			return nil, fmt.Errorf("@%s is not in the crew; members: %s", n, strings.Join(c.MemberNames(), ", "))
+			return nil, fmt.Errorf("@%s is not in the crew; members: %s", clip(n, 40), strings.Join(c.MemberNames(), ", "))
 		}
 	}
 	return to, nil

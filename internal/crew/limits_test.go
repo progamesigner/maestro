@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/progamesigner/maestro/internal/hc"
 )
@@ -237,5 +238,18 @@ func TestRemoteRefusalsStayShort(t *testing.T) {
 	}
 	if posts, _ := s.Posts(ctx, c, 0); len(posts) != 0 {
 		t.Errorf("posted %d refused cues", len(posts))
+	}
+}
+
+func TestClipCutsAtARuneBoundary(t *testing.T) {
+	s := strings.Repeat("界", 100) // 3 bytes each
+	for _, n := range []int{4, 5, 6, 7, 200} {
+		got := clip(s, n)
+		if len(got) > n || !utf8.ValidString(got) || !strings.HasSuffix(got, "…") {
+			t.Errorf("clip(%d) = %q", n, got)
+		}
+	}
+	if clip("short", 10) != "short" {
+		t.Error("clipped a short string")
 	}
 }
