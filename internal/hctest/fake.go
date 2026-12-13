@@ -36,6 +36,7 @@ type Core struct {
 	subs  []*sub
 	seq   uint64
 	next  int
+	muted bool
 }
 
 func New() *Core {
