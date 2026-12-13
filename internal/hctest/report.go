@@ -1,7 +1,6 @@
 package hctest
 
 import (
-	"encoding/json"
 	"time"
 
 	"github.com/progamesigner/maestro/internal/hc"
@@ -16,8 +15,6 @@ func (c *Core) Report(address string, st hc.AgentStatus, at time.Time) {
 	c.Statuses[address] = st.State
 	c.reports[address] = st
 	c.statusMS[address] = at.UnixMilli()
-	t := c.termLocked(address)
+	c.emitStatusLocked(address)
 	c.mu.Unlock()
-	data, _ := json.Marshal(st)
-	c.emit(hc.Event{Type: "status", Terminal: address, Data: data}, t.Labels)
 }

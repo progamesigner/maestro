@@ -123,7 +123,7 @@ func TestDoctorFailures(t *testing.T) {
 	}
 	for name, want := range map[string]check{
 		"hc":              {State: checkFail, Fix: "install herdr-core and put hc on PATH, or set BATON_HC"},
-		"courier":         {State: checkFail, Fix: h.runner().courierCommand(id)},
+		"courier":         {State: checkFail, Fix: h.runner().courierCommand(id, "/opt/maestro/bin/baton")},
 		"member engineer": {State: checkFail, Fix: "start engineer's agent, then baton remove engineer and baton add engineer --agent codex --terminal T"},
 		"member tester":   {State: checkOK},
 		"remote lap":      {State: checkFail, Fix: "on lap: add ~/.local/bin to PATH in the login profile, then run hc server restart --fresh in a login shell outside Herdr"},

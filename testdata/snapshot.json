@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "token": "9b5eb2cb562c6ac3",
+  "token": "8470a9b83688e9fe",
   "me": "you",
   "crews": [
     {
@@ -82,23 +82,27 @@
       "type": "blocked",
       "member": "qa",
       "kind": "permission",
-      "msg": "run npm test"
+      "msg": "run npm test",
+      "since_ms": 1797158580000
     },
     {
       "type": "post",
       "seq": 4,
       "from": "pm",
-      "text": "@you ship the cart behind a flag?"
+      "text": "@you ship the cart behind a flag?",
+      "since_ms": 1797158640000
     },
     {
       "type": "idle",
       "member": "design",
-      "since": "2026-12-13T10:30:00Z"
+      "since": "2026-12-13T10:30:00Z",
+      "since_ms": 1797157800000
     },
     {
       "type": "error",
       "member": "engineer",
-      "msg": "terminal ended"
+      "msg": "terminal ended",
+      "since_ms": 0
     }
   ],
   "posts": [

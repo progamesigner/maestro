@@ -26,6 +26,14 @@ func (r *runner) claudeHook(install bool) error {
 		return err
 	}
 	file := filepath.Join(strings.TrimSpace(top), filepath.FromSlash(localSettings))
+	root, err := filepath.EvalSymlinks(strings.TrimSpace(top))
+	if err != nil {
+		return err
+	}
+	// A planted link could aim the hook at the person's global settings.
+	if dest := settingsTarget(file); !within(dest, root) {
+		return fmt.Errorf("%s leads to %s, outside the repository; baton writes only inside it", file, dest)
+	}
 	_, lerr := os.Lstat(file)
 	created := errors.Is(lerr, os.ErrNotExist) // a dangling symlink is the user's file too
 	old, err := os.ReadFile(file)
@@ -103,6 +111,20 @@ func (r *runner) excludeSettings(top string) error {
 		fmt.Fprintf(r.Stdout, "Added /%s to %s so git ignores it.\n", localSettings, exclude)
 	}
 	return err
+}
+
+// settingsTarget is where a write to file lands, following a link to it or in its folders, even a dangling one.
+func settingsTarget(file string) string {
+	if real, err := filepath.EvalSymlinks(file); err == nil {
+		return real
+	}
+	if link, err := os.Readlink(file); err == nil {
+		if !filepath.IsAbs(link) {
+			link = filepath.Join(filepath.Dir(file), link)
+		}
+		return location(link)
+	}
+	return location(file)
 }
 
 // writeAtomic replaces a file, or the file a symlink points at, by renaming a finished copy over it.

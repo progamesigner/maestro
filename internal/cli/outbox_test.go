@@ -71,7 +71,7 @@ func TestOutboxQueuesWritesForTheHub(t *testing.T) {
 		t.Fatalf("drain = %d, %v", n, err)
 	}
 	out := h.ok("read")
-	if !strings.Contains(out, "#1 from lap] @pm the API is ready") || !strings.Contains(out, "#2 from lap] @all standup") {
+	if !strings.Contains(out, "#1 from lap via lap/t7] @pm the API is ready") || !strings.Contains(out, "#2 from lap via lap/t7] @all standup") {
 		t.Fatalf("lap reads %q", out)
 	}
 	if out := h.ok("status"); !strings.Contains(out, "api/**") {
@@ -137,50 +137,95 @@ func TestOutboxRoutingDoesNotDependOnRegistrationOrder(t *testing.T) {
 	}
 }
 
-func TestOutboxQueuesTaskCommands(t *testing.T) {
+// Every command is classified for a machine with a copy of the crew: queued, run on the copy, or refused.
+// A new command fails this test until it is put in one of the three.
+func TestOutboxClassifiesEveryCommand(t *testing.T) {
+	refused := map[string]bool{"init": true, "close": true, "courier": true, "kill": true, "revive": true, "remove": true, "diff": true}
+	for name := range commands {
+		n := 0
+		for _, in := range []bool{queued[name] != nil, onCopy[name], refused[name]} {
+			if in {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("baton %s is in %d of queued, onCopy and refused; put it in one", name, n)
+		}
+	}
+	for name := range refused {
+		h, _, _, c := remoteHarness(t)
+		before := h.core.Doc("maestro-" + c.ID)
+		if _, errs, code := h.run(name, "pm", "--crew", c.ID); code != 1 || !strings.Contains(errs, "run it on the hub") {
+			t.Errorf("baton %s under MAESTRO_OUTBOX: exit %d, %q", name, code, errs)
+		}
+		if h.core.Doc("maestro-"+c.ID) != before || len(h.core.Runs) != 0 {
+			t.Errorf("baton %s changed this machine's copy", name)
+		}
+	}
+}
+
+func TestOutboxQueuesTaskChanges(t *testing.T) {
 	h, s, _, c := remoteHarness(t)
 	ctx := context.Background()
-	if _, err := s.AddTask(ctx, c.ID, "pm", "Test the cart", ""); err != nil {
+	if _, err := s.AddTask(ctx, c.ID, "pm", "write the API", ""); err != nil {
 		t.Fatal(err)
 	}
 	s.Mirror(ctx, c, "lap")
-	if out := h.ok("task", "add", "Write", "the", "API", "--to", "pm"); out != "Queued #1 for the hub.\n" {
-		t.Fatalf("task add said %q", out)
-	}
 	h.ok("task", "claim", "1")
-	h.ok("task", "done", "#1", "--note", "green")
-	if _, errs, code := h.run("task", "claim", "9"); code != 1 || !strings.Contains(errs, "no task #9") {
-		t.Fatalf("claim 9: exit %d, %s", code, errs)
-	}
-	if _, errs, code := h.run("task", "done"); code != 1 || !strings.Contains(errs, "usage") {
-		t.Fatalf("done without N: exit %d, %s", code, errs)
-	}
-	if out := h.ok("task", "list"); strings.Contains(out, "Write the API") {
-		t.Fatalf("the mirror changed before draining: %q", out)
+	h.ok("task", "done", "1", "--note", "shipped")
+	h.ok("task", "add", "review", "it", "--to", "pm")
+	if out := h.ok("task", "list"); !strings.Contains(out, "write the API") || strings.Contains(out, "review it") {
+		t.Fatalf("lap's copy changed before draining:\n%s", out)
 	}
 	if n, err := s.Drain(ctx, c, "lap", "lap"); err != nil || n != 3 {
 		t.Fatalf("drain = %d, %v", n, err)
 	}
-	out := h.ok("task", "list")
-	if !strings.Contains(out, "#2  claimed  pm   Write the API") || !strings.Contains(out, "#1  done     lap  Test the cart (green)") {
-		t.Fatalf("lap lists %q", out)
+	c, _ = s.Load(ctx, c.ID)
+	if t1, t2 := c.Task(1), c.Task(2); t1.State != crew.Done || t1.Owner != "lap" || t1.Note != "shipped" || t2 == nil || t2.Owner != "pm" {
+		t.Fatalf("tasks = %+v", c.Tasks)
+	}
+	posts, _ := s.Posts(ctx, c, 0)
+	if len(posts) != 2 || !strings.Contains(posts[0].Text, "@pm task #1 is done: shipped") || !strings.Contains(posts[1].Text, "@pm task #2 is yours: review it.") {
+		t.Fatalf("posts = %+v", posts)
+	}
+	// A change the copy already shows to be wrong is refused here and never queued.
+	h.fails("no task #9", "task", "claim", "9")
+	if n, err := s.Drain(ctx, c, "lap", "lap"); err != nil || n != 0 {
+		t.Fatalf("drain after a refused change = %d, %v", n, err)
 	}
 }
 
-func TestOutboxTaskCommandsRefuseWhatTheLocalOnesRefuse(t *testing.T) {
+func TestOutboxLeaseRefusesAReadonlyMemberAtOnce(t *testing.T) {
 	h, s, _, c := remoteHarness(t)
 	ctx := context.Background()
-	s.AddTask(ctx, c.ID, "pm", "Shipped", "lap")
-	s.FinishTask(ctx, c.ID, 1, "lap", "")
-	s.AddTask(ctx, c.ID, "pm", "Open one", "")
-	s.Mirror(ctx, c, "lap")
-	if _, errs, code := h.run("task", "done", "1"); code != 1 || !strings.Contains(errs, "task #1 is already done") {
-		t.Fatalf("done on a done task: exit %d, %s", code, errs)
+	c, err := s.Add(ctx, c.ID, crew.Member{Name: "rlap", Terminal: "lap/t8", Mode: crew.Readonly})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, errs, code := h.run("task", "drop", "2"); code != 1 || !strings.Contains(errs, "task #2 is open, not claimed") {
-		t.Fatalf("drop on an open task: exit %d, %s", code, errs)
+	if _, err := s.Mirror(ctx, c, "lap"); err != nil {
+		t.Fatal(err)
 	}
-	if o := h.core.Doc("maestro-" + c.ID + "-out-lap"); o != "" {
-		t.Fatalf("queued anyway: %s", o)
+	h.env["MAESTRO_MEMBER"] = "rlap"
+	if _, errs, code := h.run("lease", "docs/**"); code != 1 || !strings.Contains(errs, "rlap works in readonly mode") {
+		t.Fatalf("exit %d, %s", code, errs)
+	}
+	if o := h.core.Doc("maestro-" + c.ID + "-out-rlap"); o != "" {
+		t.Fatalf("queued %s", o)
+	}
+}
+
+// Terminal ids start at t1 on every core, so a remote member's local id can match a hub member's address.
+func TestOutboxMemberIsNotTheHubMemberAtItsLocalID(t *testing.T) {
+	h, s, _, c := remoteHarness(t)
+	h.env["HC_TERMINAL_ID"] = "t1" // pm is t1 on the hub
+	if out := h.ok("cue", "@pm the cart passes"); out != "Queued #1 for the hub.\n" {
+		t.Fatalf("cue said %q", out)
+	}
+	delete(h.env, "MAESTRO_MEMBER")
+	if _, errs, code := h.run("cue", "@lap hi"); code != 1 || !strings.Contains(errs, "MAESTRO_MEMBER") {
+		t.Fatalf("without MAESTRO_MEMBER lap passed for pm: exit %d, %s", code, errs)
+	}
+	if n, err := s.Drain(context.Background(), c, "lap", "lap"); err != nil || n != 1 {
+		t.Fatalf("drain = %d, %v", n, err)
 	}
 }

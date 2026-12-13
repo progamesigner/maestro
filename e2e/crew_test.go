@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/progamesigner/maestro/internal/hc"
+	"github.com/progamesigner/maestro/internal/hctest"
 )
 
 // courier returns the address of the crew's live courier terminal.
@@ -39,20 +40,49 @@ func courier(t *testing.T, c *Core) string {
 // statusOf returns the status column of a member's line in baton status.
 func statusOf(t *testing.T, status, member string) string {
 	t.Helper()
+	return statusRow(t, status, member)["STATUS"]
+}
+
+// statusRow reads a member's line in baton status by the header's column offsets, since cells hold spaces.
+func statusRow(t *testing.T, status, member string) map[string]string {
+	t.Helper()
+	var heads []string
+	var starts []int
 	for _, line := range strings.Split(status, "\n") {
-		if f := strings.Fields(line); len(f) == 6 && f[0] == member {
-			return f[5]
+		if f := strings.Fields(line); len(f) > 0 && f[0] == "NAME" {
+			heads, starts = f, nil
+			at := 0
+			for _, h := range f {
+				i := strings.Index(line[at:], h) + at
+				starts = append(starts, i)
+				at = i + len(h)
+			}
+			continue
 		}
+		if heads == nil || len(line) <= starts[0] || !strings.HasPrefix(line[starts[0]:], member+" ") {
+			continue
+		}
+		row := map[string]string{}
+		for i, h := range heads {
+			end := len(line)
+			if i+1 < len(starts) {
+				end = min(starts[i+1], end)
+			}
+			if starts[i] < end {
+				row[h] = strings.TrimSpace(line[starts[i]:end])
+			}
+		}
+		return row
 	}
 	t.Fatalf("no line for %s in:\n%s", member, status)
-	return ""
+	return nil
 }
 
 func TestCourierDeliversWhenMemberTurnsIdle(t *testing.T) {
 	c, pm, eng := crew(t)
 	courier(t, c)
 	eng.Set("working")
-	mustContain(t, "cue", c.Do(pm.Addr, "cue", "@engineer after your turn"), "Waiting: engineer (working).")
+	mustContain(t, "cue", c.Do(pm.Addr, "cue", "@engineer after your turn"), "Queued until idle: engineer (working).")
 	eng.Set("idle") // no baton call from here on: only the courier can deliver
 	want := "> [maestro #1 from pm] @engineer after your turn"
 	c.WaitScreen(eng.Addr, want)
@@ -127,7 +157,7 @@ func TestKillAndRevive(t *testing.T) {
 func TestTaskAddToAndDone(t *testing.T) {
 	c, pm, eng := crew(t)
 	mustContain(t, "task add", c.Do(pm.Addr, "task", "add", "Fix the cart", "--to", "engineer"), "Task #1 added, claimed by engineer.")
-	c.WaitScreen(eng.Addr, "task #1: Fix the cart")
+	c.WaitScreen(eng.Addr, "task #1 is yours: Fix the cart.")
 	mustContain(t, "task done", c.Do(eng.Addr, "task", "done", "1", "--note", "cart fixed"), "Task #1 is done.")
 	pm.Set("idle") // the lead was working; the courier brings it the note
 	c.WaitScreen(pm.Addr, "cart fixed")
@@ -204,6 +234,11 @@ func TestSnapshotShapeAndNeedsYou(t *testing.T) {
 			t.Fatal(err)
 		}
 		if n["type"] == "blocked" {
+			// since_ms is the real core's report time, so check only that it is set.
+			if ms, ok := n["since_ms"].(float64); !ok || ms <= 0 {
+				t.Errorf("blocked need since_ms = %v, want a positive time", n["since_ms"])
+			}
+			delete(n, "since_ms")
 			blocked = append(blocked, n)
 		}
 	}
@@ -281,18 +316,119 @@ func TestCloseCleanupStopsOnlyCourier(t *testing.T) {
 	}
 }
 
-// TestCoreMatchesFake checks the real core against what internal/hctest assumes and baton relies on.
+// TestCoreMatchesFake makes the same calls on the real core and on the fake in internal/hctest and
+// compares the answers: each error kind baton or the fake relies on.
 func TestCoreMatchesFake(t *testing.T) {
 	c := Start(t)
 	a := c.Agent("a", "working")
+	b := c.Agent("b", "blocked")
+	var plain struct {
+		Address string `json:"address"`
+	}
+	if err := json.Unmarshal([]byte(c.Hc("run", "--bg", "--json", "sleep", "300")), &plain); err != nil || plain.Address == "" {
+		t.Fatalf("hc run sleep: %v", err)
+	}
+	ctx := t.Context()
+	f := hctest.New()
+	f.SetStatus("a", "working")
+	f.SetStatus("b", "blocked")
+	f.AddTerminal("plain", nil)
+	f.Run(ctx, hc.RunSpec{Name: "a"})
 	kind := func(err error) string {
 		var he *hc.Error
 		if errors.As(err, &he) {
 			return he.Kind
 		}
-		return "not an hc error: " + err.Error()
+		if err != nil {
+			return "not an hc error: " + err.Error()
+		}
+		return ""
+	}
+	call := func(method string, params map[string]any) error {
+		_, err := c.API(method, params)
+		return err
+	}
+	long := strings.Repeat("n", 33)
+	for _, k := range []struct {
+		name       string
+		real, fake func() error
+	}{
+		{"terminal.get of an unknown terminal",
+			func() error { return call("terminal.get", map[string]any{"terminal": "t999"}) },
+			func() error { _, err := f.Get(ctx, "t999"); return err }},
+		{"terminal.get on an unknown machine",
+			func() error { return call("terminal.get", map[string]any{"terminal": "nosuch/t1"}) },
+			func() error { _, err := f.Get(ctx, "nosuch/t1"); return err }},
+		{"doc.get on an unknown machine",
+			func() error { return call("doc.get", map[string]any{"name": "maestro-e2e", "on": "nosuch"}) },
+			func() error { _, err := f.On("nosuch").DocGet(ctx, "maestro-e2e"); return err }},
+		{"send --if idle to a working agent",
+			func() error {
+				return call("terminal.send", map[string]any{"terminal": a.Addr, "text": "x", "if": "idle"})
+			},
+			func() error { return f.Send(ctx, "a", "x", "idle") }},
+		{"send --if done",
+			func() error {
+				return call("terminal.send", map[string]any{"terminal": a.Addr, "text": "x", "if": "done"})
+			},
+			func() error { return f.Send(ctx, "a", "x", "done") }},
+		{"send with no condition to a blocked agent",
+			func() error { return call("terminal.send", map[string]any{"terminal": b.Addr, "text": "x"}) },
+			func() error { return f.Send(ctx, "b", "x", "") }},
+		{"run with a live terminal's name",
+			func() error { return call("terminal.run", map[string]any{"argv": []string{"true"}, "name": "a"}) },
+			func() error { _, err := f.Run(ctx, hc.RunSpec{Argv: []string{"true"}, Name: "a"}); return err }},
+		{"doc.set with a 33-character name",
+			func() error { return call("doc.set", map[string]any{"name": long, "value": 1, "version": 0}) },
+			func() error { _, err := f.DocSet(ctx, long, 1, 0); return err }},
+		{"doc.set of more than 1 MiB",
+			func() error {
+				return call("doc.set", map[string]any{"name": "maestro-e2e-big", "value": strings.Repeat("x", 1<<20), "version": 0})
+			},
+			func() error { _, err := f.DocSet(ctx, "maestro-e2e-big", strings.Repeat("x", 1<<20), 0); return err }},
+		{"a stale doc.set",
+			func() error {
+				call("doc.set", map[string]any{"name": "maestro-e2e-doc", "value": 1, "version": 0})
+				return call("doc.set", map[string]any{"name": "maestro-e2e-doc", "value": 2, "version": 0})
+			},
+			func() error {
+				f.DocSet(ctx, "maestro-e2e-doc", 1, 0)
+				_, err := f.DocSet(ctx, "maestro-e2e-doc", 2, 0)
+				return err
+			}},
+	} {
+		if r, fk := kind(k.real()), kind(k.fake()); r != fk || r == "" {
+			t.Errorf("%s: the core answers kind %q, the fake %q", k.name, r, fk)
+		}
 	}
 
+	t.Run("exec past its timeout", func(t *testing.T) {
+		c := c.With(t)
+		// The call outlasts the API helper's one-shot hc connect, so use baton's client.
+		for _, kv := range c.Env {
+			if k, v, _ := strings.Cut(kv, "="); k == "HOME" || strings.HasPrefix(k, "XDG_") || k == "HC_SESSION" {
+				t.Setenv(k, v)
+			}
+		}
+		cl, err := hc.Dial(ctx, "hc", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cl.Close()
+		spec := hc.ExecSpec{Argv: []string{"sleep", "5"}, Timeout: 0.3}
+		res, err := cl.Exec(ctx, spec)
+		fr, ferr := hctest.LocalExec(ctx, spec)
+		if err != nil || ferr != nil || res.TimedOut != fr.TimedOut || res.Code != fr.Code || !res.TimedOut {
+			t.Errorf("exec past its timeout: the core answers %+v, %v, the fake %+v, %v", res, err, fr, ferr)
+		}
+		spec = hc.ExecSpec{Argv: []string{"true"}, Timeout: 601}
+		_, err = cl.Exec(ctx, spec)
+		r := kind(err)
+		_, ferr = hctest.LocalExec(ctx, spec)
+		if fk := kind(ferr); r != fk || r == "" {
+			t.Errorf("exec with a 601 s timeout: the core answers kind %q, the fake %q", r, fk)
+		}
+	})
 	t.Run("a missing document is version 0", func(t *testing.T) {
 		c := c.With(t)
 		raw, err := c.API("doc.get", map[string]any{"name": "maestro-e2e-missing"})
@@ -302,22 +438,6 @@ func TestCoreMatchesFake(t *testing.T) {
 		}
 		if err != nil || json.Unmarshal(raw, &d) != nil || d.Version != 0 || (len(d.Value) > 0 && string(d.Value) != "null") {
 			t.Errorf("doc.get missing: %s, %v", raw, err)
-		}
-	})
-	t.Run("a stale doc.set is a conflict", func(t *testing.T) {
-		c := c.With(t)
-		if _, err := c.API("doc.set", map[string]any{"name": "maestro-e2e-doc", "value": 1, "version": 0}); err != nil {
-			t.Fatal(err)
-		}
-		_, err := c.API("doc.set", map[string]any{"name": "maestro-e2e-doc", "value": 2, "version": 0})
-		if !errors.Is(err, hc.ErrConflict) {
-			t.Errorf("stale doc.set: %v (kind %s), want conflict", err, kind(err))
-		}
-	})
-	t.Run("an unknown terminal is not_found", func(t *testing.T) {
-		c := c.With(t)
-		if _, err := c.API("terminal.get", map[string]any{"terminal": "t999"}); kind(err) != "not_found" {
-			t.Errorf("terminal.get t999: %v", err)
 		}
 	})
 	t.Run("an empty label value removes the label", func(t *testing.T) {
@@ -331,24 +451,29 @@ func TestCoreMatchesFake(t *testing.T) {
 			t.Errorf("label k is still %q after setting it to empty", l)
 		}
 	})
-	t.Run("send to a terminal in another status", func(t *testing.T) {
+	t.Run("a terminal that never reported has no status", func(t *testing.T) {
 		c := c.With(t)
-		_, err := c.API("terminal.send", map[string]any{"terminal": a.Addr, "text": "x", "if": "idle"})
-		if err == nil {
-			t.Fatal("send --if idle went into a working terminal")
+		if got := c.Get(plain.Address); got.State != "live" || got.Status != nil {
+			t.Errorf("terminal.get %s: state %s, status %+v; want live with no status", plain.Address, got.State, got.Status)
 		}
-		// The fake answers kind "status"; baton only needs the send to fail.
-		t.Logf("send --if idle to a working terminal: kind %q", kind(err))
+		if s, err := f.Status(ctx, "plain"); s != "" || err != nil {
+			t.Errorf("the fake's status for a terminal that never reported: %q, %v", s, err)
+		}
 	})
-	t.Run("a finished terminal", func(t *testing.T) {
+	t.Run("kill is finished when it returns", func(t *testing.T) {
 		c := c.With(t)
 		if _, err := c.API("terminal.kill", map[string]any{"terminal": a.Addr}); err != nil {
 			t.Fatal(err)
 		}
-		c.WaitState(a.Addr, "finished")
-		got := c.Get(a.Addr)
-		// The fake drops a finished terminal's status, so Status fails with not_found there.
-		t.Logf("terminal.get after kill: state %s, status %+v", got.State, got.Status)
+		got := c.Get(a.Addr) // no wait: baton revive runs straight after baton kill
+		if got.State != "finished" || got.Status != nil {
+			t.Errorf("terminal.get right after kill: state %s, status %+v; want finished with no status", got.State, got.Status)
+		}
+		f.Kill(ctx, "a")
+		r := kind(call("terminal.send", map[string]any{"terminal": a.Addr, "text": "x", "if": "idle"}))
+		if fk := kind(f.Send(ctx, "a", "x", "idle")); r != fk || r != "finished" {
+			t.Errorf("send to a finished terminal: the core answers kind %q, the fake %q", r, fk)
+		}
 		var list struct {
 			Terminals []hc.Terminal `json:"terminals"`
 		}
