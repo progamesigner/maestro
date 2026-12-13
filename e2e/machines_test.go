@@ -30,7 +30,7 @@ func (c *Core) AddMachine(name string, m *Core) {
 	c.t.Helper()
 	via := []string{"env", "-u", "HC_TERMINAL_ID", "-u", "HC_SOCKET", "-u", "HC_TERMINAL_SOCKET", "-u", "HC_SCOPE"}
 	for _, kv := range m.own {
-		via = append(via, "'"+kv+"'") // temp paths hold no single quote
+		via = append(via, shellQuote(kv))
 	}
 	via = append(via, "sh", "-c")
 	c.Hc("machine", "add", "--json", "--name", name, "--session", m.Session, "--via", strings.Join(via, " "))
