@@ -24,8 +24,14 @@ type Delivery struct {
 // A blocked agent is waiting for the person, so Maestro never types into it.
 func Deliverable(status string) bool { return status == "idle" || status == "done" }
 
+// longestSend bounds one terminal.send on the real core: up to 60 s waiting for a person to send or clear a
+// draft, then about 5 s to see whether a turn starts.
+const longestSend = 65 * time.Second
+
 // claimFor is how long a deliverer holds a member; a claim held longer is taken to be a crashed deliverer's.
-const claimFor = 15 * time.Second
+// It must outlast the longest send, or a second deliverer types the same posts while the first still waits.
+// Deliver renews it before each send.
+const claimFor = 2 * time.Minute
 
 // cursorState is the cursor document: how far delivery has got for each member, and who is typing into whom.
 type cursorState struct {

@@ -258,3 +258,37 @@ func TestDoneMemberWhoStartsWorkingGetsNothing(t *testing.T) {
 		t.Fatalf("later delivery = %+v", d)
 	}
 }
+
+// TestSlowSendKeepsTheMember: a real send can wait about a minute for a person's draft. Another deliverer that
+// arrives meanwhile must still find the member claimed, on the first send and on later, renewed ones.
+func TestSlowSendKeepsTheMember(t *testing.T) {
+	s, core, c := newCrew(t)
+	ctx := context.Background()
+	clock := t0
+	s.Now = func() time.Time { return clock }
+	s.Post(ctx, c, "pm", "@engineer one")
+	var others []Delivery
+	racing := false
+	core.BeforeSend = func(_, text string) {
+		if racing || len(others) == 2 {
+			return
+		}
+		racing = true
+		defer func() { racing = false }()
+		clock = clock.Add(longestSend)
+		if strings.Contains(text, "#1 ") {
+			s.Post(ctx, c, "pm", "@engineer two")
+		}
+		others = append(others, s.Deliver(ctx, c, "engineer"))
+	}
+	a := s.Deliver(ctx, c, "engineer")
+	for i, b := range others {
+		if !b.Busy || b.Posts != 0 {
+			t.Errorf("deliverer during send %d = %+v, want busy and nothing sent", i+1, b)
+		}
+	}
+	sent := core.SentTo("t2")
+	if a.Posts != 2 || len(others) != 2 || len(sent) != 2 || !strings.Contains(sent[0], "#1 ") || !strings.Contains(sent[1], "#2 ") {
+		t.Fatalf("holder = %+v, sent = %q; want #1 then #2, each once", a, sent)
+	}
+}
