@@ -62,7 +62,7 @@ Claude Code's own agent teams fix the lead when the team starts and do not allow
 
 Each member works in one of three modes:
 
-- `shared`: everyone edits the same checkout. Before changing files, a member takes a lease on them: `baton lease 'src/ui/**' --ttl 1h`.
+- `shared`: everyone edits the same checkout. Before changing files, a member takes a lease on them: `baton lease 'src/ui/**' --ttl 1h`. `**` matches any number of folders, the other parts of a pattern follow Go's `path.Match`, and a pattern without wildcards covers that file or everything under that folder. `baton` refuses a lease when some path matches both it and a pattern another live member holds: with `src/**` held by impl, both `src/cart/**` and `src` are refused, but `docs/**` is not. A member may hold overlapping leases of its own.
 - `worktree`: each member gets its own `git worktree` at `<repo>/.worktrees/maestro-<crew>-<member>`, on branch `maestro/<crew>/<member>`. `baton` refuses unless git ignores `.worktrees/` in that repository.
 - `readonly`: for review and QA; the member is told not to edit.
 
