@@ -77,4 +77,10 @@ func TestOnHubRefusesTwoHops(t *testing.T) {
 	if _, err := m.On("lap").DocGet(ctx, "x"); !errors.Is(err, hc.ErrUnreachable) || !strings.Contains(err.Error(), "run this on the hub") {
 		t.Fatalf("doc on lap: %v", err)
 	}
+	if _, err := m.On("lap").Status(ctx, "t1"); !errors.Is(err, hc.ErrUnreachable) {
+		t.Fatalf("status on lap: %v", err)
+	}
+	if err := m.On("lap").Send(ctx, "t1", "hi", "idle"); !errors.Is(err, hc.ErrUnreachable) {
+		t.Fatalf("send on lap: %v", err)
+	}
 }

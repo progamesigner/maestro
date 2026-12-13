@@ -125,12 +125,10 @@ func (h onHub) Exec(ctx context.Context, spec ExecSpec) (ExecResult, error) {
 }
 
 // On refuses: a machine the hub added is two hops from here.
-func (h onHub) On(machine string) Core { return unreachable{h.Full, machine, h.hub} }
+func (h onHub) On(machine string) Core { return unreachable{machine, h.hub} }
 
-type unreachable struct {
-	Core
-	machine, hub string
-}
+// unreachable refuses every call; it holds no connection, so none can reach this machine's core by mistake.
+type unreachable struct{ machine, hub string }
 
 func (u unreachable) err() error {
 	return fmt.Errorf("machine %s is reached through the hub %s (%w); run this on the hub", u.machine, u.hub, ErrUnreachable)
@@ -139,3 +137,7 @@ func (u unreachable) err() error {
 func (u unreachable) DocGet(context.Context, string) (Doc, error) { return Doc{}, u.err() }
 
 func (u unreachable) DocSet(context.Context, string, any, uint64) (uint64, error) { return 0, u.err() }
+
+func (u unreachable) Status(context.Context, string) (string, error) { return "", u.err() }
+
+func (u unreachable) Send(context.Context, string, string, string) error { return u.err() }
