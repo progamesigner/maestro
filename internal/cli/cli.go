@@ -56,29 +56,42 @@ func System(getenv func(string) string, stdout, stderr io.Writer, executable str
 
 const usage = `baton leads a Maestro crew of coding agents in herdr.
 
+Start here:
+  baton init --shape trio --title "Checkout revamp" --goal "Ship the cart behind a flag"
+  baton status                 then watch the crew; baton log shows the board
+
+Start a crew and its members:
   baton init --title T [--goal G] [--lead-self --name N --agent A]
   baton init --shape pair|trio --title T --goal G [--agent-lead A] [--agent-impl A] [--agent-review A] [--cwd DIR]
   baton add NAME --agent A [--role R] [--mode shared|worktree|readonly] [--terminal T]
   baton add NAME --agent A --spawn [--cwd DIR] [--on MACHINE] [--model M]   start a new agent
+  baton pass NAME              hand the lead to NAME (or you)
+
+Talk and read:
+  baton cue "@name text"       post to members; @all or @you work too
+  baton tutti "text"           post to everyone
+  baton log [--from NAME] [--to NAME] [--since N] [--grep TEXT] [-n 50] [--json]   the board, one line a post
+  baton read [N] [--me] [--since N] [--json]   one post in full, or every post
+  baton wait [--since N] [--me] [--timeout 10m]   block until new posts arrive; exit 3 on timeout
+
+Watch and steer members:
+  baton status                 members, their status, the lead and leases
+  baton diff NAME [--stat]     what a member changed in its folder
   baton kill NAME [--force]    end a member's terminal; it stays in the crew
   baton revive NAME            start a killed member again
   baton remove NAME            drop a member; end its terminal if baton started it
-  baton diff NAME [--stat]     what a member changed in its folder
-  baton cue "@name text"       post to members; @all or @you work too
-  baton tutti "text"           post to everyone
-  baton read [N] [--me] [--since N] [--json]
-  baton log [--from NAME] [--to NAME] [--since N] [--grep TEXT] [-n 50] [--json]   the board, one line a post
-  baton status                 members, their status, the lead and leases
-  baton pass NAME              hand the lead to NAME (or you)
+
+Work:
+  baton task add "title" [--to NAME] | claim N | done N [--note T] | drop N | list [--json]
   baton lease GLOB [--ttl 1h]  reserve paths in a shared checkout
   baton unlease [GLOB]         drop one lease, or all of yours
-  baton lease check --staged|--push|--tool   used by the git and Claude Code hooks
   baton hook install|uninstall [--claude]   git hooks, or with --claude the Claude Code hook
-  baton task add "title" [--to NAME] | claim N | done N [--note T] | drop N | list [--json]
-  baton snapshot [--json] [--posts 100]   what the panel shows
   baton close [--cleanup]      close the crew; --cleanup stops its courier
-  baton wait [--since N] [--me] [--timeout 10m]   block until new posts arrive; exit 3 on timeout
+
+Used by the panel, hooks and other machines:
+  baton snapshot [--json] [--posts 100]   what the panel shows
   baton wait --changed TOKEN [--timeout 25s]      block until the snapshot token moves
+  baton lease check --staged|--push|--tool   used by the git and Claude Code hooks
   baton courier                delivers posts as members become idle; baton init starts one
   baton outbox wait --crew ID --member NAME --after N [--timeout 25s]   the hub collects a remote outbox
   baton mod install [--dir D] [--link] [--from MOD]  install the herdr-app mod
