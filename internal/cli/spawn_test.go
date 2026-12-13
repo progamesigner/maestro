@@ -290,7 +290,7 @@ func TestRemoveUnbindsAnAgentBatonDidNotStart(t *testing.T) {
 	h := newHarness(t)
 	id := h.crew()
 	out := h.ok("remove", "engineer")
-	if !strings.Contains(out, "keeps running") {
+	if !strings.Contains(out, "Its terminal t2 keeps running") {
 		t.Errorf("remove said %q", out)
 	}
 	got, _ := h.core.Get(context.Background(), "t2")
