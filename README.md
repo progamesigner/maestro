@@ -127,3 +127,13 @@ go test ./...
 ```
 
 `baton` talks to herdr-core by starting `hc connect`, which speaks JSON-RPC on standard input and output, so it does not depend on the core's socket protocol. Unit tests run against an in-memory fake of the core. End-to-end checks run a real core in its own `HC_SESSION` with scratch XDG paths, so they never touch your running session; stop that core with `hc server stop` when done.
+
+### End-to-end tests
+
+```sh
+go test -tags e2e ./e2e
+```
+
+Each test builds `baton` and a stand-in agent (`e2e/fakeagent`), starts a herdr-core in its own `HC_SESSION` with HOME and XDG folders in a temporary directory, and stops that core when the test ends. It then fails if any process of that session is still running. The tests skip when `hc` is not on PATH. The core needs to create terminals, so the tests cannot run inside a sandbox that forbids that (such as an agent's bubblewrap sandbox).
+
+The stand-in agent reports the OSC 7501 status written in its control file, works for a short turn on each input, and echoes each line it gets as `> line`. To add a case, start from `crew(t)` in `e2e/baton_test.go`, or use the helpers in `e2e/harness_test.go`: `Start`, `Agent` and `Set` for agents and their status, `Do` and `Try` for baton, `WaitScreen` and `WaitStatus` to wait without sleeping, and `Repo` and `Git` for a repository.
