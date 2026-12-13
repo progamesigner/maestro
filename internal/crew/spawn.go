@@ -261,7 +261,8 @@ func (s *Store) SetTerminal(ctx context.Context, id, name, old, terminal string)
 	return &c, err
 }
 
-// Remove drops a member from the crew together with its leases, and returns it. The lead cannot be removed.
+// Remove drops a member from the crew together with its leases, puts its claimed tasks back on the open list,
+// and returns it. The lead cannot be removed.
 func (s *Store) Remove(ctx context.Context, id, name string) (*Member, error) {
 	var gone *Member
 	_, err := update(ctx, s.Core, crewDoc(id), func(c *Crew, exists bool) error {
@@ -283,6 +284,11 @@ func (s *Store) Remove(ctx context.Context, id, name string) (*Member, error) {
 			}
 		}
 		c.Leases = keep
+		for i := range c.Tasks {
+			if t := &c.Tasks[i]; t.State == Claimed && t.Owner == name {
+				t.State, t.Owner = Open, ""
+			}
+		}
 		return nil
 	})
 	return gone, err

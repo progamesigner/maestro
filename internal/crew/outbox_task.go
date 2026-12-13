@@ -30,6 +30,9 @@ func (c *Crew) CheckTask(member, op string, a TaskArgs) (*Task, error) {
 		if strings.TrimSpace(a.Title) == "" {
 			return nil, errors.New("a task needs a title")
 		}
+		if err := capped("the task title", strings.TrimSpace(a.Title), MaxTaskTitle); err != nil {
+			return nil, err
+		}
 		if a.To != "" && !c.isMember(a.To) {
 			return nil, fmt.Errorf("%s is not in the crew; members: %s", a.To, strings.Join(c.MemberNames(), ", "))
 		}
@@ -50,6 +53,9 @@ func (c *Crew) CheckTask(member, op string, a TaskArgs) (*Task, error) {
 	case OpTaskDone:
 		if t.State == Done {
 			return nil, fmt.Errorf("task #%d is already done", a.N)
+		}
+		if err := capped("the note", strings.TrimSpace(a.Note), MaxNote); err != nil {
+			return nil, err
 		}
 		if err := mayRelease(c, t, member); err != nil {
 			return nil, err

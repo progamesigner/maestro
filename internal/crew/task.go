@@ -60,6 +60,9 @@ func (s *Store) addTask(ctx context.Context, id, by, title, to, op string) (Task
 	if title == "" {
 		return Task{}, errors.New("a task needs a title")
 	}
+	if err := capped("the task title", title, MaxTaskTitle); err != nil {
+		return Task{}, err
+	}
 	now := s.now()
 	var t Task
 	_, err := update(ctx, s.Core, crewDoc(id), func(c *Crew, exists bool) error {
@@ -164,6 +167,9 @@ func (s *Store) FinishTask(ctx context.Context, id string, n int, who, note stri
 }
 
 func (s *Store) finishTask(ctx context.Context, id string, n int, who, note, op string) (Task, *Crew, error) {
+	if err := capped("the note", strings.TrimSpace(note), MaxNote); err != nil {
+		return Task{}, nil, err
+	}
 	return s.changeTask(ctx, id, n, op, func(c *Crew, t *Task) error {
 		if t.State == Done {
 			return fmt.Errorf("task #%d is already done", n)

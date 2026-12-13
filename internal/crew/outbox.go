@@ -96,7 +96,7 @@ func (s *Store) OutboxWait(ctx context.Context, id, member string, after int) ([
 			return nil, err
 		}
 		if ops := opsAfter(o.Ops, after); len(ops) > 0 {
-			return ops, nil
+			return batch(ops), nil
 		}
 		select {
 		case _, open := <-ch:
@@ -181,13 +181,16 @@ func (s *Store) Drain(ctx context.Context, c *Crew, machine, member string) (int
 	if res.Code != 0 || res.TimedOut {
 		return 0, fmt.Errorf("baton outbox wait on %s exited %d: %s", machine, res.Code, res.Stderr)
 	}
+	if len(res.Stdout) > MaxBatchBytes {
+		return 0, fmt.Errorf("baton outbox wait on %s sent %d bytes, more than one batch (%d)", machine, len(res.Stdout), MaxBatchBytes)
+	}
 	var ops []Op
 	if err := json.Unmarshal(res.Stdout, &ops); err != nil {
 		return 0, fmt.Errorf("baton outbox wait on %s: %w", machine, err)
 	}
 	n, recorded := 0, last.Op
 	var stopped error
-	for _, op := range opsAfter(ops, last.Op) {
+	for _, op := range batch(opsAfter(ops, last.Op)) {
 		cur, err := s.Load(ctx, c.ID)
 		if err != nil {
 			stopped = err
@@ -312,6 +315,9 @@ func (s *Store) apply(ctx context.Context, c *Crew, member string, op Op, since 
 		}
 		if err == nil {
 			err = c.heldByOther(member, a.Glob, s.now())
+		}
+		if err == nil {
+			err = c.leaseRoom(member, cleanPath(a.Glob), s.now())
 		}
 		if err != nil {
 			return 0, refuse(err)

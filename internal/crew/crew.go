@@ -184,6 +184,12 @@ func (s *Store) Init(ctx context.Context, title, goal, lead string, first *Membe
 	if title == "" {
 		return nil, errors.New("a crew needs a title")
 	}
+	if err := capped("the title", title, MaxTitle); err != nil {
+		return nil, err
+	}
+	if err := capped("the goal", goal, MaxTitle); err != nil {
+		return nil, err
+	}
 	if lead == "" {
 		lead = You
 	}
@@ -319,6 +325,9 @@ func (s *Store) Add(ctx context.Context, id string, m Member) (*Crew, error) {
 		}
 		if c.Members[m.Name] != nil {
 			return fmt.Errorf("%s is already in the crew", m.Name)
+		}
+		if len(c.Members) >= MaxMembers {
+			return fmt.Errorf("the crew has %d members, the most it can", len(c.Members))
 		}
 		if other := c.MemberAt(m.Terminal); other != nil {
 			return fmt.Errorf("terminal %s already belongs to %s", m.Terminal, other.Name)
