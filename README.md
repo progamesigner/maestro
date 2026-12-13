@@ -21,6 +21,7 @@ One crew uses these documents:
 | --- | --- |
 | `maestro-index` | The crews on this core and where each one lives |
 | `maestro-<id>` | Goal, members, lead, tasks and leases |
+| `maestro-<id>-tasks-0001`, `-0002`, … | Finished tasks moved out of the crew document, which keeps the newest 20 to 40 |
 | `maestro-<id>-log-0001`, `-0002`, … | Posts, at most 200 posts or 512 KB per segment |
 | `maestro-<id>-att-<seq>` | The full body of a long post |
 | `maestro-<id>-cur` | How far delivery has got for each member |
@@ -92,7 +93,7 @@ A crew lives on one core, its hub: the machine where it was created. Members can
 - The hub starts remote members with `hc run --on <machine>` and delivers to them at `<machine>/t7`.
 - A remote member writes to the hub directly when its own machine has the hub added (`MAESTRO_HUB=<name>`, then `doc.set` with `on`).
 - When it cannot reach the hub, which is common for a laptop that the hub reaches over SSH but not the other way round, `baton` writes to an outbox document on the member's own core. The hub's courier collects it by running `baton outbox wait` on that machine through `hc exec --on`. That call blocks on the remote core's document events and returns when the outbox changes, so the hub waits on the existing SSH line instead of polling.
-- In that case the hub also copies the crew document, the log, long posts and the cursors to the member's core under the same names, sending only what changed, so `baton read` and `baton status` there read a local copy. The hub starts such a member with `MAESTRO_OUTBOX=1` and `MAESTRO_MEMBER`; then `cue`, `tutti`, `lease`, `unlease`, `pass` and `task add|claim|done|drop` print "Queued #n for the hub" and the hub applies each op once, in order, even if it crashes halfway. An op the hub refuses, such as a lease someone else took first, is recorded and typed into the member's terminal.
+- In that case the hub also copies the crew document, the log, long posts, the task archive and the cursors to the member's core under the same names, sending only what changed, so `baton read` and `baton status` there read a local copy. The hub starts such a member with `MAESTRO_OUTBOX=1` and `MAESTRO_MEMBER`; then `cue`, `tutti`, `lease`, `unlease`, `pass` and `task add|claim|done|drop` print "Queued #n for the hub" and the hub applies each op once, in order, even if it crashes halfway. An op the hub refuses, such as a lease someone else took first, is recorded and typed into the member's terminal.
 - Remote members cannot share a checkout with the hub, so they use `worktree` or `readonly` mode. Leases still apply, and the hooks run on each machine.
 - The panel can run on any machine that has the hub added; it reads with `on`.
 
@@ -116,7 +117,7 @@ baton hook install|uninstall [--claude]
 baton lease check --staged|--push|--tool
 baton wait [--since N] [--me] baton wait --changed TOKEN
 baton courier                 baton outbox wait
-baton task add|claim|done|drop|list    baton snapshot [--json]
+baton task add|claim|done|drop|list [--all]    baton snapshot [--json]
 baton diff NAME [--stat]      baton kill NAME [--force]
 baton revive NAME             baton remove NAME
 baton peek NAME [--lines N] [--json]

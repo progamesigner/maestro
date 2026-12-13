@@ -49,9 +49,12 @@ type Crew struct {
 	Leases   []Lease            `json:"leases,omitempty"`
 	Tasks    []Task             `json:"tasks,omitempty"`
 	NextTask int                `json:"next_task,omitempty"`
-	Segments int                `json:"segments"`
-	Created  time.Time          `json:"created"`
-	Closed   bool               `json:"closed,omitempty"`
+	// Archived counts the finished tasks moved to archive documents; TaskArchive numbers the newest of those.
+	Archived    int       `json:"archived_tasks,omitempty"`
+	TaskArchive int       `json:"task_archive,omitempty"`
+	Segments    int       `json:"segments"`
+	Created     time.Time `json:"created"`
+	Closed      bool      `json:"closed,omitempty"`
 }
 
 // Member is one agent in the crew.

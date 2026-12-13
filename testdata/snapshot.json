@@ -197,6 +197,7 @@
       "updated": "2026-12-13T10:25:00Z"
     }
   ],
+  "tasks_archived": 0,
   "leases": [
     {
       "glob": "src/ui/**",

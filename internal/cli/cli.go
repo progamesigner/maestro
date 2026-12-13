@@ -83,7 +83,7 @@ Watch and steer members:
   baton remove NAME            drop a member; end its terminal if baton started it
 
 Work:
-  baton task add "title" [--to NAME] | claim N | done N [--note T] | drop N | list [--json]
+  baton task add "title" [--to NAME] | claim N | done N [--note T] | drop N | list [--all] [--json]
   baton lease GLOB [--ttl 1h]  reserve paths in a shared checkout
   baton unlease [GLOB]         drop one lease, or all of yours
   baton hook install|uninstall [--claude]   git hooks, or with --claude the Claude Code hook

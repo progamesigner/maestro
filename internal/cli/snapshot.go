@@ -50,7 +50,7 @@ func (r *runner) snapshot(args []string) error {
 			open++
 		}
 	}
-	fmt.Fprintf(r.Stdout, "Tasks: %d not done of %d. Posts: %d. Leases: %d.\n", open, len(snap.Tasks), snap.LastSeq, len(snap.Leases))
+	fmt.Fprintf(r.Stdout, "Tasks: %d not done of %d. Posts: %d. Leases: %d.\n", open, len(snap.Tasks)+snap.TasksArchived, snap.LastSeq, len(snap.Leases))
 	return nil
 }
 

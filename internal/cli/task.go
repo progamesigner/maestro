@@ -13,7 +13,7 @@ import (
 
 func init() { commands["task"] = (*runner).task }
 
-const taskUsage = `usage: baton task add "title" [--to NAME] | claim N | done N [--note TEXT] | drop N | list [--json]`
+const taskUsage = `usage: baton task add "title" [--to NAME] | claim N | done N [--note TEXT] | drop N | list [--all] [--json]`
 
 func (r *runner) task(args []string) error {
 	if len(args) == 0 {
@@ -24,6 +24,7 @@ func (r *runner) task(args []string) error {
 	to := fs.String("to", "", "with add: claim the task for this member and tell it")
 	note := fs.String("note", "", "with done: what came of it, for the lead")
 	asJSON := fs.Bool("json", false, "with list: print JSON")
+	all := fs.Bool("all", false, "with list: include finished tasks moved out of the crew document")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -34,7 +35,7 @@ func (r *runner) task(args []string) error {
 	}
 	me := r.me(c)
 	if sub == "list" {
-		return r.taskList(c, *asJSON)
+		return r.taskList(c, *all, *asJSON)
 	}
 	if sub == "add" {
 		if len(pos) == 0 {
@@ -108,25 +109,34 @@ func (r *runner) tell(c *crew.Crew, from, text string) {
 	r.reportPost(p, r.st.Notify(r.ctx, c, p))
 }
 
-func (r *runner) taskList(c *crew.Crew, asJSON bool) error {
+func (r *runner) taskList(c *crew.Crew, all, asJSON bool) error {
+	tasks := c.Tasks
+	if all {
+		var err error
+		if tasks, err = r.st.AllTasks(r.ctx, c); err != nil {
+			return err
+		}
+	}
 	if asJSON {
-		tasks := c.Tasks
 		if tasks == nil {
 			tasks = []crew.Task{}
 		}
 		return json.NewEncoder(r.Stdout).Encode(tasks)
 	}
-	if len(c.Tasks) == 0 {
+	if len(tasks) == 0 {
 		fmt.Fprintln(r.Stdout, `No tasks yet. Add one with: baton task add "title" [--to NAME]`)
 		return nil
 	}
 	tw := tabwriter.NewWriter(r.Stdout, 0, 0, 2, ' ', 0)
-	for _, t := range c.Tasks {
+	for _, t := range tasks {
 		line := fmt.Sprintf("  #%d\t%s\t%s\t%s", t.ID, t.State, orDash(t.Owner), t.Title)
 		if t.Note != "" {
 			line += " (" + t.Note + ")"
 		}
 		fmt.Fprintln(tw, line)
+	}
+	if !all && c.Archived > 0 {
+		fmt.Fprintf(tw, "  and %d older finished tasks: baton task list --all\n", c.Archived)
 	}
 	return tw.Flush()
 }

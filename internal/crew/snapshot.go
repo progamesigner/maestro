@@ -34,7 +34,9 @@ type Snapshot struct {
 	Posts    []PostView   `json:"posts"`
 	LastSeq  int          `json:"last_seq"`
 	Tasks    []Task       `json:"tasks"`
-	Leases   []Lease      `json:"leases"`
+	// TasksArchived counts the finished tasks left out of Tasks; `baton task list --all` shows them.
+	TasksArchived int     `json:"tasks_archived"`
+	Leases        []Lease `json:"leases"`
 }
 
 // CrewRef names one open crew, for the panel's switcher.
@@ -198,6 +200,7 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 		snap.Leases = live
 	}
 	snap.Tasks = append(snap.Tasks, c.Tasks...)
+	snap.TasksArchived = c.Archived
 
 	var blocked, idle, broken []Need
 	for _, name := range c.MemberNames() {

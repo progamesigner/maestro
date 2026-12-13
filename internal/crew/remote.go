@@ -62,7 +62,7 @@ func (s *Store) remote(machine string) (hc.Core, error) {
 	return m.On(machine), nil
 }
 
-// Mirror copies the crew document, its log, the long posts and the delivery cursors to machine under the same
+// Mirror copies the crew document, its log, the long posts, the task archive and the delivery cursors to machine under the same
 // names, so baton there reads the crew from its own core. Only documents that changed since the last copy are
 // sent. It returns how many documents it wrote.
 func (s *Store) Mirror(ctx context.Context, c *Crew, machine string) (int, error) {
@@ -158,6 +158,26 @@ func (s *Store) Mirror(ctx context.Context, c *Crew, machine string) (int, error
 			})
 		}
 	}
+	var hub Crew
+	if err := json.Unmarshal(crewD.Value, &hub); err != nil {
+		return wrote, err
+	}
+	for n := 1; ; n++ {
+		name := taskArchiveDoc(c.ID, n)
+		if n < hub.TaskArchive && now.Docs[name].Remote > 0 {
+			continue // full, so it never changes again
+		}
+		d, err := s.Core.DocGet(ctx, name)
+		if err != nil {
+			return wrote, err
+		}
+		if !d.Exists() {
+			break
+		}
+		if err := put(name, d); err != nil {
+			return wrote, err
+		}
+	}
 	if err := put(crewDoc(c.ID), crewD); err != nil {
 		return wrote, err
 	}
@@ -171,10 +191,6 @@ func (s *Store) Mirror(ctx context.Context, c *Crew, machine string) (int, error
 		}
 	}
 	if !now.Index || was.Docs[crewDoc(c.ID)].Hub != crewD.Version {
-		var hub Crew
-		if err := json.Unmarshal(crewD.Value, &hub); err != nil {
-			return wrote, err
-		}
 		if _, err := update(ctx, rc, indexDoc, func(ix *index, _ bool) error {
 			e := IndexEntry{Title: hub.Title, Created: hub.Created, Closed: hub.Closed}
 			if ix.Crews == nil {

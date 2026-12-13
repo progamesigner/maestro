@@ -102,7 +102,7 @@ func (s *Store) changeTask(ctx context.Context, id string, n int, op string, fn 
 		}
 		t := c.Task(n)
 		if t == nil {
-			return fmt.Errorf("no task #%d", n)
+			return c.missingTask(n)
 		}
 		if op != "" && t.LastOp == op {
 			out = *t
@@ -164,7 +164,7 @@ func (s *Store) FinishTask(ctx context.Context, id string, n int, who, note stri
 }
 
 func (s *Store) finishTask(ctx context.Context, id string, n int, who, note, op string) (Task, *Crew, error) {
-	return s.changeTask(ctx, id, n, op, func(c *Crew, t *Task) error {
+	t, c, err := s.changeTask(ctx, id, n, op, func(c *Crew, t *Task) error {
 		if t.State == Done {
 			return fmt.Errorf("task #%d is already done", n)
 		}
@@ -177,6 +177,10 @@ func (s *Store) finishTask(ctx context.Context, id string, n int, who, note, op 
 		t.State, t.Note = Done, strings.TrimSpace(note)
 		return nil
 	})
+	if err == nil {
+		s.archiveDone(ctx, c) // the task is done either way; a later finish moves what this one could not
+	}
+	return t, c, err
 }
 
 // DropTask puts a claimed task back on the open list. Only its owner, the lead or You may drop it.
