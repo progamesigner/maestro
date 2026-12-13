@@ -16,30 +16,20 @@ type exitCode int
 
 func (e exitCode) Error() string { return fmt.Sprintf("exit %d", int(e)) }
 
-// With MAESTRO_OUTBOX=1 the crew documents on this core are a mirror of the hub's, so writes go to the
-// member's outbox instead, and the hub applies them.
-func init() {
-	queued := map[string]func(r *runner, args []string) error{
-		"cue":     func(r *runner, a []string) error { return r.queueCue(a, "") },
-		"tutti":   func(r *runner, a []string) error { return r.queueCue(a, "@all ") },
-		"lease":   (*runner).queueLease,
-		"unlease": (*runner).queueUnlease,
-		"pass":    (*runner).queuePass,
-		"add": func(*runner, []string) error {
-			return errors.New("add members on the hub; this machine has a copy of the crew")
-		},
-	}
-	for name, q := range queued {
-		local := commands[name]
-		commands[name] = func(r *runner, args []string) error {
-			if r.Getenv("MAESTRO_OUTBOX") == "1" {
-				return q(r, args)
-			}
-			return local(r, args)
-		}
-	}
-	commands["outbox"] = (*runner).outbox
+// queued replaces the write commands when MAESTRO_OUTBOX=1: the crew documents on this core are then a mirror
+// of the hub's, so writes go to the member's outbox and the hub applies them. Run consults it before dispatch.
+var queued = map[string]func(r *runner, args []string) error{
+	"cue":     func(r *runner, a []string) error { return r.queueCue(a, "") },
+	"tutti":   func(r *runner, a []string) error { return r.queueCue(a, "@all ") },
+	"lease":   (*runner).queueLease,
+	"unlease": (*runner).queueUnlease,
+	"pass":    (*runner).queuePass,
+	"add": func(*runner, []string) error {
+		return errors.New("add members on the hub; this machine has a copy of the crew")
+	},
 }
+
+func init() { commands["outbox"] = (*runner).outbox }
 
 func (r *runner) outboxMember(c *crew.Crew) (string, error) {
 	me := r.me(c)

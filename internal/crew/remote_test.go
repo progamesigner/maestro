@@ -374,3 +374,172 @@ func TestPullLoopDrainsUntilCancelled(t *testing.T) {
 	cancel()
 	<-done
 }
+
+// getHook is a hub that runs a function before a document read.
+type getHook struct {
+	*hctest.Core
+	before func(name string)
+}
+
+func (g getHook) DocGet(ctx context.Context, name string) (hc.Doc, error) {
+	if g.before != nil {
+		g.before(name)
+	}
+	return g.Core.DocGet(ctx, name)
+}
+
+func TestMirrorDoesNotSealASegmentReadBeforeItFilled(t *testing.T) {
+	s, hub, c, lap := remoteCrew(t)
+	ctx := context.Background()
+	for i := range SegmentMaxPosts - 1 {
+		s.Post(ctx, c, "pm", fmt.Sprintf("@lap #%d", i+1))
+	}
+	once := sync.Once{}
+	hooked := &Store{Core: getHook{hub, func(name string) {
+		if name == segmentDoc(c.ID, 2) {
+			// Mirror has read segment 1; it fills and segment 2 starts before Mirror probes for it.
+			once.Do(func() {
+				s.Post(ctx, c, "pm", "@lap last of segment 1")
+				s.Post(ctx, c, "pm", "@lap first of segment 2")
+			})
+		}
+	}}, Now: s.Now}
+	if _, err := hooked.Mirror(ctx, c, "lap"); err != nil {
+		t.Fatal(err)
+	}
+	c, _ = s.Load(ctx, c.ID)
+	if _, err := s.Mirror(ctx, c, "lap"); err != nil {
+		t.Fatal(err)
+	}
+	posts, _ := (&Store{Core: lap}).Posts(ctx, c, 0)
+	if len(posts) != SegmentMaxPosts+1 || posts[SegmentMaxPosts-1].Text != "@lap last of segment 1" {
+		t.Fatalf("lap has %d posts", len(posts))
+	}
+}
+
+func TestMirrorForgetsAttachmentsOfSealedSegments(t *testing.T) {
+	s, hub, c, _ := remoteCrew(t)
+	ctx := context.Background()
+	long, _ := s.Post(ctx, c, "pm", "@lap "+strings.Repeat("plan ", 200))
+	s.Mirror(ctx, c, "lap")
+	if !strings.Contains(hub.Doc(mirrorDoc(c.ID)), long.Att) {
+		t.Fatal("the record does not list the copied body")
+	}
+	for i := range SegmentMaxPosts {
+		s.Post(ctx, c, "pm", fmt.Sprintf("@lap #%d", i))
+	}
+	c, _ = s.Load(ctx, c.ID)
+	s.Mirror(ctx, c, "lap")
+	if rec := hub.Doc(mirrorDoc(c.ID)); strings.Contains(rec, long.Att) || !strings.Contains(rec, `"sealed":1`) {
+		t.Fatalf("record = %s", rec)
+	}
+}
+
+func TestDrainRetriesAnOpTheHubFailedToApply(t *testing.T) {
+	s, hub, c, lap := remoteCrew(t)
+	ctx := context.Background()
+	(&Store{Core: lap}).Queue(ctx, c.ID, "lap", OpCue, CueArgs{"@pm hello"})
+	fakeRemoteWait(t, hub, lap, 50*time.Millisecond)
+	failed := false
+	hub.FailSet = func(name string) error {
+		if name == segmentDoc(c.ID, 1) && !failed {
+			failed = true
+			return errors.New("hc connect ended")
+		}
+		return nil
+	}
+	if n, err := s.Drain(ctx, c, "lap", "lap"); err == nil || n != 0 {
+		t.Fatalf("drain = %d, %v; want the failure", n, err)
+	}
+	if hub.Doc(appliedDoc(c.ID)) != "" || !strings.Contains(lap.Doc(outboxDoc(c.ID, "lap")), "hello") {
+		t.Fatalf("a failed op was recorded (%s) or acknowledged", hub.Doc(appliedDoc(c.ID)))
+	}
+	if got := hub.SentTo("lap/t7"); len(got) != 0 {
+		t.Fatalf("lap was told %q", got)
+	}
+	if n, err := s.Drain(ctx, c, "lap", "lap"); err != nil || n != 1 {
+		t.Fatalf("retry = %d, %v", n, err)
+	}
+	if posts, _ := s.Posts(ctx, c, 0); len(posts) != 1 || posts[0].Text != "@pm hello" {
+		t.Fatalf("posts = %+v", posts)
+	}
+}
+
+func TestIdleDrainRefreshesTheMirror(t *testing.T) {
+	s, hub, c, lap := remoteCrew(t)
+	ctx := context.Background()
+	fakeRemoteWait(t, hub, lap, 10*time.Millisecond)
+	s.Post(ctx, c, "pm", "@lap news")
+	if n, err := s.Drain(ctx, c, "lap", "lap"); err != nil || n != 0 {
+		t.Fatalf("drain = %d, %v", n, err)
+	}
+	if posts, _ := (&Store{Core: lap}).Posts(ctx, c, 0); len(posts) != 1 {
+		t.Fatalf("lap has %+v", posts)
+	}
+}
+
+func TestMirrorLoopSurvivesALostStreamAndAFailedCopy(t *testing.T) {
+	s, hub, c, lap := remoteCrew(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	hub.ExecFunc = func(ctx context.Context, _ hc.ExecSpec) (hc.ExecResult, error) {
+		<-ctx.Done() // no drains: only the mirror loop copies
+		return hc.ExecResult{}, ctx.Err()
+	}
+	done := make(chan struct{})
+	go func() { s.PullLoop(ctx, c, "lap", "lap"); close(done) }()
+	onLap := func(want int) {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			if posts, _ := (&Store{Core: lap}).Posts(ctx, c, 0); len(posts) == want {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("lap never got %d posts", want)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	s.Post(ctx, c, "pm", "@lap one")
+	onLap(1)
+
+	hub.EndSubscriptions()
+	time.Sleep(20 * time.Millisecond)
+	s.Post(ctx, c, "pm", "@lap two")
+	onLap(2)
+
+	var mu sync.Mutex
+	fails := 1
+	lap.FailSet = func(name string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if name == segmentDoc(c.ID, 1) && fails > 0 {
+			fails--
+			return errors.New("network blip")
+		}
+		return nil
+	}
+	s.Post(ctx, c, "pm", "@lap three")
+	onLap(3)
+	cancel()
+	<-done
+}
+
+func TestTailReadsOnlyTheNewestSegments(t *testing.T) {
+	s, hub, c, _ := remoteCrew(t)
+	ctx := context.Background()
+	for i := range 2*SegmentMaxPosts + 5 {
+		s.Post(ctx, c, "pm", fmt.Sprintf("@lap #%d", i+1))
+	}
+	c, _ = s.Load(ctx, c.ID)
+	var read []string
+	hooked := &Store{Core: getHook{hub, func(name string) { read = append(read, name) }}}
+	posts, err := hooked.tail(ctx, c, 2*SegmentMaxPosts-1)
+	if err != nil || len(posts) != 6 || posts[0].Seq != 2*SegmentMaxPosts || posts[5].Seq != 2*SegmentMaxPosts+5 {
+		t.Fatalf("tail = %d posts, %v", len(posts), err)
+	}
+	if slices.Contains(read, segmentDoc(c.ID, 1)) {
+		t.Fatalf("tail read %v", read)
+	}
+}
