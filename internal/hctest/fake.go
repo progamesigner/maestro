@@ -1,0 +1,116 @@
+// Package hctest provides an in-memory herdr-core for tests.
+package hctest
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
+
+	"github.com/progamesigner/maestro/internal/hc"
+)
+
+// Sent is one text typed into a terminal.
+type Sent struct {
+	Terminal, Text string
+}
+
+// Core is a fake hc.Core. Set Statuses to control what each terminal reports.
+type Core struct {
+	mu       sync.Mutex
+	docs     map[string]json.RawMessage
+	versions map[string]uint64
+	Statuses map[string]string
+	Sent     []Sent
+	// BeforeSet runs before each DocSet, outside the lock, so a test can write in between.
+	BeforeSet func(name string)
+}
+
+func New() *Core {
+	return &Core{docs: map[string]json.RawMessage{}, versions: map[string]uint64{}, Statuses: map[string]string{}}
+}
+
+func (c *Core) DocGet(_ context.Context, name string) (hc.Doc, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return hc.Doc{Value: c.docs[name], Version: c.versions[name]}, nil
+}
+
+func (c *Core) DocSet(_ context.Context, name string, value any, version uint64) (uint64, error) {
+	if hook := c.BeforeSet; hook != nil {
+		hook(name)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if version != c.versions[name] {
+		return 0, &hc.Error{Message: fmt.Sprintf("document %q is at version %d, not %d", name, c.versions[name], version), Kind: "conflict"}
+	}
+	b, err := json.Marshal(value)
+	if err != nil {
+		return 0, err
+	}
+	if len(b) > 1<<20 {
+		return 0, &hc.Error{Message: "document larger than 1 MiB", Kind: "invalid"}
+	}
+	c.docs[name] = b
+	c.versions[name]++
+	return c.versions[name], nil
+}
+
+func (c *Core) Status(_ context.Context, terminal string) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s, ok := c.Statuses[terminal]
+	if !ok {
+		return "", &hc.Error{Message: "no such terminal " + terminal, Kind: "not_found"}
+	}
+	return s, nil
+}
+
+func (c *Core) Send(_ context.Context, terminal, text, ifStatus string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s, ok := c.Statuses[terminal]
+	if !ok {
+		return &hc.Error{Message: "no such terminal " + terminal, Kind: "not_found"}
+	}
+	if ifStatus != "" && s != ifStatus {
+		return &hc.Error{Message: "status is " + s, Kind: "status"}
+	}
+	c.Sent = append(c.Sent, Sent{terminal, text})
+	return nil
+}
+
+// Doc returns a document's raw value.
+func (c *Core) Doc(name string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return string(c.docs[name])
+}
+
+// Names lists the documents that start with prefix.
+func (c *Core) Names(prefix string) []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []string
+	for n := range c.docs {
+		if strings.HasPrefix(n, prefix) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// SentTo returns what was typed into one terminal.
+func (c *Core) SentTo(terminal string) []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []string
+	for _, s := range c.Sent {
+		if s.Terminal == terminal {
+			out = append(out, s.Text)
+		}
+	}
+	return out
+}
