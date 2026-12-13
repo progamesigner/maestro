@@ -102,3 +102,15 @@ func TestSnapshotIsNeverOlderThanItsToken(t *testing.T) {
 		}
 	}
 }
+
+// Under a hub, a terminal two hops away is unknown to the token, not gone; one the hub lacks is gone.
+func TestTokenKeepsUnreachableTerminalsApartFromGoneOnes(t *testing.T) {
+	s := &Store{Core: hc.OnHub(hctest.New(), "vps")}
+	ctx := context.Background()
+	if k := s.statusKey(ctx, "box/t3"); k != "?" {
+		t.Fatalf("box/t3 is %q", k)
+	}
+	if k := s.statusKey(ctx, "t99"); k != "gone" {
+		t.Fatalf("t99 is %q", k)
+	}
+}
