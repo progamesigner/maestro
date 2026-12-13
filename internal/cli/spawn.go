@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 
 	"github.com/progamesigner/maestro/internal/crew"
 )
@@ -102,7 +103,7 @@ func (r *runner) member(fs *flag.FlagSet, id *string, args []string) (*crew.Crew
 	}
 	m := c.Members[pos[0]]
 	if m == nil {
-		return nil, nil, fmt.Errorf("%s is not in the crew", pos[0])
+		return nil, nil, fmt.Errorf("%s is not in the crew; members: %s", pos[0], strings.Join(c.MemberNames(), ", "))
 	}
 	return c, m, nil
 }
@@ -181,7 +182,7 @@ func (r *runner) remove(args []string) error {
 		if err := r.core.Label(r.ctx, m.Terminal, map[string]string{crew.LabelCrew: "", crew.LabelMember: "", crew.LabelRole: ""}); err != nil {
 			fmt.Fprintf(r.Stderr, "baton: could not unlabel %s: %v\n", m.Terminal, err)
 		}
-		fmt.Fprintf(r.Stdout, "Its terminal %s keeps running: baton did not start it, so baton does not end it. End it yourself with hc kill %s.\n", m.Terminal, m.Terminal)
+		fmt.Fprintf(r.Stdout, "Its terminal %s keeps running: baton did not start it, so baton does not end it. End it yourself with hc kill %s.\n", m.Terminal, r.hcAddr(m.Terminal))
 	}
 	if m.Mode == crew.Worktree && m.Cwd != "" {
 		fmt.Fprintf(r.Stdout, "Its worktree stays at %s on branch %s.\n", m.Cwd, crew.Branch(c.ID, m.Name))
@@ -199,6 +200,13 @@ func (r *runner) diff(args []string) error {
 	out, err := crew.Diff(r.ctx, r.core, m, *stat)
 	if err != nil {
 		return err
+	}
+	if m.Mode != crew.Worktree {
+		fmt.Fprintf(r.Stderr, "%s works in a %s checkout, so this is everyone's uncommitted change in %s, not only %[1]s's.\n", m.Name, m.Mode, m.Cwd)
+	}
+	if out == "" {
+		fmt.Fprintf(r.Stderr, "No uncommitted changes in %s.\n", m.Cwd) // stdout stays an empty diff
+		return nil
 	}
 	fmt.Fprint(r.Stdout, out)
 	return nil

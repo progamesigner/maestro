@@ -50,6 +50,8 @@ A post longer than 600 bytes is stored in full in `maestro-<id>-att-<seq>`. The 
 
 This keeps terminals readable, avoids pasting kilobytes into a prompt, and lets the agent read the body when it is ready. `baton read 123` prints the whole post.
 
+To follow the board from a plain terminal, `baton log` prints the newest 50 posts, one line each and oldest first: `#12 10:41 pm -> engineer: the cart is yours`. A long post ends with `[long, 4.2 KB: baton read 123]`. `--from`, `--to` (which counts `@all`; `--to all` shows only `@all` posts; a removed member's name still filters, with a note, but leaves out `@all` posts), `--since`, `--grep` and `-n` narrow it, and a post from another day shows its date, and `--json` prints the posts as `baton read --json` does. It reads only the log segments it shows.
+
 ## Leading the crew
 
 - An agent starts a crew and leads it: `baton init --lead-self --title "Checkout revamp"`.
@@ -107,6 +109,7 @@ baton add NAME --agent A [--role R] [--mode shared|worktree|readonly] [--termina
 baton add NAME --agent A --spawn [--cwd DIR] [--on MACHINE] [--model M]
 baton cue "@a @b text"        baton tutti "text"
 baton read [N] [--me] [--since N] [--json]
+baton log [--from NAME] [--to NAME] [--since N] [--grep TEXT] [-n 50] [--json]
 baton status                  baton pass NAME
 baton lease GLOB [--ttl D]    baton unlease [GLOB]
 baton hook install|uninstall [--claude]

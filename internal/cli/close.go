@@ -31,7 +31,7 @@ func (r *runner) close(args []string) error {
 	fmt.Fprintf(r.Stdout, "Crew %s (%s) is closed.\n", c.ID, c.Title)
 
 	members := map[string]bool{}
-	var running []string
+	var running, addrs []string
 	for _, n := range c.MemberNames() {
 		m := c.Members[n]
 		if m.Terminal == "" {
@@ -40,6 +40,7 @@ func (r *runner) close(args []string) error {
 		members[m.Terminal] = true
 		if t, err := r.core.Get(r.ctx, m.Terminal); err == nil && t.State != "finished" {
 			running = append(running, fmt.Sprintf("%s (%s)", n, m.Terminal))
+			addrs = append(addrs, "hc kill "+r.hcAddr(m.Terminal))
 		}
 	}
 	if *cleanup {
@@ -65,7 +66,7 @@ func (r *runner) close(args []string) error {
 		}
 	}
 	if len(running) > 0 {
-		fmt.Fprintf(r.Stdout, "Left running: %s. Stop them yourself once their work is saved.\n", strings.Join(running, ", "))
+		fmt.Fprintf(r.Stdout, "Left running: %s. Stop them once their work is saved: %s\n", strings.Join(running, ", "), strings.Join(addrs, "; "))
 	}
 	return nil
 }

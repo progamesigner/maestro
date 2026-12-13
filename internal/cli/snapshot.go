@@ -27,7 +27,7 @@ func (r *runner) snapshot(args []string) error {
 		return json.NewEncoder(r.Stdout).Encode(snap)
 	}
 	if snap.Crew == nil {
-		fmt.Fprintln(r.Stdout, "No crew is open; start one with baton init.")
+		fmt.Fprintln(r.Stdout, `No crew is open; start one with: baton init --shape trio --title "T" --goal "G"`)
 		return nil
 	}
 	fmt.Fprintf(r.Stdout, "%s (crew %s), led by %s\n", snap.Crew.Title, snap.Crew.ID, snap.Crew.Lead)
