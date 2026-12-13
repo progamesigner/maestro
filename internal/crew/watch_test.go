@@ -131,14 +131,14 @@ func TestWaitChanged(t *testing.T) {
 
 	// A stale token returns at once.
 	short, cancel := context.WithTimeout(ctx, time.Second)
-	got, err := s.WaitChanged(short, core, c.ID, "stale")
+	got, err := s.WaitChanged(short, core, CrewWatch(c.ID), "stale", s.CrewToken(c.ID))
 	cancel()
 	if err != nil || got != tok {
 		t.Fatalf("stale token: %q, %v", got, err)
 	}
 
 	short, cancel = context.WithTimeout(ctx, 30*time.Millisecond)
-	_, err = s.WaitChanged(short, core, c.ID, tok)
+	_, err = s.WaitChanged(short, core, CrewWatch(c.ID), tok, s.CrewToken(c.ID))
 	cancel()
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("unchanged: %v", err)
@@ -153,7 +153,7 @@ func TestWaitChanged(t *testing.T) {
 		go func() {
 			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			defer cancel()
-			got, err := s.WaitChanged(ctx, core, c.ID, tok)
+			got, err := s.WaitChanged(ctx, core, CrewWatch(c.ID), tok, s.CrewToken(c.ID))
 			if err != nil {
 				got = err.Error()
 			}
@@ -344,5 +344,63 @@ func TestCourierStopsOnCancel(t *testing.T) {
 	k.stop()
 	if err := <-k.done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPollWithoutEvents(t *testing.T) {
+	s, core, c := newCrew(t)
+	labeled(t, core, c)
+	s.Poll = 10 * time.Millisecond
+	core.Mute(true) // as under MAESTRO_HUB: reads reach the hub, its events never arrive
+	ctx := context.Background()
+
+	done := waitPosts(s, core, c, -1, nil, 5*time.Second)
+	listening(t, core, 1)
+	s.Post(ctx, c, "pm", "@qa heard by polling")
+	if w := <-done; w.err != nil || len(w.posts) != 1 {
+		t.Fatalf("waited = %+v", w)
+	}
+
+	tok, _ := s.Token(ctx, c)
+	go func() {
+		listening(t, core, 1)
+		s.Post(ctx, c, "pm", "@qa again")
+	}()
+	wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if got, err := s.WaitChanged(wctx, core, CrewWatch(c.ID), tok, s.CrewToken(c.ID)); err != nil || got == tok {
+		t.Fatalf("token wait: %q, %v", got, err)
+	}
+
+	s.Post(ctx, c, "pm", "@engineer for the courier")
+	k := startCourier(s, core, c.ID, time.Hour)
+	defer k.stop()
+	eventually(t, "the courier polls", func() bool { return len(core.SentTo("t2")) == 1 })
+}
+
+func TestCourierIgnoresStatusOfNonMembers(t *testing.T) {
+	s, core, c := newCrew(t)
+	labeled(t, core, c)
+	core.AddTerminal("t9", map[string]string{LabelCrew: c.ID}) // labeled, but no member yet
+	k := startCourier(s, core, c.ID, time.Hour)
+	defer k.stop()
+	listening(t, core, 1)
+	eventually(t, "first round", func() bool {
+		k.mu.Lock()
+		defer k.mu.Unlock()
+		return len(k.log) == 3
+	})
+	core.SetStatus("t9", "idle")
+	core.SetStatus("t2", "done") // a member's event after it, so the courier has seen t9's
+	eventually(t, "the member's round", func() bool {
+		k.mu.Lock()
+		defer k.mu.Unlock()
+		return len(k.log) >= 4
+	})
+	time.Sleep(10 * time.Millisecond)
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if len(k.log) != 4 || k.log[3].Member != "engineer" {
+		t.Fatalf("deliveries after a non-member's status: %+v", k.log)
 	}
 }

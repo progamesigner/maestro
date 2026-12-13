@@ -9,7 +9,7 @@ Maestro has two parts:
 
 The names come from an orchestra. The maestro does not play; it reads the score and cues each player. The baton is also a relay baton: `baton pass` hands the lead to someone else.
 
-> Status: early. `baton` can start a crew, add members or start them in new terminals, post and deliver, read, pass the lead, take leases and install the git hook. `baton init` also starts a courier terminal that delivers posts as members go idle, and `baton wait` blocks until new posts arrive. Remote outboxes and the panel come next. Nothing is released yet.
+> Status: early. `baton` can start a crew, add members or start them in new terminals, post and deliver, read, pass the lead, take leases and install the git and Claude Code hooks. `baton init` also starts a courier terminal that delivers posts as members go idle, and `baton wait` blocks until new posts arrive. Remote outboxes and the panel come next. Nothing is released yet.
 
 ## How it works
 
@@ -66,19 +66,22 @@ Each member works in one of three modes:
 - `worktree`: each member gets its own `git worktree` at `<repo>/.worktrees/maestro-<crew>-<member>`, on branch `maestro/<crew>/<member>`. `baton` refuses unless git ignores `.worktrees/` in that repository.
 - `readonly`: for review and QA; the member is told not to edit.
 
-### Enforcing leases with a git hook
+### Enforcing leases with hooks
 
-Leases are advisory while an agent edits. They are enforced when it commits.
+Leases are advisory while an agent edits. They are enforced when it commits and pushes, and for Claude Code before each edit.
 
-`baton hook install` adds a `pre-commit` hook to the repository. The hook runs `baton lease check --staged`, which reads the staged paths (`git diff --cached --name-only -z`) and rejects the commit when a path is leased by another live member. The hook knows who is committing from the terminal it runs in (`HC_TERMINAL_ID`), or from `MAESTRO_MEMBER` when that is set. A commit from a terminal that is not in the crew, or from outside herdr, goes through unchecked, so the hook does not get in your own way. If herdr-core cannot be reached, the hook warns and lets the commit through.
+`baton hook install` adds a `pre-commit` and a `pre-push` hook to the repository. The `pre-commit` hook runs `baton lease check --staged`, which reads the staged paths (`git diff --cached --name-only -z`) and rejects the commit when a path is leased by another live member. The `pre-push` hook runs `baton lease check --push`, which reads the refs git is about to push from its standard input, lists the files changed by the commits the remote does not have yet (for a new branch, the commits no remote branch has; deleting a branch pushes nothing), and rejects the push when one of them is leased by another live member. The hooks know who is committing or pushing from the terminal they run in (`HC_TERMINAL_ID`), or from `MAESTRO_MEMBER` when that is set. A commit or push from a terminal that is not in the crew, or from outside herdr, goes through unchecked, so the hooks do not get in your own way. If herdr-core cannot be reached, or does not answer within 5 seconds, the hooks warn and let the change through.
 
 Details that matter:
 
-- An existing `pre-commit` hook is kept. `baton` renames it to `pre-commit.maestro-prev` and calls it first. If `core.hooksPath` is set (Husky and similar tools), `baton hook install` prints the line to add to that hook instead of changing it.
+- An existing `pre-commit` or `pre-push` hook is kept. `baton` renames it to `pre-commit.maestro-prev` or `pre-push.maestro-prev` and calls it first, with the same arguments and standard input. If `core.hooksPath` is set (Husky and similar tools), `baton hook install` prints the lines to add to those hooks instead of changing them.
 - Worktrees share the repository's hooks folder, so one install covers every worktree. In `worktree` mode the check passes, because each member commits only its own tree.
 - A shared checkout also shares one index, so one agent can stage another's files. The hook checks every staged path, not only the ones the committer edited.
-- `git commit --no-verify` skips the hook. A planned `pre-push` hook will check the commits being pushed against the leases held when they were made.
-- Planned: for Claude Code, `baton hook install --claude` will add a `PreToolUse` hook that checks leases before `Edit` and `Write`, so a conflict is caught before the edit rather than at commit time. Other agents get only the git hooks.
+- `git commit --no-verify` and `git push --no-verify` skip the hooks. The push check uses the leases held at push time, not the ones held when the commits were made.
+- The first push from a clone that has no remote-tracking branches at all checks every commit in its history, because none of them is known to be on a remote yet.
+- `baton hook uninstall` removes both hooks and restores the ones it kept. With `core.hooksPath` set, remove the lines you added there yourself.
+
+For Claude Code, `baton hook install --claude` adds a `PreToolUse` hook for `Edit`, `Write`, `MultiEdit` and `NotebookEdit` to the repository's `.claude/settings.local.json`, so a conflict is caught before the edit rather than at commit time. It merges into the file and leaves every other setting alone; it never writes `settings.json`, which teams usually commit. The hook runs `baton lease check --tool`, which reads the hook input on standard input, takes `tool_input.file_path` (or `notebook_path`), makes it relative to the root of the repository that holds the file, and blocks the tool call with exit code 2 and the reason on standard error when another member holds the path. The hook only checks files in the repository that installed it, so an edit in another repository goes through. If `baton` creates `settings.local.json`, it also adds the file to `.git/info/exclude`, because the file holds the path to `baton`; Claude Code ignores the files it creates the same way. `baton hook uninstall --claude` removes only the entry it added and leaves the rest of the file, even if that is now `{}`. Other agents get only the git hooks.
 
 ## Several machines
 
@@ -87,7 +90,7 @@ A crew lives on one core, its hub: the machine where it was created. Members can
 - The hub starts remote members with `hc run --on <machine>` and delivers to them at `<machine>/t7`.
 - A remote member writes to the hub directly when its own machine has the hub added (`MAESTRO_HUB=<name>`, then `doc.set` with `on`).
 - When it cannot reach the hub, which is common for a laptop that the hub reaches over SSH but not the other way round, `baton` writes to an outbox document on the member's own core. The hub's courier collects it by running `baton outbox wait` on that machine through `hc exec --on`. That call blocks on the remote core's document events and returns when the outbox changes, so the hub waits on the existing SSH line instead of polling.
-- In that case the hub also copies the crew document, the log, long posts and the cursors to the member's core under the same names, sending only what changed, so `baton read` and `baton status` there read a local copy. The hub starts such a member with `MAESTRO_OUTBOX=1` and `MAESTRO_MEMBER`; then `cue`, `tutti`, `lease`, `unlease` and `pass` print "Queued #n for the hub" and the hub applies each op once, in order, even if it crashes halfway. An op the hub refuses, such as a lease someone else took first, is recorded and typed into the member's terminal.
+- In that case the hub also copies the crew document, the log, long posts and the cursors to the member's core under the same names, sending only what changed, so `baton read` and `baton status` there read a local copy. The hub starts such a member with `MAESTRO_OUTBOX=1` and `MAESTRO_MEMBER`; then `cue`, `tutti`, `lease`, `unlease`, `pass` and `task add|claim|done|drop` print "Queued #n for the hub" and the hub applies each op once, in order, even if it crashes halfway. An op the hub refuses, such as a lease someone else took first, is recorded and typed into the member's terminal.
 - Remote members cannot share a checkout with the hub, so they use `worktree` or `readonly` mode. Leases still apply, and the hooks run on each machine.
 - The panel can run on any machine that has the hub added; it reads with `on`.
 
@@ -99,17 +102,21 @@ Commands marked * are not built yet.
 
 ```text
 baton init --title T [--goal G] [--lead-self --name N --agent A]
+baton init --shape pair|trio --title T --goal G [--agent-lead A] [--agent-impl A] [--agent-review A] [--cwd DIR]
 baton add NAME --agent A [--role R] [--mode shared|worktree|readonly] [--terminal T]
 baton add NAME --agent A --spawn [--cwd DIR] [--on MACHINE] [--model M]
 baton cue "@a @b text"        baton tutti "text"
 baton read [N] [--me] [--since N] [--json]
 baton status                  baton pass NAME
 baton lease GLOB [--ttl D]    baton unlease [GLOB]
-baton hook install|uninstall  baton lease check --staged
+baton hook install|uninstall [--claude]
+baton lease check --staged|--push|--tool
 baton wait [--since N] [--me] baton wait --changed TOKEN
 baton courier                 baton outbox wait
-baton task add|claim|done *   baton diff NAME [--stat] baton kill|revive|remove NAME
-baton close [--cleanup] *     baton snapshot --json *
+baton task add|claim|done|drop|list    baton snapshot [--json]
+baton diff NAME [--stat]      baton kill NAME [--force]
+baton revive NAME             baton remove NAME
+baton close [--cleanup]
 ```
 
 Every command takes `--crew ID`. Without it, `baton` uses `MAESTRO_CREW`, then the crew whose member runs in this terminal, then the only open crew. It acts as `MAESTRO_MEMBER`, else the member at this terminal, else you. Agents learn the commands from their first brief and from `baton help`. Maestro does not write to any agent's own configuration (`~/.claude`, `~/.codex`, `~/.gemini` and so on).
@@ -120,7 +127,29 @@ Narrow, it docks as a sidebar with tabs: Crew, Board, Tasks. Wide, it shows thre
 
 ## Install
 
-Planned. The mod is one folder under `~/.config/herdr-app/mods/maestro/`, holding `main.js`, `mod.json` and `bin/baton-<os>-<arch>`. At run time Maestro touches only that folder, its `maestro-*` documents, the terminals it starts and the worktrees it adds under `.worktrees/`. Removing the folder and running `baton close --cleanup` on open crews removes everything it made.
+The mod is one folder, `~/.config/herdr-app/mods/maestro/` (under `$XDG_CONFIG_HOME` when that is set), holding `main.js`, `mod.json`, `bin/baton` for this machine and `bin/baton-<os>-<arch>` for every platform. At run time Maestro touches only that folder, its `maestro-*` documents, the terminals it starts and the worktrees it adds under `.worktrees/`. Removing the folder and running `baton close --cleanup` on open crews removes everything it made.
+
+From a checkout:
+
+```sh
+make            # static builds for linux and darwin, amd64 and arm64, into mod/bin/
+make install    # mod/bin/baton-<os>-<arch> mod install
+make link       # the same with --link, for working on the mod
+```
+
+`make` stamps each build with `git describe`, which `baton version` prints.
+
+`baton mod install` copies the `mod/` folder into place and puts the build for this machine at `bin/baton`. It finds `mod/` next to the `bin/` folder it runs from, or at the top of the repository; `--from DIR` names another one, and `--dir DIR` installs somewhere else. A reinstall replaces the whole folder. With `--link` the mod folder becomes a symlink to the checkout's `mod/`, and `mod/bin/baton` a link to the matching build, so a new `make` takes effect without reinstalling. `baton mod uninstall` removes the folder, or only the link.
+
+Both commands replace or remove only what `mod install` made: a copy that carries its `.maestro-installed` marker, or a link. They refuse another mod and the checkout's own `mod/`. A link whose checkout is gone is removed too, since it holds nothing.
+
+To put `baton` on another machine that this core has added with `hc machine add`:
+
+```sh
+baton install-remote laptop
+```
+
+It runs `uname -sm` there through `hc` and picks the matching build. It then writes the build to `~/.local/bin/baton` with `file.write`, makes it executable and runs `baton version` there to check it. When `~/.local/bin/baton` already exists and is some other program, it stops without writing anything.
 
 ## Development
 

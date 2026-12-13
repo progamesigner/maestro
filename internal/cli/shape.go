@@ -1,0 +1,151 @@
+package cli
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/progamesigner/maestro/internal/crew"
+)
+
+// shapes lists the members of each starting shape, lead first.
+var shapes = map[string][]crew.Member{
+	"pair": {
+		{Name: "lead", Agent: "claude", Role: "lead", Mode: crew.Shared},
+		{Name: "impl", Agent: "claude", Role: "implementer", Mode: crew.Shared},
+	},
+	"trio": {
+		{Name: "lead", Agent: "claude", Role: "lead", Mode: crew.Shared},
+		{Name: "impl", Agent: "claude", Role: "implementer", Mode: crew.Shared},
+		{Name: "review", Agent: "codex", Role: "reviewer", Mode: crew.Readonly},
+	},
+}
+
+type shapeOpts struct {
+	name, cwd *string
+	agents    map[string]*string // by member name
+}
+
+func shapeFlags(fs *flag.FlagSet) shapeOpts {
+	return shapeOpts{
+		name: fs.String("shape", "", "start a crew of new agents: pair (lead, implementer) or trio (and a reviewer)"),
+		cwd:  fs.String("cwd", "", "with --shape: the folder the members work in (default: this one)"),
+		agents: map[string]*string{
+			"lead":   fs.String("agent-lead", "", "with --shape: the lead's agent (default claude)"),
+			"impl":   fs.String("agent-impl", "", "with --shape: the implementer's agent (default claude)"),
+			"review": fs.String("agent-review", "", "with --shape trio: the reviewer's agent (default codex)"),
+		},
+	}
+}
+
+func (o shapeOpts) given() bool {
+	if *o.cwd != "" {
+		return true
+	}
+	for _, a := range o.agents {
+		if *a != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// initShape starts a crew of new agents. It checks every agent before it starts anything; if a member fails
+// to start, it ends the members it started and closes the crew.
+func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) error {
+	base, ok := shapes[*o.name]
+	if !ok {
+		return fmt.Errorf("shape %q: use pair or trio", *o.name)
+	}
+	if goal == "" {
+		return errors.New("--shape needs --goal; the lead's first post carries it")
+	}
+	plan := make([]crew.Member, len(base))
+	copy(plan, base)
+	if len(plan) < 3 && *o.agents["review"] != "" {
+		return errors.New("a pair has no reviewer; use --shape trio")
+	}
+	for i := range plan {
+		if a := *o.agents[plan[i].Name]; a != "" {
+			plan[i].Agent = a
+		}
+	}
+	for _, m := range plan {
+		if _, err := crew.AgentArgv(m.Agent, "", ""); err != nil {
+			return err
+		}
+	}
+	cwd, err := r.abs(*o.cwd)
+	if err != nil {
+		return err
+	}
+	if info, err := os.Stat(cwd); err != nil || !info.IsDir() {
+		return fmt.Errorf("--cwd %s is not a folder here", cwd)
+	}
+	c, err := r.st.Init(r.ctx, title, goal, crew.You, nil)
+	if err != nil {
+		return err
+	}
+	lead := plan[0].Name
+	briefs := *c
+	briefs.Lead = lead // every brief names the lead it will have
+	var started []crew.Member
+	for i, m := range plan {
+		got, err := r.spawn(&briefs, m, cwd)
+		if err == nil {
+			started = append(started, got)
+			if i == 0 {
+				_, err = r.st.Pass(r.ctx, c.ID, crew.You, lead)
+			}
+		}
+		if err != nil {
+			return r.abandon(c, started, m.Name, err)
+		}
+	}
+	fmt.Fprintf(r.Stdout, "Crew %s (%s) started as a %s; %s leads it.\n", c.ID, c.Title, *o.name, lead)
+	if !noCourier {
+		r.launchCourier(c.ID)
+	}
+	if c, err = r.st.Load(r.ctx, c.ID); err != nil {
+		return err
+	}
+	var roster []string
+	for _, m := range started[1:] {
+		roster = append(roster, fmt.Sprintf("%s (%s, %s, %s)", m.Name, m.Agent, m.Role, m.Mode))
+	}
+	text := fmt.Sprintf("@%s You lead this crew. Goal: %s\nCrew: %s.\n"+
+		"Split the goal into tasks (baton task add \"title\" --to NAME), cue each member, and ask @you for decisions.",
+		lead, goal, strings.Join(roster, ", "))
+	p, err := r.st.Post(r.ctx, c, crew.You, text)
+	if err != nil {
+		return fmt.Errorf("the crew runs, but the goal post to %s failed: %w", lead, err)
+	}
+	r.st.Notify(r.ctx, c, p)
+	fmt.Fprintf(r.Stdout, "Posted the goal to %s (#%d).\n", lead, p.Seq)
+	return nil
+}
+
+// abandon undoes a shape that failed while starting member name: it ends the members started so far and closes the crew.
+func (r *runner) abandon(c *crew.Crew, started []crew.Member, name string, cause error) error {
+	var ended, left []string
+	for _, m := range started {
+		if err := r.core.Kill(r.ctx, m.Terminal); err != nil {
+			left = append(left, fmt.Sprintf("%s (%s: %v)", m.Name, m.Terminal, err))
+			continue
+		}
+		ended = append(ended, fmt.Sprintf("%s (%s)", m.Name, m.Terminal))
+	}
+	msg := fmt.Sprintf("could not start %s: %v. Stopped there", name, cause)
+	if len(ended) > 0 {
+		msg += "; ended " + strings.Join(ended, ", ")
+	}
+	if len(left) > 0 {
+		msg += "; could not end " + strings.Join(left, ", ")
+	}
+	if _, err := r.st.Close(r.ctx, c.ID, crew.You); err != nil {
+		return fmt.Errorf("%s; could not close crew %s: %v", msg, c.ID, err)
+	}
+	return fmt.Errorf("%s; closed crew %s, which stays listed as closed", msg, c.ID)
+}

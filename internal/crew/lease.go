@@ -106,6 +106,17 @@ func (c *Crew) Check(member string, paths []string, now time.Time) []Conflict {
 	return out
 }
 
+// heldByOther reports, as an error, that another member holds exactly this pattern.
+func (c *Crew) heldByOther(member, glob string, now time.Time) error {
+	g := cleanPath(glob)
+	for _, o := range c.Live(now) {
+		if o.Glob == g && o.Member != member {
+			return fmt.Errorf("%s holds %s until %s", o.Member, o.Glob, o.Expires.Local().Format("15:04"))
+		}
+	}
+	return nil
+}
+
 // Lease takes or renews a lease. It fails if another member holds the same pattern.
 func (s *Store) Lease(ctx context.Context, id, member, glob string, ttl time.Duration) (Lease, error) {
 	if err := ValidGlob(glob); err != nil {
@@ -123,15 +134,14 @@ func (s *Store) Lease(ctx context.Context, id, member, glob string, ttl time.Dur
 		if member != You && c.Members[member] == nil {
 			return fmt.Errorf("%s is not in the crew", member)
 		}
+		if err := c.heldByOther(member, l.Glob, now); err != nil {
+			return err
+		}
 		var keep []Lease
 		for _, o := range c.Live(now) {
-			if o.Glob == l.Glob {
-				if o.Member != member {
-					return fmt.Errorf("%s holds %s until %s", o.Member, o.Glob, o.Expires.Local().Format("15:04"))
-				}
-				continue
+			if o.Glob != l.Glob {
+				keep = append(keep, o)
 			}
-			keep = append(keep, o)
 		}
 		c.Leases = append(keep, l)
 		return nil

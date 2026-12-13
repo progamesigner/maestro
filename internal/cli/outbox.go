@@ -5,36 +5,28 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/progamesigner/maestro/internal/crew"
 )
 
-// With MAESTRO_OUTBOX=1 the crew documents on this core are a mirror of the hub's, so writes go to the
-// member's outbox instead, and the hub applies them.
-func init() {
-	queued := map[string]func(r *runner, args []string) error{
-		"cue":     func(r *runner, a []string) error { return r.queueCue(a, "") },
-		"tutti":   func(r *runner, a []string) error { return r.queueCue(a, "@all ") },
-		"lease":   (*runner).queueLease,
-		"unlease": (*runner).queueUnlease,
-		"pass":    (*runner).queuePass,
-		"add": func(*runner, []string) error {
-			return errors.New("add members on the hub; this machine has a copy of the crew")
-		},
-	}
-	for name, q := range queued {
-		local := commands[name]
-		commands[name] = func(r *runner, args []string) error {
-			if r.Getenv("MAESTRO_OUTBOX") == "1" {
-				return q(r, args)
-			}
-			return local(r, args)
-		}
-	}
-	commands["outbox"] = (*runner).outbox
+// queued replaces the write commands when MAESTRO_OUTBOX=1: the crew documents on this core are then a mirror
+// of the hub's, so writes go to the member's outbox and the hub applies them. Run consults it before dispatch.
+var queued = map[string]func(r *runner, args []string) error{
+	"cue":     func(r *runner, a []string) error { return r.queueCue(a, "") },
+	"tutti":   func(r *runner, a []string) error { return r.queueCue(a, "@all ") },
+	"lease":   (*runner).queueLease,
+	"unlease": (*runner).queueUnlease,
+	"pass":    (*runner).queuePass,
+	"task":    (*runner).queueTask,
+	"add": func(*runner, []string) error {
+		return errors.New("add members on the hub; this machine has a copy of the crew")
+	},
 }
+
+func init() { commands["outbox"] = (*runner).outbox }
 
 func (r *runner) outboxMember(c *crew.Crew) (string, error) {
 	me := r.me(c)
@@ -175,4 +167,41 @@ func (r *runner) outbox(args []string) error {
 		return err
 	}
 	return json.NewEncoder(r.Stdout).Encode(ops)
+}
+
+func (r *runner) queueTask(args []string) error {
+	if len(args) == 0 || args[0] == "list" {
+		return r.task(args) // reads the mirror, or prints the usage
+	}
+	sub, args := args[0], args[1:]
+	fs, id := r.flags("task " + sub)
+	to := fs.String("to", "", "with add: claim the task for this member and tell it")
+	note := fs.String("note", "", "with done: what came of it, for the lead")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	op, ok := map[string]string{"add": crew.OpTaskAdd, "claim": crew.OpTaskClaim, "done": crew.OpTaskDone, "drop": crew.OpTaskDrop}[sub]
+	if !ok || len(pos) == 0 || (sub != "add" && len(pos) != 1) {
+		return errors.New(taskUsage)
+	}
+	a := crew.TaskArgs{Title: strings.Join(pos, " "), To: *to, Note: *note}
+	if sub != "add" {
+		if a.N, err = strconv.Atoi(strings.TrimPrefix(pos[0], "#")); err != nil {
+			return fmt.Errorf("%q is not a task number", pos[0])
+		}
+		a.Title = ""
+	}
+	c, err := r.crew(*id)
+	if err != nil {
+		return err
+	}
+	me, err := r.outboxMember(c)
+	if err != nil {
+		return err
+	}
+	if _, err := c.CheckTask(me, op, a); err != nil {
+		return err
+	}
+	return r.queue(c, me, op, a)
 }

@@ -102,7 +102,8 @@ func TestSpawnRefusesBadRequests(t *testing.T) {
 	h.fails("engineer is already in the crew", "add", "engineer", "--agent", "claude", "--spawn")
 	h.fails("member name", "add", "Bad_Name", "--agent", "claude", "--spawn")
 	h.fails("cannot share this checkout", "add", "x", "--agent", "claude", "--spawn", "--on", "box")
-	h.fails("--on needs --cwd", "add", "x", "--agent", "claude", "--spawn", "--on", "box", "--mode", "readonly")
+	h.fails("--on needs --cwd with an absolute folder", "add", "x", "--agent", "claude", "--spawn", "--on", "box", "--mode", "readonly")
+	h.fails("--on needs --cwd with an absolute folder", "add", "x", "--agent", "claude", "--spawn", "--on", "box", "--mode", "readonly", "--cwd", "src")
 	if len(h.core.Runs) != 0 {
 		t.Fatalf("started %+v", h.core.Runs)
 	}
@@ -140,6 +141,9 @@ func TestSpawnRemote(t *testing.T) {
 	r := h.core.Runs[0]
 	if r.Spec.On != "box" || r.Spec.Cwd != "/srv/shop" || !strings.HasPrefix(r.Address, "box/") {
 		t.Fatalf("run = %+v", r)
+	}
+	if e := r.Spec.Env; e["MAESTRO_OUTBOX"] != "1" || e["MAESTRO_MEMBER"] != "qa" || e["MAESTRO_CREW"] == "" {
+		t.Errorf("remote env = %v", e)
 	}
 	h.repo(true)
 	h.core.ExecFunc = func(ctx context.Context, s hc.ExecSpec) (hc.ExecResult, error) {
@@ -198,6 +202,11 @@ func TestSpawnWorktree(t *testing.T) {
 		t.Errorf("diff = %q", d)
 	}
 	h.fails("not started by baton", "diff", "engineer")
+
+	os.WriteFile(filepath.Join(want, "new.go"), []byte("package cart\n"), 0o644)
+	if stat := h.ok("diff", "dev", "--stat"); !strings.Contains(stat, "Untracked, not in the diff:\n  new.go\n") {
+		t.Errorf("diff --stat with an untracked file = %q", stat)
+	}
 }
 
 func TestSharedDiffAgainstHead(t *testing.T) {
@@ -242,8 +251,91 @@ func TestKillAndRevive(t *testing.T) {
 	if m := h.member(id, "dev"); m.Terminal != r.Address {
 		t.Errorf("terminal = %s, want %s", m.Terminal, r.Address)
 	}
-	h.ok("kill", "engineer")
+	h.fails("baton did not start engineer", "kill", "engineer")
+	if got, _ := h.core.Get(context.Background(), "t2"); got.State != "live" {
+		t.Fatal("refused kill still ended engineer")
+	}
+	if out := h.ok("kill", "engineer", "--force"); strings.Contains(out, "revive") {
+		t.Errorf("forced kill said %q", out)
+	}
 	h.fails("engineer was not started by baton", "revive", "engineer")
+}
+
+func TestReviveRaceKeepsOneTerminal(t *testing.T) {
+	h := newHarness(t)
+	h.getwd = h.dir
+	id := h.crew()
+	h.ok("add", "dev", "--agent", "codex", "--spawn")
+	h.ok("kill", "dev")
+	// Another revive records its terminal between this revive's read and its write.
+	st := &crew.Store{Core: h.core}
+	raced := false
+	h.core.BeforeSet = func(name string) {
+		if name == "maestro-"+id && !raced {
+			raced = true
+			st.SetTerminal(context.Background(), id, "dev", h.core.Runs[0].Address, "t999")
+		}
+	}
+	h.fails("dev moved to t999 meanwhile", "revive", "dev")
+	h.core.BeforeSet = nil
+	if got, _ := h.core.Get(context.Background(), h.core.Runs[1].Address); got.State != "finished" {
+		t.Errorf("the losing revive left %s %s", h.core.Runs[1].Address, got.State)
+	}
+	if m := h.member(id, "dev"); m.Terminal != "t999" {
+		t.Errorf("terminal = %s", m.Terminal)
+	}
+}
+
+func TestRemoveUnbindsAnAgentBatonDidNotStart(t *testing.T) {
+	h := newHarness(t)
+	id := h.crew()
+	out := h.ok("remove", "engineer")
+	if !strings.Contains(out, "Its terminal t2 keeps running") {
+		t.Errorf("remove said %q", out)
+	}
+	got, _ := h.core.Get(context.Background(), "t2")
+	if got.State != "live" || len(got.Labels) != 0 {
+		t.Errorf("t2 = %s %v", got.State, got.Labels)
+	}
+	if h.member(id, "engineer") != nil {
+		t.Error("engineer is still in the crew")
+	}
+}
+
+func TestSpawnWorktreeErrors(t *testing.T) {
+	h := newHarness(t)
+	h.getwd = h.dir
+	id := h.crew()
+	h.repo(true)
+	var timeouts []float64
+	h.core.ExecFunc = func(ctx context.Context, s hc.ExecSpec) (hc.ExecResult, error) {
+		if slices.Contains(s.Argv, "worktree") {
+			timeouts = append(timeouts, s.Timeout)
+		}
+		return hctest.LocalExec(ctx, s)
+	}
+	h.ok("add", "dev", "--agent", "codex", "--spawn", "--mode", "worktree")
+	if len(timeouts) != 1 || timeouts[0] < 600 {
+		t.Errorf("worktree add timeouts = %v", timeouts)
+	}
+	h.ok("remove", "dev")
+	// Re-adding finds the kept branch and worktree; git's own reason reaches the user.
+	h.fails("already exists", "add", "dev", "--agent", "codex", "--spawn", "--mode", "worktree")
+
+	// When joining fails after the worktree exists, the message says where it stays.
+	st := &crew.Store{Core: h.core}
+	raced := false
+	h.core.BeforeSet = func(name string) {
+		if name == "maestro-"+id && !raced {
+			raced = true
+			st.Add(context.Background(), id, crew.Member{Name: "rev", Agent: "pi"})
+		}
+	}
+	h.fails("its worktree stays at", "add", "rev", "--agent", "codex", "--spawn", "--mode", "worktree")
+	h.core.BeforeSet = nil
+	if got, _ := h.core.Get(context.Background(), h.core.Runs[len(h.core.Runs)-1].Address); got.State != "finished" {
+		t.Error("the terminal of a failed join is still running")
+	}
 }
 
 func TestRemove(t *testing.T) {

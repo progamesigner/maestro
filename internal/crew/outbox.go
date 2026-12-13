@@ -176,7 +176,7 @@ func (s *Store) Drain(ctx context.Context, c *Crew, machine, member string) (int
 		return 0, fmt.Errorf("wait for %s on %s: %w", member, machine, err)
 	}
 	if res.Code == 3 {
-		return 0, nil
+		return 0, s.remirror(ctx, c.ID, machine) // the hub may have changed while nothing was queued
 	}
 	if res.Code != 0 || res.TimedOut {
 		return 0, fmt.Errorf("baton outbox wait on %s exited %d: %s", machine, res.Code, res.Stderr)
@@ -185,14 +185,24 @@ func (s *Store) Drain(ctx context.Context, c *Crew, machine, member string) (int
 	if err := json.Unmarshal(res.Stdout, &ops); err != nil {
 		return 0, fmt.Errorf("baton outbox wait on %s: %w", machine, err)
 	}
-	n := 0
+	n, recorded := 0, last.Op
+	var stopped error
 	for _, op := range opsAfter(ops, last.Op) {
 		cur, err := s.Load(ctx, c.ID)
 		if err != nil {
-			return n, err
+			stopped = err
+			break
 		}
 		seq, applyErr := s.apply(ctx, cur, member, op, last.Seq)
+		if applyErr != nil && !errors.As(applyErr, new(refusal)) {
+			// Not applied: leave it queued and unrecorded, so the next drain retries it.
+			stopped = fmt.Errorf("apply #%d from %s: %w", op.N, member, applyErr)
+			break
+		}
 		last.Op, last.Seq = op.N, max(last.Seq, seq)
+		if end, err := s.logEnd(ctx, cur); err == nil {
+			last.Seq = max(last.Seq, end) // the next op is not applied yet, so its post comes after this
+		}
 		if applyErr != nil {
 			last.Failed = append(last.Failed, Failed{N: op.N, Op: op.Op, Err: applyErr.Error(), At: s.now()})
 			if len(last.Failed) > keepFailed {
@@ -210,22 +220,40 @@ func (s *Store) Drain(ctx context.Context, c *Crew, machine, member string) (int
 			a.Members[member] = &rec
 			return nil
 		}); err != nil && err != errStop {
-			return n, fmt.Errorf("record #%d from %s: %w", op.N, member, err)
+			stopped = fmt.Errorf("record #%d from %s: %w", op.N, member, err)
+			break
 		}
-		n++
+		n, recorded = n+1, op.N
 		if applyErr != nil {
 			s.tell(ctx, cur, member, fmt.Sprintf("[maestro] the hub could not apply your queued #%d (%s): %v", op.N, op.Op, applyErr))
 		}
 	}
-	if err := s.ack(ctx, c.ID, machine, member, last.Op); err != nil {
-		return n, err
+	if n > 0 {
+		if err := s.ack(ctx, c.ID, machine, member, recorded); err != nil {
+			return n, errors.Join(stopped, err)
+		}
 	}
-	cur, err := s.Load(ctx, c.ID)
+	return n, errors.Join(stopped, s.remirror(ctx, c.ID, machine))
+}
+
+func (s *Store) remirror(ctx context.Context, id, machine string) error {
+	c, err := s.Load(ctx, id)
 	if err != nil {
-		return n, err
+		return err
 	}
-	_, err = s.Mirror(ctx, cur, machine)
-	return n, err
+	_, err = s.Mirror(ctx, c, machine)
+	return err
+}
+
+// refusal is an op the hub will never apply as queued, such as a post to a stranger or a lease another member
+// holds. Other errors, from the core or a racing writer, leave the op queued for the next drain.
+type refusal struct{ error }
+
+func refuse(err error) error {
+	if err == nil {
+		return nil
+	}
+	return refusal{err}
 }
 
 // ack removes the applied ops from the member's outbox.
@@ -249,16 +277,20 @@ func (s *Store) ack(ctx context.Context, id, machine, member string, upto int) e
 }
 
 // apply performs one queued op as member. It returns the seq of the post it made, or 0.
+// It checks the op against the crew first, so an error after that check is a failure to apply, not a refusal.
 func (s *Store) apply(ctx context.Context, c *Crew, member string, op Op, since int) (int, error) {
 	if c.Members[member] == nil {
-		return 0, fmt.Errorf("%s is not in the crew", member)
+		return 0, refuse(fmt.Errorf("%s is not in the crew", member))
 	}
 	key := fmt.Sprintf("%s#%d", member, op.N)
 	switch op.Op {
 	case OpCue:
 		var a CueArgs
 		if err := json.Unmarshal(op.Args, &a); err != nil {
-			return 0, err
+			return 0, refuse(err)
+		}
+		if _, err := c.CheckPost(member, a.Text); err != nil {
+			return 0, refuse(err)
 		}
 		p, err := s.postOnce(ctx, c, member, a.Text, key, since)
 		if err != nil {
@@ -269,27 +301,42 @@ func (s *Store) apply(ctx context.Context, c *Crew, member string, op Op, since 
 	case OpLease:
 		var a LeaseArgs
 		if err := json.Unmarshal(op.Args, &a); err != nil {
-			return 0, err
+			return 0, refuse(err)
 		}
 		ttl, err := time.ParseDuration(a.TTL)
+		if err == nil && ttl <= 0 {
+			err = errors.New("a lease needs a positive --ttl")
+		}
+		if err == nil {
+			err = ValidGlob(a.Glob)
+		}
+		if err == nil {
+			err = c.heldByOther(member, a.Glob, s.now())
+		}
 		if err != nil {
-			return 0, err
+			return 0, refuse(err)
 		}
 		_, err = s.Lease(ctx, c.ID, member, a.Glob, ttl)
 		return 0, err
 	case OpUnlease:
 		var a UnleaseArgs
 		if err := json.Unmarshal(op.Args, &a); err != nil {
-			return 0, err
+			return 0, refuse(err)
 		}
 		_, err := s.Unlease(ctx, c.ID, member, a.Glob)
 		return 0, err
 	case OpPass:
 		var a PassArgs
 		if err := json.Unmarshal(op.Args, &a); err != nil {
-			return 0, err
+			return 0, refuse(err)
 		}
 		if c.Lead != a.To { // already passed when a retry repeats this op
+			if member != c.Lead {
+				return 0, refuse(fmt.Errorf("only the lead (%s) can pass the baton", c.Lead))
+			}
+			if a.To != You && c.Members[a.To] == nil {
+				return 0, refuse(fmt.Errorf("%s is not in the crew", a.To))
+			}
 			var err error
 			if c, err = s.Pass(ctx, c.ID, member, a.To); err != nil {
 				return 0, err
@@ -304,8 +351,10 @@ func (s *Store) apply(ctx context.Context, c *Crew, member string, op Op, since 
 		}
 		s.Notify(ctx, c, p)
 		return p.Seq, nil
+	case OpTaskAdd, OpTaskClaim, OpTaskDone, OpTaskDrop:
+		return s.applyTask(ctx, c, member, op, key, since)
 	}
-	return 0, fmt.Errorf("unknown op %q", op.Op)
+	return 0, refuse(fmt.Errorf("unknown op %q", op.Op))
 }
 
 // PassNotice is the post that tells a member it leads the crew now.
@@ -316,7 +365,7 @@ func PassNotice(to string) string {
 // postOnce posts unless a post carrying key is already in the log after since, as after a crash between
 // posting and recording the op.
 func (s *Store) postOnce(ctx context.Context, c *Crew, from, text, key string, since int) (Post, error) {
-	posts, err := s.Posts(ctx, c, since)
+	posts, err := s.tail(ctx, c, since)
 	if err != nil {
 		return Post{}, err
 	}
@@ -324,6 +373,64 @@ func (s *Store) postOnce(ctx context.Context, c *Crew, from, text, key string, s
 		return posts[i], nil
 	}
 	return s.post(ctx, c, from, text, key)
+}
+
+// tail returns the posts after since, reading only the segments that hold them: it finds the newest
+// segment and walks back, where Posts reads the log from the start.
+func (s *Store) tail(ctx context.Context, c *Crew, since int) ([]Post, error) {
+	n, err := s.newest(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	var out []Post
+	for ; n >= 1; n-- {
+		g, ok, err := get[segment](ctx, s.Core, segmentDoc(c.ID, n))
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		var newer []Post
+		for _, p := range g.Posts {
+			if p.Seq > since {
+				newer = append(newer, p)
+			}
+		}
+		out = append(newer, out...)
+		if g.First <= since+1 {
+			break
+		}
+	}
+	return out, nil
+}
+
+// newest returns the number of the newest log segment, probing past the crew's hint.
+func (s *Store) newest(ctx context.Context, c *Crew) (int, error) {
+	n := max(c.Segments, 1)
+	for {
+		d, err := s.Core.DocGet(ctx, segmentDoc(c.ID, n+1))
+		if err != nil {
+			return 0, err
+		}
+		if !d.Exists() {
+			return n, nil
+		}
+		n++
+	}
+}
+
+// logEnd returns the seq of the newest post, or 0 for an empty log.
+func (s *Store) logEnd(ctx context.Context, c *Crew) (int, error) {
+	n, err := s.newest(ctx, c)
+	if err != nil {
+		return 0, err
+	}
+	g, _, err := get[segment](ctx, s.Core, segmentDoc(c.ID, n))
+	if err != nil || g.First == 0 {
+		return 0, err
+	}
+	return g.First + len(g.Posts) - 1, nil
 }
 
 // tell types a short notice into a member's terminal if it can take input now. It is best effort.
@@ -354,22 +461,55 @@ func (s *Store) PullLoop(ctx context.Context, c *Crew, machine, member string) {
 	}
 }
 
+// mirrorLoop copies the crew to machine whenever it changes on the hub. It subscribes again when the event
+// stream ends and retries a failed copy, each with backoff, until ctx ends.
 func (s *Store) mirrorLoop(ctx context.Context, c *Crew, machine string) {
 	ev, ok := s.Core.(hc.Events)
 	if !ok {
 		return
 	}
-	ch, err := ev.Subscribe(ctx, hc.Watch{Docs: []string{crewDoc(c.ID) + "*"}})
-	if err != nil {
-		return
+	backoff := mirrorBackoff
+	for ctx.Err() == nil {
+		if ch, err := ev.Subscribe(ctx, hc.Watch{Docs: []string{crewDoc(c.ID) + "*"}}); err == nil {
+			if s.followMirror(ctx, ch, c.ID, machine) {
+				backoff = mirrorBackoff // that stream worked; start over
+			}
+		}
+		if !sleep(ctx, backoff) {
+			return
+		}
+		backoff = min(2*backoff, 30*time.Second)
 	}
-	for range ch {
-		for len(ch) > 0 {
-			<-ch // one mirror covers a burst of changes
+}
+
+const mirrorBackoff = 200 * time.Millisecond
+
+// followMirror mirrors on each burst of events until the stream ends. It reports whether any event came.
+func (s *Store) followMirror(ctx context.Context, ch <-chan hc.Event, id, machine string) bool {
+	var retry <-chan time.Time
+	backoff := mirrorBackoff
+	saw := false
+	for {
+		select {
+		case _, open := <-ch:
+			if !open {
+				return saw
+			}
+			saw = true
+			for len(ch) > 0 {
+				<-ch // one copy covers a burst of changes
+			}
+		case <-retry:
+		case <-ctx.Done():
+			return saw
 		}
-		if cur, err := s.Load(ctx, c.ID); err == nil {
-			s.Mirror(ctx, cur, machine)
+		retry = nil
+		if err := s.remirror(ctx, id, machine); err != nil {
+			retry = time.After(backoff)
+			backoff = min(2*backoff, 30*time.Second)
+			continue
 		}
+		backoff = mirrorBackoff
 	}
 }
 

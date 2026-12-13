@@ -14,13 +14,19 @@ import (
 // LabelRole carries a spawned member's role.
 const LabelRole = "maestro.role"
 
-// modelFlags maps each agent baton can start to the flag that picks its model.
-var modelFlags = map[string]string{"claude": "--model", "codex": "--model", "agy": "--model", "pi": "--model"}
+// agentFlags maps each agent baton can start to the flag that picks its model and the flag, if any,
+// that must precede an initial prompt for the session to stay interactive (agy takes no positional prompt).
+var agentFlags = map[string]struct{ model, prompt string }{
+	"claude": {"--model", ""},
+	"codex":  {"--model", ""},
+	"agy":    {"--model", "-i"},
+	"pi":     {"--model", ""},
+}
 
 // Agents lists the agents baton can start.
 func Agents() []string {
-	out := make([]string, 0, len(modelFlags))
-	for a := range modelFlags {
+	out := make([]string, 0, len(agentFlags))
+	for a := range agentFlags {
 		out = append(out, a)
 	}
 	slices.Sort(out)
@@ -29,13 +35,16 @@ func Agents() []string {
 
 // AgentArgv is the command line that starts an agent with its first message.
 func AgentArgv(agent, model, brief string) ([]string, error) {
-	flag, ok := modelFlags[agent]
+	flags, ok := agentFlags[agent]
 	if !ok {
 		return nil, fmt.Errorf("baton cannot start agent %q; known agents: %s", agent, strings.Join(Agents(), ", "))
 	}
 	argv := []string{agent}
 	if model != "" {
-		argv = append(argv, flag, model)
+		argv = append(argv, flags.model, model)
+	}
+	if flags.prompt != "" {
+		argv = append(argv, flags.prompt)
 	}
 	return append(argv, brief), nil
 }
@@ -43,25 +52,45 @@ func AgentArgv(agent, model, brief string) ([]string, error) {
 // Branch is the branch of a worktree member.
 func Branch(crewID, member string) string { return "maestro/" + crewID + "/" + member }
 
-// git runs git in dir on the member's machine. It returns stdout and the exit code; err means git did not run.
-func git(ctx context.Context, t hc.Terminals, on, dir string, args ...string) (string, int, error) {
-	res, err := t.Exec(ctx, hc.ExecSpec{Argv: append([]string{"git", "-C", dir}, args...), On: on, Timeout: 60})
-	if err != nil {
-		return "", 0, fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
-	}
-	if res.TimedOut {
-		return "", 0, fmt.Errorf("git %s timed out", strings.Join(args, " "))
-	}
-	return string(res.Stdout), res.Code, nil
+// Seconds a git command may run; worktree add checks out a whole tree, so it gets the most exec allows.
+const (
+	gitTimeout         = 60
+	worktreeAddTimeout = 600
+)
+
+// gitRun is how one git command ended.
+type gitRun struct {
+	out, stderr string
+	code        int
 }
 
-// gitOK is git that fails unless git exits 0.
-func gitOK(ctx context.Context, t hc.Terminals, on, dir string, args ...string) (string, error) {
-	out, code, err := git(ctx, t, on, dir, args...)
-	if err == nil && code != 0 {
-		err = fmt.Errorf("git %s in %s failed (exit %d)", strings.Join(args, " "), dir, code)
+// git runs git in dir on the member's machine. err means git did not run or did not finish.
+func git(ctx context.Context, t hc.Terminals, on, dir string, timeout float64, args ...string) (gitRun, error) {
+	res, err := t.Exec(ctx, hc.ExecSpec{Argv: append([]string{"git", "-C", dir}, args...), On: on, Timeout: timeout})
+	if err != nil {
+		return gitRun{}, fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
 	}
-	return strings.TrimSpace(out), err
+	if res.TimedOut {
+		return gitRun{}, fmt.Errorf("git %s in %s timed out after %gs", strings.Join(args, " "), dir, timeout)
+	}
+	return gitRun{out: string(res.Stdout), stderr: strings.TrimSpace(string(res.Stderr)), code: res.Code}, nil
+}
+
+func gitFailed(dir string, r gitRun, args []string) error {
+	err := fmt.Errorf("git %s in %s failed (exit %d)", strings.Join(args, " "), dir, r.code)
+	if r.stderr != "" {
+		err = fmt.Errorf("%w: %s", err, r.stderr)
+	}
+	return err
+}
+
+// gitOK is git that also fails unless git exits 0, and returns trimmed stdout.
+func gitOK(ctx context.Context, t hc.Terminals, on, dir string, timeout float64, args ...string) (string, error) {
+	r, err := git(ctx, t, on, dir, timeout, args...)
+	if err == nil && r.code != 0 {
+		err = gitFailed(dir, r, args)
+	}
+	return strings.TrimSpace(r.out), err
 }
 
 // Prepare sets m.Cwd from cwd and the member's mode. A worktree member gets a new git worktree on its own
@@ -74,7 +103,7 @@ func Prepare(ctx context.Context, t hc.Terminals, crewID string, m *Member, cwd 
 	if cwd == "" {
 		return errors.New("worktree mode needs --cwd inside a git repository")
 	}
-	common, err := gitOK(ctx, t, m.On, cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common, err := gitOK(ctx, t, m.On, cwd, gitTimeout, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
 		return fmt.Errorf("%s is not in a git repository: %w", cwd, err)
 	}
@@ -82,21 +111,21 @@ func Prepare(ctx context.Context, t hc.Terminals, crewID string, m *Member, cwd 
 		return fmt.Errorf("%s has no main checkout (git dir %s)", cwd, common)
 	}
 	root := path.Dir(common)
-	head, err := gitOK(ctx, t, m.On, cwd, "rev-parse", "HEAD")
+	head, err := gitOK(ctx, t, m.On, cwd, gitTimeout, "rev-parse", "HEAD")
 	if err != nil {
 		return fmt.Errorf("%s has no commit to branch from: %w", cwd, err)
 	}
 	rel := ".worktrees/maestro-" + crewID + "-" + m.Name
-	switch _, code, err := git(ctx, t, m.On, root, "check-ignore", "-q", rel); {
+	switch r, err := git(ctx, t, m.On, root, gitTimeout, "check-ignore", "-q", rel); {
 	case err != nil:
 		return err
-	case code == 1:
+	case r.code == 1:
 		return fmt.Errorf("git does not ignore .worktrees/ in %s; add .worktrees/ to its .gitignore first", root)
-	case code != 0:
-		return fmt.Errorf("git check-ignore in %s failed (exit %d)", root, code)
+	case r.code != 0:
+		return gitFailed(root, r, []string{"check-ignore", "-q", rel})
 	}
 	dir := root + "/" + rel
-	if _, err := gitOK(ctx, t, m.On, root, "worktree", "add", "-b", Branch(crewID, m.Name), dir, head); err != nil {
+	if _, err := gitOK(ctx, t, m.On, root, worktreeAddTimeout, "worktree", "add", "-b", Branch(crewID, m.Name), dir, head); err != nil {
 		return err
 	}
 	m.Cwd, m.Base = dir, head
@@ -133,7 +162,7 @@ func terminalName(ctx context.Context, t hc.Terminals, crewID string, m *Member)
 }
 
 // Start runs a member's agent in a new terminal with brief as its first message, and sets m.Terminal.
-// A non-empty hub is passed on as MAESTRO_HUB.
+// A non-empty hub is passed on as MAESTRO_HUB; a member on another machine also gets MAESTRO_OUTBOX=1.
 func Start(ctx context.Context, t hc.Terminals, crewID string, m *Member, hub, brief string) error {
 	argv, err := AgentArgv(m.Agent, m.Model, brief)
 	if err != nil {
@@ -146,6 +175,9 @@ func Start(ctx context.Context, t hc.Terminals, crewID string, m *Member, hub, b
 	env := map[string]string{"MAESTRO_CREW": crewID, "MAESTRO_MEMBER": m.Name}
 	if hub != "" {
 		env["MAESTRO_HUB"] = hub
+	}
+	if m.On != "" {
+		env["MAESTRO_OUTBOX"] = "1" // a remote member's writes go to an outbox that the hub drains
 	}
 	labels := map[string]string{LabelCrew: crewID, LabelMember: m.Name}
 	if m.Role != "" {
@@ -181,15 +213,34 @@ func Diff(ctx context.Context, t hc.Terminals, m *Member, stat bool) (string, er
 	if m.Mode == Worktree && m.Base != "" {
 		base = m.Base
 	}
-	out, code, err := git(ctx, t, m.On, m.Cwd, append(args, base)...)
-	if err == nil && code != 0 {
-		err = fmt.Errorf("git diff in %s failed (exit %d)", m.Cwd, code)
+	args = append(args, base)
+	r, err := git(ctx, t, m.On, m.Cwd, gitTimeout, args...)
+	if err != nil {
+		return "", err
 	}
-	return out, err
+	if r.code != 0 {
+		return "", gitFailed(m.Cwd, r, args)
+	}
+	// git diff leaves out files nobody added yet; ls-files lists them without touching a shared index.
+	others, err := gitOK(ctx, t, m.On, m.Cwd, gitTimeout, "ls-files", "--others", "--exclude-standard")
+	if err != nil || others == "" {
+		return r.out, err
+	}
+	var b strings.Builder
+	b.WriteString(r.out)
+	if r.out != "" {
+		b.WriteString("\n")
+	}
+	b.WriteString("Untracked, not in the diff:\n")
+	for _, f := range strings.Split(others, "\n") {
+		b.WriteString("  " + f + "\n")
+	}
+	return b.String(), nil
 }
 
-// SetTerminal records the terminal a member now runs in.
-func (s *Store) SetTerminal(ctx context.Context, id, name, terminal string) (*Crew, error) {
+// SetTerminal moves a member from the terminal old to a new one. It fails if the member's terminal is no longer
+// old, so of two racing revives only one is recorded.
+func (s *Store) SetTerminal(ctx context.Context, id, name, old, terminal string) (*Crew, error) {
 	c, err := update(ctx, s.Core, crewDoc(id), func(c *Crew, exists bool) error {
 		if !exists {
 			return fmt.Errorf("no crew %s on this core", id)
@@ -197,6 +248,9 @@ func (s *Store) SetTerminal(ctx context.Context, id, name, terminal string) (*Cr
 		m := c.Members[name]
 		if m == nil {
 			return fmt.Errorf("%s is not in the crew", name)
+		}
+		if m.Terminal != old {
+			return fmt.Errorf("%s moved to %s meanwhile", name, m.Terminal)
 		}
 		if other := c.MemberAt(terminal); other != nil && other != m {
 			return fmt.Errorf("terminal %s already belongs to %s", terminal, other.Name)

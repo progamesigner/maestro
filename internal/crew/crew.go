@@ -109,6 +109,9 @@ type Store struct {
 	Now  func() time.Time
 	// RemoteBaton is baton's path on other machines, for `baton outbox wait`; "baton" when empty.
 	RemoteBaton string
+	// Poll makes waits and couriers also re-check this often, for a core whose events they cannot hear
+	// (MAESTRO_HUB: reads go to the hub, but events come only from the local core).
+	Poll time.Duration
 }
 
 func (s *Store) now() time.Time {
@@ -239,14 +242,21 @@ func (s *Store) Open(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return ix.open(), nil
+}
+
+func (ix index) open() []string {
 	var ids []string
 	for id, e := range ix.Crews {
 		if !e.Closed {
 			ids = append(ids, id)
 		}
 	}
-	sort.Slice(ids, func(i, j int) bool { return ix.Crews[ids[i]].Created.After(ix.Crews[ids[j]].Created) })
-	return ids, nil
+	sort.Slice(ids, func(i, j int) bool {
+		a, b := ix.Crews[ids[i]].Created, ix.Crews[ids[j]].Created
+		return a.After(b) || a.Equal(b) && ids[i] < ids[j]
+	})
+	return ids
 }
 
 // Resolve picks the crew for a command: the given id, else the open crew with a member at terminal,

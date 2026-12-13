@@ -148,22 +148,30 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 	if err != nil {
 		return nil, err
 	}
-	ids, err := s.Open(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, id := range ids {
-		snap.Crews = append(snap.Crews, CrewRef{ID: id, Title: ix.Crews[id].Title})
-	}
-	c, err := s.pick(ctx, ids, o)
+	c, err := s.pick(ctx, ix.open(), o)
 	if err != nil {
 		return nil, err
 	}
 	if c == nil {
 		snap.Token, err = s.IndexToken(ctx)
-		return snap, err
+	} else {
+		snap.Token, err = s.Token(ctx, c)
 	}
-	if snap.Token, err = s.Token(ctx, c); err != nil {
+	if err != nil {
+		return nil, err
+	}
+	// Everything shown is read after the token, so a change landing in between leaves the token behind
+	// (the panel's wait wakes at once) and never the snapshot.
+	if ix, _, err = get[index](ctx, s.Core, indexDoc); err != nil {
+		return nil, err
+	}
+	for _, id := range ix.open() {
+		snap.Crews = append(snap.Crews, CrewRef{ID: id, Title: ix.Crews[id].Title})
+	}
+	if c == nil {
+		return snap, nil
+	}
+	if c, err = s.Load(ctx, c.ID); err != nil {
 		return nil, err
 	}
 	if o.Member != "" {
