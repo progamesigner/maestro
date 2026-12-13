@@ -67,6 +67,7 @@ const usage = `baton leads a Maestro crew of coding agents in herdr.
   baton cue "@name text"       post to members; @all or @you work too
   baton tutti "text"           post to everyone
   baton read [N] [--me] [--since N] [--json]
+  baton log [--from NAME] [--to NAME] [--since N] [--grep TEXT] [-n 50] [--json]   the board, one line a post
   baton status                 members, their status, the lead and leases
   baton pass NAME              hand the lead to NAME (or you)
   baton lease GLOB [--ttl 1h]  reserve paths in a shared checkout
