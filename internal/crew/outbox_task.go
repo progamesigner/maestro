@@ -24,8 +24,7 @@ type TaskArgs struct {
 	Note  string `json:"note,omitempty"`
 }
 
-// CheckTask validates a task op against a crew, as the hub will, and returns the task it names.
-// A repeat of an op that already took effect passes, so a retry after a crash is not refused.
+// CheckTask validates a task op against a crew as the local task command would, and returns the task it names.
 func (c *Crew) CheckTask(member, op string, a TaskArgs) (*Task, error) {
 	if op == OpTaskAdd {
 		if strings.TrimSpace(a.Title) == "" {
@@ -49,15 +48,15 @@ func (c *Crew) CheckTask(member, op string, a TaskArgs) (*Task, error) {
 			return nil, fmt.Errorf("%s has claimed task #%d", t.Owner, a.N)
 		}
 	case OpTaskDone:
-		if t.State == Done && t.Owner != member {
+		if t.State == Done {
 			return nil, fmt.Errorf("task #%d is already done", a.N)
 		}
 		if err := mayRelease(c, t, member); err != nil {
 			return nil, err
 		}
 	case OpTaskDrop:
-		if t.State == Done {
-			return nil, fmt.Errorf("task #%d is done, not claimed", a.N)
+		if t.State != Claimed {
+			return nil, fmt.Errorf("task #%d is %s, not claimed", a.N, t.State)
 		}
 		if err := mayRelease(c, t, member); err != nil {
 			return nil, err
@@ -74,9 +73,14 @@ func (s *Store) applyTask(ctx context.Context, c *Crew, member string, op Op, ke
 	if err := json.Unmarshal(op.Args, &a); err != nil {
 		return 0, refuse(err)
 	}
-	t, err := c.CheckTask(member, op.Op, a)
-	if err != nil {
-		return 0, refuse(err)
+	// A task that carries this op's key was changed by it already, before a crash: only the notice is left to do.
+	t := c.Task(a.N)
+	replay := op.Op != OpTaskAdd && t != nil && t.LastOp == key
+	if !replay {
+		var err error
+		if t, err = c.CheckTask(member, op.Op, a); err != nil {
+			return 0, refuse(err)
+		}
 	}
 	var notice string
 	switch op.Op {
@@ -89,28 +93,25 @@ func (s *Store) applyTask(ctx context.Context, c *Crew, member string, op Op, ke
 			notice = fmt.Sprintf("@%s task #%d: %s", added.Owner, added.ID, added.Title)
 		}
 	case OpTaskClaim:
-		if _, err := s.ClaimTask(ctx, c.ID, a.N, member); err != nil {
+		if _, err := s.claimTask(ctx, c.ID, a.N, member, key); err != nil {
 			return 0, err
 		}
 	case OpTaskDone:
-		done := *t
-		if t.State != Done { // done already when a retry repeats this op
-			if done, c, err = s.FinishTask(ctx, c.ID, a.N, member, a.Note); err != nil {
-				return 0, err
-			}
+		done, c2, err := s.finishTask(ctx, c.ID, a.N, member, a.Note, key)
+		if err != nil {
+			return 0, err
 		}
-		if c.Lead != member {
+		if c2.Lead != member {
 			what := done.Note
 			if what == "" {
 				what = done.Title
 			}
-			notice = fmt.Sprintf("@%s task #%d done: %s", c.Lead, done.ID, what)
+			notice = fmt.Sprintf("@%s task #%d done: %s", c2.Lead, done.ID, what)
 		}
+		c = c2
 	case OpTaskDrop:
-		if t.State == Claimed { // open already when a retry repeats this op
-			if _, err := s.DropTask(ctx, c.ID, a.N, member); err != nil {
-				return 0, err
-			}
+		if _, err := s.dropTask(ctx, c.ID, a.N, member, key); err != nil {
+			return 0, err
 		}
 	}
 	if notice == "" {

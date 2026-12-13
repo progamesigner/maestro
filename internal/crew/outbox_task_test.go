@@ -106,3 +106,93 @@ func TestDrainRefusesTaskOpsTheCrewForbids(t *testing.T) {
 		t.Fatalf("tasks = %+v", c.Tasks)
 	}
 }
+
+// crashOnce makes the first record of an applied op fail, as if the hub died between applying and recording.
+func crashOnce(set *func(string) error, id string) { crashAt(set, id, 1) }
+
+// crashAt makes the k-th record of an applied op fail.
+func crashAt(set *func(string) error, id string, k int) {
+	var mu sync.Mutex
+	records := 0
+	*set = func(name string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if name != appliedDoc(id) {
+			return nil
+		}
+		if records++; records == k {
+			return errors.New("crash")
+		}
+		return nil
+	}
+}
+
+func TestDrainAcksOnlyRecordedOps(t *testing.T) {
+	s, hub, c, lap := remoteCrew(t)
+	ctx := context.Background()
+	s.Lease(ctx, c.ID, "engineer", "src/**", time.Hour)
+	rs := &Store{Core: lap}
+	rs.Queue(ctx, c.ID, "lap", OpCue, CueArgs{"@pm first"})
+	rs.Queue(ctx, c.ID, "lap", OpLease, LeaseArgs{Glob: "src/**", TTL: "1h"})
+	hub.Statuses["lap/t7"] = "idle"
+	fakeRemoteWait(t, hub, lap, 20*time.Millisecond)
+	crashAt(&hub.FailSet, c.ID, 2) // the cue is recorded; the refused lease is not
+	if _, err := s.Drain(ctx, c, "lap", "lap"); err == nil {
+		t.Fatal("drain survived the crash")
+	}
+	if o := lap.Doc(outboxDoc(c.ID, "lap")); !strings.Contains(o, "src/**") || strings.Contains(o, "first") {
+		t.Fatalf("the unrecorded op was acknowledged: %s", o)
+	}
+	if n, err := s.Drain(ctx, c, "lap", "lap"); err != nil || n != 1 {
+		t.Fatalf("retry = %d, %v", n, err)
+	}
+	if got := hub.Doc(appliedDoc(c.ID)); !strings.Contains(got, "engineer holds src/**") {
+		t.Fatalf("applied = %s", got)
+	}
+	if got := hub.SentTo("lap/t7"); len(got) != 1 {
+		t.Fatalf("lap was told %q", got)
+	}
+}
+
+func TestRetriedClaimSurvivesALaterFinish(t *testing.T) {
+	s, hub, c, lap := remoteCrew(t)
+	ctx := context.Background()
+	s.AddTask(ctx, c.ID, "pm", "Cart", "")
+	(&Store{Core: lap}).Queue(ctx, c.ID, "lap", OpTaskClaim, TaskArgs{N: 1})
+	hub.Statuses["lap/t7"] = "idle"
+	fakeRemoteWait(t, hub, lap, 20*time.Millisecond)
+	crashOnce(&hub.FailSet, c.ID)
+	s.Drain(ctx, c, "lap", "lap")
+	if _, _, err := s.FinishTask(ctx, c.ID, 1, "pm", "merged"); err != nil { // the lead, in the window
+		t.Fatal(err)
+	}
+	if n, err := s.Drain(ctx, c, "lap", "lap"); err != nil || n != 1 {
+		t.Fatalf("retry = %d, %v", n, err)
+	}
+	if got := hub.Doc(appliedDoc(c.ID)); strings.Contains(got, "failed") {
+		t.Fatalf("the claim that succeeded was reported as failed: %s", got)
+	}
+	if got := hub.SentTo("lap/t7"); len(got) != 0 {
+		t.Fatalf("lap was told %q", got)
+	}
+}
+
+func TestRetriedDropKeepsALaterClaim(t *testing.T) {
+	s, hub, c, lap := remoteCrew(t)
+	ctx := context.Background()
+	c, _ = s.Pass(ctx, c.ID, "pm", "lap")
+	s.AddTask(ctx, c.ID, "pm", "Cart", "pm")
+	(&Store{Core: lap}).Queue(ctx, c.ID, "lap", OpTaskDrop, TaskArgs{N: 1})
+	fakeRemoteWait(t, hub, lap, 20*time.Millisecond)
+	crashOnce(&hub.FailSet, c.ID)
+	s.Drain(ctx, c, "lap", "lap")
+	if _, err := s.ClaimTask(ctx, c.ID, 1, "engineer"); err != nil { // in the window
+		t.Fatal(err)
+	}
+	if n, err := s.Drain(ctx, c, "lap", "lap"); err != nil || n != 1 {
+		t.Fatalf("retry = %d, %v", n, err)
+	}
+	if c, _ = s.Load(ctx, c.ID); c.Task(1).Owner != "engineer" || c.Task(1).State != Claimed {
+		t.Fatalf("task = %+v", c.Task(1))
+	}
+}

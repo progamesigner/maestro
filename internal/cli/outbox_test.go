@@ -166,3 +166,21 @@ func TestOutboxQueuesTaskCommands(t *testing.T) {
 		t.Fatalf("lap lists %q", out)
 	}
 }
+
+func TestOutboxTaskCommandsRefuseWhatTheLocalOnesRefuse(t *testing.T) {
+	h, s, _, c := remoteHarness(t)
+	ctx := context.Background()
+	s.AddTask(ctx, c.ID, "pm", "Shipped", "lap")
+	s.FinishTask(ctx, c.ID, 1, "lap", "")
+	s.AddTask(ctx, c.ID, "pm", "Open one", "")
+	s.Mirror(ctx, c, "lap")
+	if _, errs, code := h.run("task", "done", "1"); code != 1 || !strings.Contains(errs, "task #1 is already done") {
+		t.Fatalf("done on a done task: exit %d, %s", code, errs)
+	}
+	if _, errs, code := h.run("task", "drop", "2"); code != 1 || !strings.Contains(errs, "task #2 is open, not claimed") {
+		t.Fatalf("drop on an open task: exit %d, %s", code, errs)
+	}
+	if o := h.core.Doc("maestro-" + c.ID + "-out-lap"); o != "" {
+		t.Fatalf("queued anyway: %s", o)
+	}
+}

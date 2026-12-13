@@ -24,7 +24,8 @@ type Task struct {
 	Note    string    `json:"note,omitempty"`
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
-	Op      string    `json:"op,omitempty"` // member#n for a task added from a remote outbox
+	Op      string    `json:"op,omitempty"`      // member#n for a task added from a remote outbox
+	LastOp  string    `json:"last_op,omitempty"` // the last remote op that claimed, finished or dropped it
 }
 
 // Task returns the task with id n.
@@ -91,8 +92,9 @@ func (s *Store) addTask(ctx context.Context, id, by, title, to, op string) (Task
 	return t, err
 }
 
-// changeTask applies fn to task n under a versioned write and returns the task as written.
-func (s *Store) changeTask(ctx context.Context, id string, n int, fn func(c *Crew, t *Task) error) (Task, *Crew, error) {
+// changeTask applies fn to task n under a versioned write and returns the task as written. A non-empty op is a
+// remote op's key: it is stored on the task, and when the task already carries it the change is skipped.
+func (s *Store) changeTask(ctx context.Context, id string, n int, op string, fn func(c *Crew, t *Task) error) (Task, *Crew, error) {
 	var out Task
 	c, err := update(ctx, s.Core, crewDoc(id), func(c *Crew, exists bool) error {
 		if !exists {
@@ -102,14 +104,24 @@ func (s *Store) changeTask(ctx context.Context, id string, n int, fn func(c *Cre
 		if t == nil {
 			return fmt.Errorf("no task #%d", n)
 		}
+		if op != "" && t.LastOp == op {
+			out = *t
+			return errStop // applied before a crash, or by a racing drainer
+		}
 		if err := fn(c, t); err != nil {
 			out = *t
 			return err
 		}
 		t.Updated = s.now()
+		if op != "" {
+			t.LastOp = op
+		}
 		out = *t
 		return nil
 	})
+	if errors.Is(err, errStop) {
+		err = nil
+	}
 	return out, &c, err
 }
 
@@ -123,7 +135,11 @@ func mayRelease(c *Crew, t *Task, who string) error {
 
 // ClaimTask gives an open task to who.
 func (s *Store) ClaimTask(ctx context.Context, id string, n int, who string) (Task, error) {
-	t, _, err := s.changeTask(ctx, id, n, func(c *Crew, t *Task) error {
+	return s.claimTask(ctx, id, n, who, "")
+}
+
+func (s *Store) claimTask(ctx context.Context, id string, n int, who, op string) (Task, error) {
+	t, _, err := s.changeTask(ctx, id, n, op, func(c *Crew, t *Task) error {
 		if !c.isMember(who) {
 			return fmt.Errorf("%s is not in the crew", who)
 		}
@@ -147,7 +163,11 @@ func (s *Store) ClaimTask(ctx context.Context, id string, n int, who string) (Ta
 // FinishTask marks a task done. Only its owner, the lead or You may finish a claimed task.
 // It returns the crew as written, so the caller can tell the lead.
 func (s *Store) FinishTask(ctx context.Context, id string, n int, who, note string) (Task, *Crew, error) {
-	return s.changeTask(ctx, id, n, func(c *Crew, t *Task) error {
+	return s.finishTask(ctx, id, n, who, note, "")
+}
+
+func (s *Store) finishTask(ctx context.Context, id string, n int, who, note, op string) (Task, *Crew, error) {
+	return s.changeTask(ctx, id, n, op, func(c *Crew, t *Task) error {
 		if t.State == Done {
 			return fmt.Errorf("task #%d is already done", n)
 		}
@@ -164,7 +184,11 @@ func (s *Store) FinishTask(ctx context.Context, id string, n int, who, note stri
 
 // DropTask puts a claimed task back on the open list. Only its owner, the lead or You may drop it.
 func (s *Store) DropTask(ctx context.Context, id string, n int, who string) (Task, error) {
-	t, _, err := s.changeTask(ctx, id, n, func(c *Crew, t *Task) error {
+	return s.dropTask(ctx, id, n, who, "")
+}
+
+func (s *Store) dropTask(ctx context.Context, id string, n int, who, op string) (Task, error) {
+	t, _, err := s.changeTask(ctx, id, n, op, func(c *Crew, t *Task) error {
 		if t.State != Claimed {
 			return fmt.Errorf("task #%d is %s, not claimed", n, t.State)
 		}
