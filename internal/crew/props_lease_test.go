@@ -120,10 +120,26 @@ func segRegexp(p string) (string, error) {
 	return out.String(), nil
 }
 
-// outsideRepo reports whether a path names something outside the repository it is relative to.
+// outsideRepo reports whether a path names something outside the repository it is relative to: it is absolute,
+// or walking its parts from the root climbs above the root at some point.
 func outsideRepo(name string) bool {
-	c := path.Clean(strings.TrimSpace(name))
-	return path.IsAbs(c) || c == ".." || strings.HasPrefix(c, "../")
+	name = strings.TrimSpace(name)
+	if strings.HasPrefix(name, "/") {
+		return true
+	}
+	depth := 0
+	for _, seg := range strings.Split(name, "/") {
+		switch seg {
+		case "", ".":
+		case "..":
+			if depth--; depth < 0 {
+				return true
+			}
+		default:
+			depth++
+		}
+	}
+	return false
 }
 
 func checkMatch(t *testing.T, glob, name string) {

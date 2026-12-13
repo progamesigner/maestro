@@ -2,6 +2,7 @@ package crew
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -26,23 +27,39 @@ func checkLongPost(t *testing.T, body string) {
 		t.Fatalf("%d bytes stored by reference: %v", len(want), p.Att != "")
 	}
 	if p.Att != "" {
-		if !utf8.ValidString(p.Text) || strings.ContainsAny(p.Text, "\r\n") {
-			t.Fatalf("summary %q is not one line of valid UTF-8", p.Text)
-		}
-		if n := utf8.RuneCountInString(p.Text); n > summaryLimit+1 || len(p.Text) > InlineLimit {
-			t.Fatalf("summary has %d runes, %d bytes", n, len(p.Text))
+		if summary := refSummary(want); p.Text != summary {
+			t.Fatalf("summary %q, want %q", p.Text, summary)
 		}
 		if p.Size != len(want) {
 			t.Fatalf("size %d, want %d", p.Size, len(want))
 		}
-		if line := p.Line(); strings.ContainsAny(line, "\r\n") {
-			t.Fatalf("terminal line %q spans lines", line)
+		line := p.Line()
+		if strings.ContainsAny(line, "\r\n") || !strings.Contains(line, p.Text) || !strings.HasSuffix(line, fmt.Sprintf("Read it: baton read %d", p.Seq)) {
+			t.Fatalf("terminal line %q", line)
 		}
 	}
 	got, full, err := s.Read(ctx, c, p.Seq)
 	if err != nil || full != want || got.Seq != p.Seq {
 		t.Fatalf("read #%d = %q, %v; want %q", p.Seq, full, err, want)
 	}
+}
+
+// refSummary is the summary a long post must show: its text up to the first CR or LF, cut after 120 runes
+// with "…" added when longer. It walks the runes itself rather than share summarize's code.
+func refSummary(text string) string {
+	var out strings.Builder
+	n := 0
+	for _, r := range text {
+		if r == '\r' || r == '\n' {
+			break
+		}
+		if n == summaryLimit {
+			return out.String() + "…"
+		}
+		out.WriteRune(r)
+		n++
+	}
+	return out.String()
 }
 
 var longPostSeeds = []string{
