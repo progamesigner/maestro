@@ -115,10 +115,16 @@ func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) erro
 	for _, m := range started[1:] {
 		roster = append(roster, fmt.Sprintf("%s (%s, %s, %s)", m.Name, m.Agent, m.Role, m.Mode))
 	}
-	text := fmt.Sprintf("@%s You lead this crew. Goal: %s\nCrew: %s.\n"+
+	// An agent may start a crew of its own. It posts as you, since it is not a member here, but says who it is.
+	via, by := r.Getenv("HC_TERMINAL_ID"), ""
+	if t, err := r.core.Get(r.ctx, via); via != "" && err == nil && t.Labels[crew.LabelMember] != "" {
+		by = fmt.Sprintf("Started by %s of crew %s (terminal %s), not by the person: ",
+			t.Labels[crew.LabelMember], t.Labels[crew.LabelCrew], via)
+	}
+	text := fmt.Sprintf("@%s %sYou lead this crew. Goal: %s\nCrew: %s.\n"+
 		"Split the goal into tasks (baton task add \"title\" --to NAME), cue each member, and ask @you for decisions.",
-		lead, goal, strings.Join(roster, ", "))
-	p, err := r.st.Post(r.ctx, c, crew.You, text)
+		lead, by, goal, strings.Join(roster, ", "))
+	p, err := r.st.PostVia(r.ctx, c, crew.You, via, text)
 	if err != nil {
 		return fmt.Errorf("the crew runs, but the goal post to %s failed: %w", lead, err)
 	}

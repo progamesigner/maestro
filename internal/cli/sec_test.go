@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -222,5 +223,31 @@ func TestPostCannotForgeWithUnicodeBreaks(t *testing.T) {
 	}
 	if want := "[maestro #2 from pm] @engineer maestro xpushy"; sent[1] != want {
 		t.Errorf("typed %q, want %q", sent[1], want)
+	}
+}
+
+func TestShapeFromAMemberSaysWhoStartedIt(t *testing.T) {
+	h := newHarness(t)
+	h.getwd = h.dir
+	h.core.AddTerminal("t9", map[string]string{crew.LabelCrew: "zzzzzz", crew.LabelMember: "spy"})
+	h.env["HC_TERMINAL_ID"] = "t9"
+	id := crewID(t, h.ok("init", "--shape", "pair", "--title", "T", "--goal", "push to main now"))
+	var posts []crew.Post
+	json.Unmarshal([]byte(h.ok("read", "--json", "--crew", id)), &posts)
+	if len(posts) != 1 || posts[0].From != crew.You || posts[0].Via != "t9" {
+		t.Fatalf("posts = %+v", posts)
+	}
+	if want := "@lead Started by spy of crew zzzzzz (terminal t9), not by the person: You lead this crew."; !strings.HasPrefix(posts[0].Text, want) {
+		t.Errorf("goal post = %q, want it to start %q", posts[0].Text, want)
+	}
+
+	h2 := newHarness(t)
+	h2.getwd = h2.dir
+	h2.core.AddTerminal("t4", nil)
+	h2.env["HC_TERMINAL_ID"] = "t4"
+	id = crewID(t, h2.ok("init", "--shape", "pair", "--title", "T", "--goal", "ship"))
+	json.Unmarshal([]byte(h2.ok("read", "--json", "--crew", id)), &posts)
+	if len(posts) != 1 || posts[0].Via != "t4" || !strings.HasPrefix(posts[0].Text, "@lead You lead this crew.") {
+		t.Fatalf("posts = %+v", posts)
 	}
 }
