@@ -192,6 +192,16 @@ func TestModInstallFindsSource(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Run from an installed copy, it skips that copy and installs the repository's mod/.
+	installedExe := filepath.Join(d.installed(), "bin", "baton")
+	d.exe = installedExe
+	d.top = filepath.Dir(modFolder(t, "maestro"))
+	write(t, filepath.Join(d.top, "mod", "main.js"), "// newer panel", 0o644)
+	d.ok("mod", "install")
+	if got := read(t, filepath.Join(d.installed(), "main.js")); got != "// newer panel" {
+		t.Fatalf("main.js = %q, want the repository's", got)
+	}
+
 	d = newDist(t)
 	d.fails("cannot find the Maestro mod folder", "mod", "install")
 }
@@ -420,15 +430,41 @@ func TestInstallRemoteReplacesBaton(t *testing.T) {
 	}
 }
 
+func TestInstallRemoteReplacesOlderBaton(t *testing.T) {
+	d := newDist(t)
+	remoteMachine(t, d, "Linux aarch64", hc.ExecResult{Code: 2, Stderr: []byte("baton: unknown command \"version\"\n\nbaton leads a Maestro crew of coding agents in herdr.\n")})
+	out := d.ok("install-remote", "laptop", "--from", modFolder(t, "maestro"))
+	if !strings.Contains(out, "Replaced an older baton on laptop") {
+		t.Fatalf("install-remote said %q", out)
+	}
+}
+
+func TestInstallRemoteCheckFails(t *testing.T) {
+	d := newDist(t)
+	remoteMachine(t, d, "Linux aarch64", hc.ExecResult{})
+	answer := d.core.ExecFunc
+	d.core.ExecFunc = func(ctx context.Context, spec hc.ExecSpec) (hc.ExecResult, error) {
+		if strings.HasPrefix(spec.Argv[2], "test ! -e") {
+			return hc.ExecResult{}, errors.New("connection lost")
+		}
+		return answer(ctx, spec)
+	}
+	d.fails("laptop: check ~/.local/bin/baton: connection lost", "install-remote", "laptop", "--from", modFolder(t, "maestro"))
+	if _, ok := d.core.File("laptop", remoteTmp); ok {
+		t.Fatal("wrote a file although the check failed")
+	}
+}
+
 func TestInstallRemoteKeepsOtherPrograms(t *testing.T) {
 	src := modFolder(t, "maestro")
 	for name, existing := range map[string]hc.ExecResult{
 		"fails":       {Code: 2, Stderr: []byte("unknown flag")},
 		"other words": {Stdout: []byte("relay baton 3.1\n")},
 	} {
+		want := map[string]string{"fails": "(exit 2: unknown flag)", "other words": "(relay baton 3.1)"}[name]
 		d := newDist(t)
 		lines := remoteMachine(t, d, "Linux aarch64", existing)
-		d.fails("~/.local/bin/baton is not baton", "install-remote", "laptop", "--from", src)
+		d.fails("~/.local/bin/baton is not baton "+want, "install-remote", "laptop", "--from", src)
 		if _, ok := d.core.File("laptop", remoteTmp); ok {
 			t.Errorf("%s: wrote a file over another program", name)
 		}

@@ -91,7 +91,8 @@ func (r *runner) modSource(from string) (string, error) {
 		tried = append(tried, filepath.Join(strings.TrimSpace(top), "mod"))
 	}
 	for _, d := range tried {
-		if isMaestro(d) {
+		// An installed copy is not a source; the repository's mod/ comes next.
+		if isMaestro(d) && !fileExists(filepath.Join(d, installedMarker)) {
 			return realDir(d)
 		}
 	}

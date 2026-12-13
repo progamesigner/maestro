@@ -54,9 +54,9 @@ func (r *runner) installRemote(args []string) error {
 	}
 	// Relative paths start at the machine's home, for file.write and machine.exec alike.
 	const dst, tmp = ".local/bin/baton", ".local/bin/baton.maestro-new"
-	old, err := r.remote(machine, "test ! -e "+dst+" || "+dst+" version")
-	if err != nil || (old != "" && !strings.HasPrefix(old, "baton ")) {
-		return fmt.Errorf("%s: ~/%s is not baton; move it away first", machine, dst)
+	old, err := r.existing(machine, dst)
+	if err != nil {
+		return err
 	}
 	if err := files.WriteFile(r.ctx, machine, tmp, data); err != nil {
 		return fmt.Errorf("write ~/%s on %s: %w", tmp, machine, err)
@@ -73,6 +73,30 @@ func (r *runner) installRemote(args []string) error {
 	}
 	fmt.Fprintf(r.Stdout, "Installed %s on %s at ~/%s (%s).\n", filepath.Base(src), machine, dst, strings.TrimSpace(ver))
 	return nil
+}
+
+// existing describes the baton already at dst on machine, or "" when there is none.
+// It refuses any other program there.
+func (r *runner) existing(machine, dst string) (string, error) {
+	res, err := r.core.Exec(r.ctx, hc.ExecSpec{Argv: []string{"sh", "-c", "test ! -e " + dst + " || " + dst + " version"}, On: machine, Timeout: 60})
+	if err != nil {
+		return "", fmt.Errorf("%s: check ~/%s: %w", machine, dst, err)
+	}
+	if res.TimedOut {
+		return "", fmt.Errorf("%s: check ~/%s: timed out", machine, dst)
+	}
+	out := strings.TrimSpace(string(res.Stdout))
+	switch {
+	case res.Code == 0 && (out == "" || strings.HasPrefix(out, "baton ")):
+		return out, nil
+	case strings.Contains(string(res.Stderr), "baton leads a Maestro crew"):
+		return "an older baton", nil // a build from before `baton version`
+	}
+	what := out
+	if res.Code != 0 {
+		what = fmt.Sprintf("exit %d: %s", res.Code, strings.TrimSpace(string(res.Stderr)))
+	}
+	return "", fmt.Errorf("%s: ~/%s is not baton (%s); move it away first", machine, dst, what)
 }
 
 // remote runs a shell line on machine and returns its output, or an error when it fails.
