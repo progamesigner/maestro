@@ -14,7 +14,7 @@ One crew uses these documents:
 | `maestro-<id>` | Goal, members, lead, tasks and leases |
 | `maestro-<id>-log-0001`, `-0002`, … | Posts, at most 200 posts or 512 KB per segment |
 | `maestro-<id>-att-<key>` | The full body of a long post; the key is random |
-| `maestro-<id>-cur` | How far delivery has got for each member |
+| `maestro-<id>-cur` | How far delivery has got for each member, and which deliverer holds each member's claim |
 | `maestro-<id>-out-<member>` | A remote member's outbox |
 | `maestro-<id>-mirror` | On the hub: which version of each document was copied to each machine |
 | `maestro-<id>-applied` | On the hub: the last outbox op applied from each remote member, and the ones that failed |
@@ -25,7 +25,7 @@ Member status is not stored. herdr-core already knows whether each agent is idle
 
 ## Delivery
 
-A post is written by reading the last segment, assigning the next sequence number and writing the segment back with the version it read, retrying on conflict. The writer then tries to deliver to each recipient that is idle or done, and the courier delivers the rest when they become idle or done. Both move the member's cursor with a versioned write before typing, so a post is delivered once even when they race; a failed send moves the cursor back.
+A post is written by reading the last segment, assigning the next sequence number and writing the segment back with the version it read, retrying on conflict. The writer then tries to deliver to each recipient that is idle or done, and the courier delivers the rest when they become idle or done. Before typing into a member, a deliverer claims it in `maestro-<id>-cur` with a versioned write. It sends, moves that member's cursor past what went in, and keeps going until nothing new is left. While the claim lasts, the writer, the courier and any other `baton` leave that member alone, so its posts go in once and in order. A failed send leaves the cursor where it was. A claim whose deliverer died runs out after 2 minutes, longer than the slowest send, and then someone else delivers those posts. An idle member is sent to with `if: idle`; for a done member, which `terminal.send`'s `if` cannot express, `baton` reads its status again and sends with no condition.
 
 `hc events` cannot follow another machine's documents. That is why the hub collects a remote outbox with `baton outbox wait`, which blocks on the remote core's document events, run through `machine.exec` on the existing SSH line. Terminal status does cross machines: the hub hears a remote member's status through `machine/t7`, and with a second local core added as a machine, a post reached the remote member about a second after it went idle.
 

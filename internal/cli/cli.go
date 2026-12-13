@@ -62,7 +62,8 @@ func System(getenv func(string) string, stdout, stderr io.Writer, executable str
 		},
 		Dial: func(ctx context.Context, on string) (hc.Full, func(), error) {
 			bin := getenv("BATON_HC")
-			c, err := hc.Dial(ctx, bin, on)
+			// hc connect outlives Ctrl-C, so a delivery can still commit and release its claim; close ends it.
+			c, err := hc.Dial(context.WithoutCancel(ctx), bin, on)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -494,39 +495,61 @@ func (r *runner) cue(args []string, prefix string) error {
 	return nil
 }
 
-// reportPost says where a new post went: delivered now, or waiting, and why, with the way out for an ended terminal.
+// reportPost says what became of a new post for each recipient and, when some wait until idle, who will
+// deliver it then.
 func (r *runner) reportPost(c *crew.Crew, p crew.Post, ds []crew.Delivery) {
-	var sent, queued []string
-	busy := false
+	fmt.Fprintf(r.Stdout, "Posted #%d.%s\n", p.Seq, deliveryNote(p, ds, func() string {
+		if live, err := crew.Couriers(r.ctx, r.core, c.ID); err == nil && len(live) > 0 {
+			return " The courier delivers it once they are idle."
+		}
+		return " No courier runs, so send it again once they are idle, or start one: baton courier."
+	}))
+}
+
+// deliveryNote says what became of a new post for each recipient, in the order Delivered, Already delivered,
+// Queued behind another delivery, Queued until idle (followed by idleHint), Waiting.
+func deliveryNote(p crew.Post, ds []crew.Delivery, idleHint func() string) string {
+	var sent, already, behind, busy, waiting []string
 	for _, d := range ds {
 		var e *hc.Error
 		switch {
-		case d.Posts > 0:
+		case d.Posts > 0: // its text went in, even when another deliverer took the claim before the cursor moved
 			sent = append(sent, d.Member)
 		case errors.As(d.Err, &e) && (e.Kind == "finished" || e.Kind == "not_found"):
-			queued = append(queued, fmt.Sprintf("%s (its terminal has ended; baton revive %[1]s)", d.Member))
+			waiting = append(waiting, fmt.Sprintf("%s (its terminal has ended; baton revive %[1]s)", d.Member))
 		case d.Err != nil:
-			queued = append(queued, fmt.Sprintf("%s (%v)", d.Member, d.Err))
+			waiting = append(waiting, fmt.Sprintf("%s (%v)", d.Member, d.Err))
+		case d.Cursor >= p.Seq:
+			already = append(already, d.Member)
+		case d.Busy:
+			behind = append(behind, d.Member)
+		case d.Status != "":
+			busy = append(busy, fmt.Sprintf("%s (%s)", d.Member, d.Status))
 		default:
-			busy = busy || d.Status != ""
-			queued = append(queued, fmt.Sprintf("%s (%s)", d.Member, orNone(d.Status)))
+			waiting = append(waiting, fmt.Sprintf("%s (%s)", d.Member, orNone(d.Status)))
 		}
 	}
-	fmt.Fprintf(r.Stdout, "Posted #%d.", p.Seq)
-	if len(sent) > 0 {
-		fmt.Fprintf(r.Stdout, " Delivered to %s.", strings.Join(sent, ", "))
-	}
-	if len(queued) > 0 {
-		fmt.Fprintf(r.Stdout, " Waiting: %s.", strings.Join(queued, ", "))
-		if busy {
-			if live, err := crew.Couriers(r.ctx, r.core, c.ID); err == nil && len(live) > 0 {
-				fmt.Fprint(r.Stdout, " The courier delivers it once they are idle.")
-			} else {
-				fmt.Fprint(r.Stdout, " No courier runs, so send it again once they are idle, or start one: baton courier.")
+	var b strings.Builder
+	for _, part := range []struct {
+		head string
+		who  []string
+		tail string
+		then func() string
+	}{
+		{" Delivered to ", sent, ".", nil},
+		{" Already delivered to ", already, " by the courier or another baton.", nil},
+		{" Queued behind another delivery: ", behind, ".", nil},
+		{" Queued until idle: ", busy, ".", idleHint},
+		{" Waiting: ", waiting, ".", nil},
+	} {
+		if len(part.who) > 0 {
+			b.WriteString(part.head + strings.Join(part.who, ", ") + part.tail)
+			if part.then != nil {
+				b.WriteString(part.then())
 			}
 		}
 	}
-	fmt.Fprintln(r.Stdout)
+	return b.String()
 }
 
 func orNone(s string) string {

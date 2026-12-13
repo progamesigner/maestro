@@ -48,6 +48,29 @@ func TestTokenFollowsStatusDetailsAndTheIndex(t *testing.T) {
 	}
 }
 
+// TestTokenIgnoresDeliveryClaims: a claim and its release leave the panel as it was; a moved cursor does not.
+func TestTokenIgnoresDeliveryClaims(t *testing.T) {
+	s, core, c := newCrew(t)
+	ctx := context.Background()
+	s.Post(ctx, c, "pm", "@engineer one")
+	before, _ := s.Token(ctx, c)
+	for _, cl := range []map[string]claim{{"engineer": {Holder: "x", Until: t0.Add(claimFor)}}, nil} {
+		if _, err := update(ctx, core, cursorDoc(c.ID), func(cur *cursorState, _ bool) error {
+			cur.Claims = cl
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := s.Token(ctx, c); got != before {
+			t.Fatalf("claims %v moved the token", cl)
+		}
+	}
+	s.Deliver(ctx, c, "engineer")
+	if got, _ := s.Token(ctx, c); got == before {
+		t.Fatal("delivering kept the token")
+	}
+}
+
 // racingCore runs change just before the nth read of one document returns, as if another writer landed there.
 type racingCore struct {
 	*hctest.Core

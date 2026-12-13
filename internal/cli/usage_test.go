@@ -25,11 +25,11 @@ func TestPostAndTaskMessagesSayWhatHappensNext(t *testing.T) {
 	h := newHarness(t)
 	id := h.crew()               // pm at t1 (working), engineer at t2 (idle)
 	h.env["HC_TERMINAL_ID"] = "" // the person
-	if out := h.ok("cue", "@pm the plan?"); out != "Posted #1. Waiting: pm (working). No courier runs, so send it again once they are idle, or start one: baton courier.\n" {
+	if out := h.ok("cue", "@pm the plan?"); out != "Posted #1. Queued until idle: pm (working). No courier runs, so send it again once they are idle, or start one: baton courier.\n" {
 		t.Fatalf("cue to a working member without a courier said %q", out)
 	}
 	h.core.AddTerminal("t9", map[string]string{"maestro.crew": id, "maestro.kind": "courier"})
-	if out := h.ok("cue", "@pm and now?"); !strings.HasSuffix(out, "Waiting: pm (working). The courier delivers it once they are idle.\n") {
+	if out := h.ok("cue", "@pm and now?"); !strings.HasSuffix(out, "Queued until idle: pm (working). The courier delivers it once they are idle.\n") {
 		t.Fatalf("cue with a courier said %q", out)
 	}
 	h.core.Kill(t.Context(), "t9")
@@ -40,7 +40,7 @@ func TestPostAndTaskMessagesSayWhatHappensNext(t *testing.T) {
 	if out := h.ok("cue", "@engineer still there?"); !strings.Contains(out, "Waiting: engineer (its terminal has ended; baton revive engineer).") || strings.Contains(out, "courier") {
 		t.Fatalf("cue to an ended terminal said %q", out)
 	}
-	if out := h.ok("task", "add", "Write the note", "--to", "pm"); !strings.Contains(out, "Waiting: pm (working). No courier runs") {
+	if out := h.ok("task", "add", "Write the note", "--to", "pm"); !strings.Contains(out, "Queued until idle: pm (working). No courier runs") {
 		t.Fatalf("task add --to said %q", out)
 	}
 	h.ok("task", "add", "Spare")

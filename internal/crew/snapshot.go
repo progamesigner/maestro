@@ -186,7 +186,7 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 	if err != nil {
 		return nil, err
 	}
-	cur, _, err := get[cursors](ctx, s.Core, cursorDoc(c.ID))
+	cur, _, err := get[cursorState](ctx, s.Core, cursorDoc(c.ID))
 	if err != nil {
 		return nil, err
 	}
@@ -313,10 +313,10 @@ func (s *Store) IndexToken(ctx context.Context) (string, error) {
 }
 
 // undelivered counts the posts for name past its delivery cursor. Snapshot and Undelivered share it.
-func undelivered(posts []Post, cur cursors, name string) int {
+func undelivered(posts []Post, cur cursorState, name string) int {
 	n := 0
 	for _, p := range posts {
-		if p.Seq > cur[name] && p.Addressed(name) {
+		if p.Seq > cur.At[name] && p.Addressed(name) {
 			n++
 		}
 	}
@@ -325,14 +325,14 @@ func undelivered(posts []Post, cur cursors, name string) int {
 
 // Undelivered counts, for each member of c, the posts addressed to it that have not reached it yet.
 func (s *Store) Undelivered(ctx context.Context, c *Crew) (map[string]int, error) {
-	cur, _, err := get[cursors](ctx, s.Core, cursorDoc(c.ID))
+	cur, _, err := get[cursorState](ctx, s.Core, cursorDoc(c.ID))
 	if err != nil {
 		return nil, err
 	}
 	lowest := -1
 	for name := range c.Members {
-		if lowest < 0 || cur[name] < lowest {
-			lowest = cur[name]
+		if lowest < 0 || cur.At[name] < lowest {
+			lowest = cur.At[name]
 		}
 	}
 	// Only the segments past the furthest-behind member matter.

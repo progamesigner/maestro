@@ -2,11 +2,13 @@ package crew
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/progamesigner/maestro/internal/hc"
 	"github.com/progamesigner/maestro/internal/hctest"
 )
 
@@ -183,18 +185,33 @@ func TestRacingDeliveriesSendOnce(t *testing.T) {
 	}
 }
 
+// TestFailedSendIsRetried: the real core checks send's if when the text goes in, about a second after the
+// call starts, so a member that starts working meanwhile makes the send itself fail.
 func TestFailedSendIsRetried(t *testing.T) {
 	s, core, c := newCrew(t)
 	ctx := context.Background()
 	s.Post(ctx, c, "pm", "@engineer one")
-	delete(core.Statuses, "t2") // Status fails, nothing moves
-	if d := s.Deliver(ctx, c, "engineer"); d.Err == nil {
-		t.Fatal("want an error for a missing terminal")
+	core.BeforeSend = func(string, string) { core.SetStatus("t2", "working") }
+	d := s.Deliver(ctx, c, "engineer")
+	if kind := hcKind(d.Err); kind != "status_mismatch" || d.Posts != 0 || d.Cursor != 0 {
+		t.Fatalf("send into a member that started working = %+v (kind %q)", d, kind)
 	}
-	core.Statuses["t2"] = "idle"
-	if d := s.Deliver(ctx, c, "engineer"); d.Posts != 1 {
+	core.BeforeSend = nil
+	core.SetStatus("t2", "idle")
+	if d := s.Deliver(ctx, c, "engineer"); d.Posts != 1 || d.Cursor != 1 {
 		t.Fatalf("retry = %+v", d)
 	}
+	if got := core.SentTo("t2"); len(got) != 1 {
+		t.Fatalf("sent %q, want one send", got)
+	}
+}
+
+func hcKind(err error) string {
+	var e *hc.Error
+	if errors.As(err, &e) {
+		return e.Kind
+	}
+	return ""
 }
 
 func TestPassTheBaton(t *testing.T) {

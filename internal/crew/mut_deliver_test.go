@@ -2,6 +2,7 @@ package crew
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 )
 
@@ -13,8 +14,7 @@ func TestDeliverHoldsPostsWhenStatusChangesBeforeSend(t *testing.T) {
 	if _, err := s.Post(ctx, c, "pm", "@engineer one"); err != nil {
 		t.Fatal(err)
 	}
-	cursorsBefore := core.Doc(cursorDoc(c.ID))
-	core.BeforeSend = func(terminal string) {
+	core.BeforeSend = func(terminal, _ string) {
 		core.BeforeSend = nil
 		core.SetStatus(terminal, "blocked")
 	}
@@ -25,8 +25,9 @@ func TestDeliverHoldsPostsWhenStatusChangesBeforeSend(t *testing.T) {
 	if sent := core.SentTo("t2"); len(sent) != 0 {
 		t.Fatalf("typed into a blocked agent: %q", sent)
 	}
-	if got := core.Doc(cursorDoc(c.ID)); got != cursorsBefore && got != `{"engineer":0}` {
-		t.Fatalf("cursors moved to %s", got)
+	var cur cursorState
+	if err := json.Unmarshal([]byte(core.Doc(cursorDoc(c.ID))), &cur); err != nil || cur.At["engineer"] != 0 || len(cur.Claims) != 0 {
+		t.Fatalf("cursors moved or a claim stayed: %+v, %v", cur, err)
 	}
 	core.SetStatus("t2", "idle")
 	if d := s.Deliver(ctx, c, "engineer"); d.Posts != 1 || d.Err != nil {

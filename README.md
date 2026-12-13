@@ -80,10 +80,10 @@ The crew's state lives in herdr-core shared documents named `maestro-*`, not in 
 ### Delivery
 
 1. A member runs `baton cue "@engineer the bag UI is yours"`. `@all` or `baton tutti` addresses everyone.
-2. `baton` types the post into each recipient that is idle or done right now.
+2. `baton` types the post into each recipient that is idle or done right now: `hc send --if idle` for an idle one, and for a done one a plain send right after reading its status again, since the core cannot check done.
 3. The courier delivers everything else. It is a terminal that `baton init` starts and herdr shows like any other. When a recipient becomes idle or done, the courier types what it has not received yet. It never types into a member that is blocked on a prompt; `baton status` shows that member as blocked, and you answer it in its terminal.
 
-A post is delivered once, even when the writer and the courier race.
+A post is delivered once and in order, even when the writer and the courier race. A `baton` older than the delivery claims cannot read the cursor document and stops delivering, so restart couriers and update remote `baton`s after upgrading.
 
 ### Long posts
 

@@ -301,11 +301,11 @@ func TestUndeliveredReadsOnlyPastTheLowestCursor(t *testing.T) {
 	if c, err = s.Load(ctx, c.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := update(ctx, core, cursorDoc(c.ID), func(cur *cursors, _ bool) error {
-		if *cur == nil {
-			*cur = cursors{}
+	if _, err := update(ctx, core, cursorDoc(c.ID), func(cur *cursorState, _ bool) error {
+		if cur.At == nil {
+			cur.At = map[string]int{}
 		}
-		(*cur)["a"], (*cur)["b"] = last-3, last-1
+		cur.At["a"], cur.At["b"] = last-3, last-1
 		return nil
 	}); err != nil {
 		t.Fatal(err)

@@ -207,6 +207,7 @@ func (s *Store) bumpSegments(ctx context.Context, id string, n int) {
 // Posts returns the posts after seq since, oldest first.
 func (s *Store) Posts(ctx context.Context, c *Crew, since int) ([]Post, error) {
 	var out []Post
+	seen := 0 // the last seq of the segment before, as read
 	for n := 1; ; n++ {
 		g, ok, err := get[segment](ctx, s.Core, segmentDoc(c.ID, n))
 		if err != nil {
@@ -215,15 +216,27 @@ func (s *Store) Posts(ctx context.Context, c *Crew, since int) ([]Post, error) {
 		if !ok {
 			return out, nil // segments are created in order, each only after the one before is full
 		}
-		if last := g.First + len(g.Posts) - 1; last <= since {
-			continue
-		}
-		for _, p := range g.Posts {
-			if p.Seq > since {
-				out = append(out, p)
+		if n > 1 && g.First > seen+1 {
+			// Segment n-1 filled up after we read it. Now that it has a successor it never changes: take its tail.
+			prev, _, err := get[segment](ctx, s.Core, segmentDoc(c.ID, n-1))
+			if err != nil {
+				return nil, err
 			}
+			out = after(out, prev.Posts, max(since, seen))
+		}
+		out = after(out, g.Posts, since)
+		seen = g.First + len(g.Posts) - 1
+	}
+}
+
+// after appends the posts with a seq above since.
+func after(out, posts []Post, since int) []Post {
+	for _, p := range posts {
+		if p.Seq > since {
+			out = append(out, p)
 		}
 	}
+	return out
 }
 
 // Read returns one post and its full text.

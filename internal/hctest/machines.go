@@ -54,7 +54,7 @@ func (o onCore) Send(ctx context.Context, terminal, text, ifStatus string) error
 type unknownMachine string
 
 func (m unknownMachine) err() error {
-	return &hc.Error{Message: "no machine " + string(m), Kind: "not_found"}
+	return &hc.Error{Message: "no machine named " + string(m), Kind: "machine_unknown"}
 }
 
 func (m unknownMachine) DocGet(context.Context, string) (hc.Doc, error) { return hc.Doc{}, m.err() }

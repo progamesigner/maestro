@@ -19,16 +19,22 @@ const (
 
 // Token summarizes everything a panel shows: the index, the crew document, the log, the cursors and each
 // member's full status record. It changes whenever any of them does, so `baton wait --changed TOKEN` can block
-// until it moves. Time alone (an idle member passing 5 minutes, a lease expiring) does not move it.
+// until it moves. Time alone (an idle member passing 5 minutes, a lease expiring) does not move it, and
+// neither do delivery claims, which change the cursor document several times per delivery.
 func (s *Store) Token(ctx context.Context, c *Crew) (string, error) {
 	h := sha256.New()
-	for _, name := range []string{indexDoc, crewDoc(c.ID), cursorDoc(c.ID)} {
+	for _, name := range []string{indexDoc, crewDoc(c.ID)} {
 		d, err := s.Core.DocGet(ctx, name)
 		if err != nil {
 			return "", err
 		}
 		fmt.Fprintf(h, "%s=%d;", name, d.Version)
 	}
+	cur, _, err := get[cursorState](ctx, s.Core, cursorDoc(c.ID))
+	if err != nil {
+		return "", err
+	}
+	fmt.Fprintf(h, "cursors=%v;", cur.At) // fmt sorts map keys
 	for n := max(c.Segments, 1); ; n++ {
 		d, err := s.Core.DocGet(ctx, segmentDoc(c.ID, n))
 		if err != nil {
