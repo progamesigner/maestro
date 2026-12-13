@@ -26,6 +26,8 @@ func (r *runner) claudeHook(install bool) error {
 		return err
 	}
 	file := filepath.Join(strings.TrimSpace(top), filepath.FromSlash(localSettings))
+	_, lerr := os.Lstat(file)
+	created := errors.Is(lerr, os.ErrNotExist) // a dangling symlink is the user's file too
 	old, err := os.ReadFile(file)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -64,7 +66,7 @@ func (r *runner) claudeHook(install bool) error {
 		return nil
 	}
 	fmt.Fprintf(r.Stdout, "Claude Code now checks leases before %s; the hook is in %s.\n", strings.ReplaceAll(claudeTools, "|", ", "), file)
-	if len(old) == 0 {
+	if created {
 		if err := r.excludeSettings(strings.TrimSpace(top)); err != nil {
 			fmt.Fprintf(r.Stdout, "Could not keep it out of git (%v); do not commit it, it holds the path to baton.\n", err)
 		}
@@ -111,6 +113,12 @@ func writeAtomic(file string, data []byte) error {
 		if info, err := os.Stat(file); err == nil {
 			mode = info.Mode().Perm()
 		}
+	} else if link, err := os.Readlink(file); err == nil {
+		// A link to a file that does not exist yet: create that file and keep the link.
+		if !filepath.IsAbs(link) {
+			link = filepath.Join(filepath.Dir(file), link)
+		}
+		file = link
 	}
 	dir := filepath.Dir(file)
 	if err := os.MkdirAll(dir, 0o755); err != nil {

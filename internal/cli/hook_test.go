@@ -473,3 +473,23 @@ func TestClaudeHookWritesThroughSymlinkAndKeepsMode(t *testing.T) {
 		t.Fatalf("left temp files %v", left)
 	}
 }
+
+func TestClaudeHookCreatesTheTargetOfADanglingSymlink(t *testing.T) {
+	h := newHarness(t)
+	h.git("init", "-q")
+	h.git("config", "core.excludesFile", "/dev/null")
+	target := filepath.Join(t.TempDir(), "settings.json")
+	os.MkdirAll(filepath.Join(h.dir, ".claude"), 0o755)
+	file := filepath.Join(h.dir, ".claude/settings.local.json")
+	os.Symlink(target, file)
+
+	if out := h.ok("hook", "install", "--claude"); strings.Contains(out, "exclude") {
+		t.Fatalf("excluded a file the user linked: %q", out)
+	}
+	if info, err := os.Lstat(file); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("replaced the symlink")
+	}
+	if b, _ := os.ReadFile(target); !strings.Contains(string(b), "lease check --tool") {
+		t.Fatalf("target = %q", b)
+	}
+}
