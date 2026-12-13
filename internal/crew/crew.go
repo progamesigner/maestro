@@ -47,6 +47,8 @@ type Crew struct {
 	Lead     string             `json:"lead"`
 	Members  map[string]*Member `json:"members"`
 	Leases   []Lease            `json:"leases,omitempty"`
+	Tasks    []Task             `json:"tasks,omitempty"`
+	NextTask int                `json:"next_task,omitempty"`
 	Segments int                `json:"segments"`
 	Created  time.Time          `json:"created"`
 	Closed   bool               `json:"closed,omitempty"`
@@ -60,6 +62,11 @@ type Member struct {
 	Mode     string    `json:"mode"`
 	Terminal string    `json:"terminal,omitempty"`
 	Joined   time.Time `json:"joined"`
+	// Set when baton started the agent: where and how, so revive can start it again.
+	Cwd   string `json:"cwd,omitempty"`
+	On    string `json:"on,omitempty"`
+	Model string `json:"model,omitempty"`
+	Base  string `json:"base,omitempty"` // the commit a worktree member branched from
 }
 
 // MemberNames returns the member names in order.
@@ -100,6 +107,8 @@ type IndexEntry struct {
 type Store struct {
 	Core hc.Core
 	Now  func() time.Time
+	// RemoteBaton is baton's path on other machines, for `baton outbox wait`; "baton" when empty.
+	RemoteBaton string
 }
 
 func (s *Store) now() time.Time {
@@ -160,7 +169,8 @@ func get[T any](ctx context.Context, core hc.Core, name string) (T, bool, error)
 	return v, true, nil
 }
 
-func randomHex(n int) string {
+// randomHex makes crew ids and attachment keys. Tests replace it to get stable output.
+var randomHex = func(n int) string {
 	b := make([]byte, n)
 	rand.Read(b)
 	return hex.EncodeToString(b)[:n]

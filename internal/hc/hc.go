@@ -34,6 +34,7 @@ type Core interface {
 	DocGet(ctx context.Context, name string) (Doc, error)
 	DocSet(ctx context.Context, name string, value any, version uint64) (uint64, error)
 	// Status returns the agent status word of a terminal (idle, working, done, blocked, error), or "" when it reports none.
+	// It fails for a terminal that has finished.
 	Status(ctx context.Context, terminal string) (string, error)
 	// Send types text into a terminal only if its status is exactly ifStatus.
 	Send(ctx context.Context, terminal, text, ifStatus string) error
@@ -151,40 +152,50 @@ func (c *Client) ended(err error) error {
 	return fmt.Errorf("hc connect ended: %w", err)
 }
 
-func (c *Client) withOn(p map[string]any) map[string]any {
-	if c.on != "" {
-		p["on"] = c.on
+func withOn(on string, p map[string]any) map[string]any {
+	if on != "" {
+		p["on"] = on
 	}
 	return p
 }
 
-func (c *Client) DocGet(_ context.Context, name string) (Doc, error) {
+func (c *Client) DocGet(_ context.Context, name string) (Doc, error) { return c.docGet(c.on, name) }
+
+func (c *Client) DocSet(_ context.Context, name string, value any, version uint64) (uint64, error) {
+	return c.docSet(c.on, name, value, version)
+}
+
+func (c *Client) docGet(on, name string) (Doc, error) {
 	var res struct {
 		Value   json.RawMessage `json:"value"`
 		Version uint64          `json:"version"`
 	}
-	if err := c.Call("doc.get", c.withOn(map[string]any{"name": name}), &res); err != nil {
+	if err := c.Call("doc.get", withOn(on, map[string]any{"name": name}), &res); err != nil {
 		return Doc{}, err
 	}
 	return Doc{Value: res.Value, Version: res.Version}, nil
 }
 
-func (c *Client) DocSet(_ context.Context, name string, value any, version uint64) (uint64, error) {
+func (c *Client) docSet(on, name string, value any, version uint64) (uint64, error) {
 	var res struct {
 		Version uint64 `json:"version"`
 	}
-	err := c.Call("doc.set", c.withOn(map[string]any{"name": name, "value": value, "version": version}), &res)
+	err := c.Call("doc.set", withOn(on, map[string]any{"name": name, "value": value, "version": version}), &res)
 	return res.Version, err
 }
 
 func (c *Client) Status(_ context.Context, terminal string) (string, error) {
 	var res struct {
+		State  string `json:"state"`
 		Status *struct {
 			State string `json:"state"`
 		} `json:"status"`
 	}
 	if err := c.Call("terminal.get", map[string]any{"terminal": terminal}, &res); err != nil {
 		return "", err
+	}
+	if res.State == "finished" {
+		return "", &Error{Message: "terminal " + terminal + " has finished", Kind: "finished"}
 	}
 	if res.Status == nil {
 		return "", nil
