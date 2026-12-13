@@ -88,9 +88,9 @@ func (c *Crew) Live(now time.Time) []Lease {
 }
 
 // Check returns the paths that member may not commit because another member holds them.
-// Members outside shared mode commit only their own tree, so nothing blocks them.
+// Worktree members commit only their own tree, so nothing blocks them; readonly members share the checkout.
 func (c *Crew) Check(member string, paths []string, now time.Time) []Conflict {
-	if m := c.Members[member]; m != nil && m.Mode != Shared {
+	if m := c.Members[member]; m != nil && m.Mode == Worktree {
 		return nil
 	}
 	var out []Conflict

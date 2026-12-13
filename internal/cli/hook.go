@@ -164,7 +164,7 @@ func (r *runner) leaseCheck(args []string) int {
 	var err error
 	switch {
 	case *staged:
-		paths, err = r.gitPaths("diff", "--cached", "--name-only", "-z")
+		paths, err = r.gitPaths("diff", "--cached", "--name-only", "--no-renames", "-z")
 	case *push:
 		paths, err = r.pushedPaths(stdin)
 	case *tool:

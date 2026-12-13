@@ -208,6 +208,13 @@ func TestLeaseBlocksStagedCommit(t *testing.T) {
 	if _, _, code := h.run("lease", "check", "--staged"); code != 0 {
 		t.Fatal("blocked a commit outside herdr")
 	}
+	// Moving a leased file away changes it too.
+	h.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "start")
+	h.git("mv", "src/ui/cart.tsx", "cart.tsx")
+	h.env["HC_TERMINAL_ID"] = "t1"
+	if _, errs, code := h.run("lease", "check", "--staged"); code != 1 || !strings.Contains(errs, "src/ui/cart.tsx") {
+		t.Fatalf("moving the leased file out: %d %s", code, errs)
+	}
 	h.env["HC_TERMINAL_ID"] = "t2"
 	if out := h.ok("unlease"); out != "Dropped 1 lease(s).\n" {
 		t.Fatalf("unlease said %q", out)
