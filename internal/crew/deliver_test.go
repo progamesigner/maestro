@@ -232,3 +232,29 @@ func TestDeliveryCancelledBeforeSendIsRetried(t *testing.T) {
 		t.Fatalf("later delivery = %+v, sent %q; the post was dropped", d, core.SentTo("t2"))
 	}
 }
+
+// TestDoneMemberWhoStartsWorkingGetsNothing: the core cannot check done for us, so Deliver looks again
+// right before it types.
+func TestDoneMemberWhoStartsWorkingGetsNothing(t *testing.T) {
+	s, core, c := newCrew(t)
+	ctx := context.Background()
+	s.Post(ctx, c, "pm", "@qa check this")
+	core.Statuses["t3"] = "done"
+	reads := 0
+	core.BeforeGet = func(name string) {
+		if strings.HasPrefix(name, segmentDoc(c.ID, 1)) {
+			reads++
+			if reads == 1 {
+				core.Statuses["t3"] = "working" // a person typed into qa while baton read the log
+			}
+		}
+	}
+	if d := s.Deliver(ctx, c, "qa"); d.Posts != 0 || len(core.SentTo("t3")) != 0 {
+		t.Fatalf("delivery = %+v; typed into a member that had started working", d)
+	}
+	core.BeforeGet = nil
+	core.Statuses["t3"] = "done"
+	if d := s.Deliver(ctx, c, "qa"); d.Posts != 1 {
+		t.Fatalf("later delivery = %+v", d)
+	}
+}

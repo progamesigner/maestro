@@ -109,10 +109,14 @@ func (c *Core) Status(_ context.Context, terminal string) (string, error) {
 	return s, nil
 }
 
-// Send answers as the real core does: kind finished for an ended terminal, status_mismatch for another status.
+// Send answers as the real core does: invalid_params for an if other than idle or working, kind finished
+// for an ended terminal, status_mismatch for another status.
 func (c *Core) Send(_ context.Context, terminal, text, ifStatus string) error {
 	if hook := c.BeforeSend; hook != nil {
 		hook(terminal, text)
+	}
+	if ifStatus != "" && ifStatus != "idle" && ifStatus != "working" {
+		return &hc.Error{Code: -32602, Message: fmt.Sprintf("unknown variant `%s`, expected `idle` or `working`", ifStatus), Kind: "invalid_params"}
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()

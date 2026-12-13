@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -153,7 +154,7 @@ func (s *Store) Deliver(ctx context.Context, c *Crew, name string) Delivery {
 			return d
 		}
 		if len(lines) > 0 {
-			if err := s.Core.Send(ctx, m.Terminal, strings.Join(lines, "\n"), status); err != nil {
+			if err := s.send(ctx, m.Terminal, strings.Join(lines, "\n"), status); err != nil {
 				d.Err = err
 				return d
 			}
@@ -180,6 +181,20 @@ func (s *Store) Deliver(ctx context.Context, c *Crew, name string) Delivery {
 		}
 	}
 	return d
+}
+
+// send types text into a terminal whose status was just seen. The core checks idle or working itself; it
+// cannot check done, so for done the status is read again right before the text goes in.
+func (s *Store) send(ctx context.Context, terminal, text, status string) error {
+	if status != "done" {
+		return s.Core.Send(ctx, terminal, text, status)
+	}
+	if now, err := s.Core.Status(ctx, terminal); err != nil {
+		return err
+	} else if now != "done" {
+		return fmt.Errorf("%s is %q now, not done", terminal, now)
+	}
+	return s.Core.Send(ctx, terminal, text, "")
 }
 
 // letGo drops our claim when nobody asked us to look again; otherwise it clears the request and keeps the
