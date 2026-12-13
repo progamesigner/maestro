@@ -30,6 +30,8 @@ type Core struct {
 	AfterGet func(name string)
 	// BeforeSet runs before each DocSet, outside the lock, so a test can write in between.
 	BeforeSet func(name string)
+	// AfterSet runs after each DocSet has written, outside the lock, so a test can react to a write.
+	AfterSet func(name string)
 	// BeforeSend runs before each Send is checked and recorded, outside the lock, so a test can hold a send in flight.
 	BeforeSend func(terminal, text string)
 	// Runs lists the programs started with Run, in order.
@@ -90,6 +92,14 @@ func (c *Core) DocSet(_ context.Context, name string, value any, version uint64)
 			return 0, err
 		}
 	}
+	v, err := c.docSet(name, value, version)
+	if hook := c.AfterSet; hook != nil && err == nil {
+		hook(name)
+	}
+	return v, err
+}
+
+func (c *Core) docSet(name string, value any, version uint64) (uint64, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if version != c.versions[name] {

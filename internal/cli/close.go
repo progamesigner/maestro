@@ -94,6 +94,13 @@ func (r *runner) close(args []string) error {
 		}
 	}
 
+	var couriers []hc.Terminal
+	if *cleanup || *stop {
+		// Listed before the close: a courier that reads the close ends itself and would no longer be live.
+		if couriers, err = crew.Couriers(r.ctx, r.core, c.ID); err != nil {
+			return fmt.Errorf("list couriers: %w", err)
+		}
+	}
 	wasClosed := c.Closed
 	if c, err = r.st.Close(r.ctx, c.ID, me); err != nil {
 		return err
@@ -118,15 +125,11 @@ func (r *runner) close(args []string) error {
 		if *cleanup {
 			worktrees = r.worktreeRemovals(c) // before --stop ends the terminals that say where they ran
 		}
-		couriers, err := crew.Couriers(r.ctx, r.core, c.ID)
-		if err != nil {
-			return fmt.Errorf("list couriers: %w", err)
-		}
 		for _, t := range couriers {
 			if members[t.Address] {
 				continue // never kill a member's agent, whatever its labels say
 			}
-			if err := r.core.Kill(r.ctx, t.Address); err != nil {
+			if err := r.core.Kill(r.ctx, t.Address); err != nil && !r.finished(t.Address) {
 				fmt.Fprintf(r.Stderr, "baton: could not stop courier %s: %v\n", t.Address, err)
 				continue
 			}
@@ -267,4 +270,10 @@ func (r *runner) linkedWorktree(machine, cwd string) (string, bool, error) {
 	}
 	main := strings.TrimSuffix(f[2], "/.git")
 	return fmt.Sprintf("git -C %s worktree remove %s", shellQuote(main), shellQuote(f[0])), true, nil
+}
+
+// finished reports whether a terminal has ended, as a courier does on its own once it reads the close.
+func (r *runner) finished(addr string) bool {
+	t, err := r.core.Get(r.ctx, addr)
+	return err == nil && t.State == "finished"
 }
