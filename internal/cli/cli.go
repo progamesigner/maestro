@@ -532,6 +532,9 @@ func (r *runner) pass(args []string) error {
 		return err
 	}
 	fmt.Fprintf(r.Stdout, "%s now leads crew %s.\n", c.Lead, c.ID)
+	if m := c.Members[c.Lead]; m != nil && m.Mode == crew.Readonly {
+		fmt.Fprintf(r.Stdout, "%s is read-only: it was told not to edit files, so as lead it steers and reviews; give the edits to others.\n", m.Name)
+	}
 	if c.Lead != crew.You {
 		p, err := r.st.Post(r.ctx, c, r.me(c), "@"+c.Lead+" You lead this crew now. Run baton status and baton read to catch up.")
 		if err == nil {

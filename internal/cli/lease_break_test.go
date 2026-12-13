@@ -56,3 +56,27 @@ func TestLeaseBreakIsNotQueued(t *testing.T) {
 	h.env["MAESTRO_OUTBOX"] = "1"
 	h.fails("lease break is not queued", "lease", "break", "src/**")
 }
+
+func TestCueSuggestsTheNearestName(t *testing.T) {
+	h := newHarness(t)
+	h.crew()
+	h.fails("@egnineer is not in the crew; did you mean @engineer? Members: engineer, pm", "cue", "@egnineer hi")
+	h.fails("@Engneer is not in the crew; did you mean @engineer?", "cue", "@Engneer hi")
+	if _, errs, _ := h.run("cue", "@zed hi"); strings.Contains(errs, "did you mean") {
+		t.Fatalf("suggested a far name: %s", errs)
+	}
+}
+
+func TestPassToAReadonlyMemberSaysSo(t *testing.T) {
+	h := newHarness(t)
+	h.crew()
+	h.core.AddTerminal("t3", nil)
+	h.ok("add", "qa", "--agent", "pi", "--mode", "readonly", "--terminal", "t3")
+	if out := h.ok("pass", "qa"); !strings.Contains(out, "qa is read-only: it was told not to edit files") {
+		t.Fatalf("pass to readonly said %q", out)
+	}
+	h.env["HC_TERMINAL_ID"] = "t3"
+	if out := h.ok("pass", "engineer"); strings.Contains(out, "read-only") {
+		t.Fatalf("pass to engineer said %q", out)
+	}
+}
