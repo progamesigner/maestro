@@ -223,3 +223,31 @@ func TestCloseStopAfterCloseNeedsTheCrewUnlessClosedHere(t *testing.T) {
 		t.Fatalf("--stop from the closed crew's terminal said:\n%s", out)
 	}
 }
+
+func TestAJoinedTerminalNowInAnotherCrewIsLeftAlone(t *testing.T) {
+	h := newHarness(t)
+	a := h.crew() // engineer joined crew A with --terminal t2
+	h.env["HC_TERMINAL_ID"] = "t2"
+	out := h.ok("init", "--title", "Inner", "--lead-self", "--name", "engineer", "--agent", "codex", "--no-courier")
+	b := regexp.MustCompile(`Crew ([a-z0-9]{6})`).FindStringSubmatch(out)[1]
+	h.env["HC_TERMINAL_ID"] = "t1"
+
+	out = h.ok("close", "--crew", a, "--stop", "--yes")
+	if !strings.Contains(out, "in another crew now: engineer (t2, now in crew "+b+")") || strings.Contains(out, "hc kill t2") {
+		t.Errorf("close of crew %s offers to end crew %s's lead:\n%s", a, b, out)
+	}
+
+	h2 := newHarness(t)
+	a = h2.crew()
+	h2.env["HC_TERMINAL_ID"] = "t2"
+	out = h2.ok("init", "--title", "Inner", "--lead-self", "--name", "engineer", "--agent", "codex", "--no-courier")
+	b = regexp.MustCompile(`Crew ([a-z0-9]{6})`).FindStringSubmatch(out)[1]
+	h2.env["HC_TERMINAL_ID"] = "t1"
+	out = h2.ok("remove", "engineer", "--crew", a)
+	if strings.Contains(out, "hc kill t2") || !strings.Contains(out, "it is in crew "+b+" now") {
+		t.Errorf("remove said:\n%s", out)
+	}
+	if got, _ := h2.core.Get(t.Context(), "t2"); got.State != "live" || got.Labels["maestro.crew"] != b || got.Labels["maestro.member"] != "engineer" {
+		t.Errorf("remove from crew %s touched crew %s's lead: %+v", a, b, got)
+	}
+}
