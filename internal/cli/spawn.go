@@ -36,6 +36,10 @@ func (r *runner) spawn(c *crew.Crew, m crew.Member, cwd string) error {
 		if !path.IsAbs(cwd) {
 			return errors.New("--on needs --cwd with an absolute folder on that machine")
 		}
+	} else if hub := r.Getenv("MAESTRO_HUB"); hub != "" {
+		if !path.IsAbs(cwd) {
+			return fmt.Errorf("under MAESTRO_HUB the agent runs on %s: give --cwd with an absolute folder on %s", hub, hub)
+		}
 	} else {
 		abs, err := r.abs(cwd)
 		if err != nil {

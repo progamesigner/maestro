@@ -2,6 +2,7 @@ package hc
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -9,7 +10,11 @@ import (
 // OnHub routes a connection's terminal calls to machine hub, for a connection whose document calls already
 // go there (Dial with on). The hub's documents name its terminals as t3, which on this machine is hub/t3; a
 // terminal on yet another machine is two hops away and refused. Addresses come back as the hub names them.
+// Events are not routed: Subscribe still watches this machine's core, whose addresses carry the hub/ prefix.
 func OnHub(f Full, hub string) Full { return onHub{f, hub} }
+
+// ErrUnreachable says a terminal or machine is more than one hop away from this connection.
+var ErrUnreachable = errors.New("not reachable from this machine")
 
 type onHub struct {
 	Full
@@ -18,14 +23,14 @@ type onHub struct {
 
 func (h onHub) addr(terminal string) (string, error) {
 	if strings.Contains(terminal, "/") {
-		return "", fmt.Errorf("terminal %s is on another machine than the hub %s; run this on the hub", terminal, h.hub)
+		return "", fmt.Errorf("terminal %s is on another machine than the hub %s (%w); run this on the hub", terminal, h.hub, ErrUnreachable)
 	}
 	return h.hub + "/" + terminal, nil
 }
 
 func (h onHub) machine(on string) (string, error) {
 	if on != "" && on != h.hub {
-		return "", fmt.Errorf("machine %s is not the hub %s; run this on the hub", on, h.hub)
+		return "", fmt.Errorf("machine %s is not the hub %s (%w); run this on the hub", on, h.hub, ErrUnreachable)
 	}
 	return h.hub, nil
 }
@@ -118,3 +123,19 @@ func (h onHub) Exec(ctx context.Context, spec ExecSpec) (ExecResult, error) {
 	spec.On = on
 	return h.Full.Exec(ctx, spec)
 }
+
+// On refuses: a machine the hub added is two hops from here.
+func (h onHub) On(machine string) Core { return unreachable{h.Full, machine, h.hub} }
+
+type unreachable struct {
+	Core
+	machine, hub string
+}
+
+func (u unreachable) err() error {
+	return fmt.Errorf("machine %s is reached through the hub %s (%w); run this on the hub", u.machine, u.hub, ErrUnreachable)
+}
+
+func (u unreachable) DocGet(context.Context, string) (Doc, error) { return Doc{}, u.err() }
+
+func (u unreachable) DocSet(context.Context, string, any, uint64) (uint64, error) { return 0, u.err() }

@@ -27,7 +27,9 @@ func TestCloseCleanup(t *testing.T) {
 	helper, _ := h.core.Run(t.Context(), hc.RunSpec{Argv: []string{"pi"}, Cwd: filepath.Join(h.dir, "shared")})
 	h.ok("add", "helper", "--agent", "pi", "--terminal", helper.Address)
 	// A worktree member whose terminal the core no longer knows gets a line to check by hand.
-	h.ok("add", "ghost", "--agent", "pi", "--mode", "worktree", "--terminal", "t66")
+	if _, err := (&crew.Store{Core: h.core}).Add(t.Context(), id, crew.Member{Name: "ghost", Agent: "pi", Mode: crew.Worktree, Terminal: "t66"}); err != nil {
+		t.Fatal(err)
+	}
 	h.core.AddTerminal("t7", map[string]string{"maestro.crew": id, "maestro.kind": "courier"})
 	// A member terminal that somehow carries the courier label is still never killed.
 	h.core.Label(t.Context(), "t2", map[string]string{"maestro.kind": "courier"})

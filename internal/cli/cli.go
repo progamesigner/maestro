@@ -306,12 +306,25 @@ func (r *runner) add(args []string) error {
 	if *cwd != "" || *on != "" || *model != "" {
 		return errors.New("--cwd, --on and --model need --spawn")
 	}
-	c, err = r.st.Add(r.ctx, c.ID, crew.Member{Name: pos[0], Agent: *agent, Role: *role, Mode: *mode, Terminal: *terminal})
+	addr := *terminal
+	if hub := r.Getenv("MAESTRO_HUB"); hub != "" && addr != "" {
+		// The crew names the hub's terminals; this machine names them hub/tN.
+		rest, ok := strings.CutPrefix(addr, hub+"/")
+		if !ok || rest == "" || strings.Contains(rest, "/") {
+			return fmt.Errorf("name the terminal as %s/tN, as this machine sees it, or run this on the hub", hub)
+		}
+		addr = rest
+	}
+	c, err = r.st.Add(r.ctx, c.ID, crew.Member{Name: pos[0], Agent: *agent, Role: *role, Mode: *mode, Terminal: addr})
 	if err != nil {
 		return err
 	}
 	if err := crew.Bind(r.ctx, r.core, c.ID, c.Members[pos[0]]); err != nil {
-		fmt.Fprintf(r.Stderr, "baton: could not label %s: %v\n", *terminal, err)
+		// Unbound, the courier would deliver to a terminal that does not know it is this member.
+		if _, rerr := r.st.Remove(r.ctx, c.ID, pos[0]); rerr != nil {
+			return fmt.Errorf("label %s: %w; also could not take %s out again: %v", *terminal, err, pos[0], rerr)
+		}
+		return fmt.Errorf("label %s: %w", *terminal, err)
 	}
 	fmt.Fprintf(r.Stdout, "%s joined crew %s.\n", pos[0], c.ID)
 	return nil
@@ -430,7 +443,9 @@ func (r *runner) status(args []string) error {
 		m := c.Members[n]
 		st := "-"
 		if m.Terminal != "" {
-			if s, err := r.core.Status(r.ctx, m.Terminal); err != nil {
+			if s, err := r.core.Status(r.ctx, m.Terminal); errors.Is(err, hc.ErrUnreachable) {
+				st = "-" // two hops from this machine
+			} else if err != nil {
 				st = "gone"
 			} else {
 				st = orDash(s)

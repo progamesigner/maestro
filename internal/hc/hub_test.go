@@ -2,6 +2,8 @@ package hc_test
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -31,7 +33,7 @@ func TestOnHubRoutesTerminalCalls(t *testing.T) {
 	for _, x := range list {
 		names = append(names, x.Address)
 	}
-	if strings.Join(names, ",") != "t1,t2" && strings.Join(names, ",") != "t2,t1" {
+	if !slices.Equal(slices.Sorted(slices.Values(names)), []string{"t1", "t2"}) {
 		t.Fatalf("list = %v, want the hub's t1 and t2 only", names)
 	}
 	if err := h.Kill(ctx, "t2"); err != nil {
@@ -57,5 +59,22 @@ func TestOnHubRoutesTerminalCalls(t *testing.T) {
 		if err := call(); err == nil || !strings.Contains(err.Error(), "run this on the hub") {
 			t.Errorf("%s two hops away: %v", name, err)
 		}
+	}
+}
+
+func TestOnHubRefusesTwoHops(t *testing.T) {
+	ctx := context.Background()
+	core := hctest.New()
+	core.AddMachine("lap")
+	h := hc.OnHub(core, "vps")
+	if _, err := h.Get(ctx, "lap/t1"); !errors.Is(err, hc.ErrUnreachable) {
+		t.Fatalf("get: %v", err)
+	}
+	m, ok := h.(hc.Machines)
+	if !ok {
+		t.Fatal("the hub connection cannot name other machines")
+	}
+	if _, err := m.On("lap").DocGet(ctx, "x"); !errors.Is(err, hc.ErrUnreachable) || !strings.Contains(err.Error(), "run this on the hub") {
+		t.Fatalf("doc on lap: %v", err)
 	}
 }

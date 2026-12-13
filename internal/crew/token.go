@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/progamesigner/maestro/internal/hc"
@@ -59,6 +60,9 @@ func (s *Store) statusKey(ctx context.Context, terminal string) string {
 		return st
 	}
 	t, err := terms.Get(ctx, terminal)
+	if errors.Is(err, hc.ErrUnreachable) {
+		return "?"
+	}
 	if err != nil || t.State == "finished" {
 		return "gone"
 	}

@@ -2,9 +2,11 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
+	"github.com/progamesigner/maestro/internal/crew"
 	"github.com/progamesigner/maestro/internal/hc"
 )
 
@@ -93,5 +95,75 @@ func TestInitUnderAHubStartsTheCourierThere(t *testing.T) {
 	}
 	if want := "Its courier runs in " + strings.TrimPrefix(run.Address, "vps/") + " on vps."; !strings.Contains(out, want) {
 		t.Fatalf("init said %q, want %q", out, want)
+	}
+}
+
+// Under a hub, spawn runs in a folder named as the hub names it: never one resolved on this machine.
+func TestHubSpawnNeedsAnAbsoluteFolderThere(t *testing.T) {
+	h, _ := hubHarness(t)
+	h.getwd = "/home/local/only"
+	h.fails("--cwd with an absolute folder on vps", "add", "qa", "--agent", "codex", "--spawn", "--mode", "readonly")
+	h.fails("--cwd with an absolute folder on vps", "add", "qa", "--agent", "codex", "--spawn", "--mode", "readonly", "--cwd", "shop")
+	if len(h.core.Runs) != 0 {
+		t.Fatalf("ran %+v", h.core.Runs)
+	}
+	h.ok("add", "qa", "--agent", "codex", "--spawn", "--mode", "readonly", "--cwd", "/srv/shop")
+	if run := h.core.Runs[0]; run.Spec.Cwd != "/srv/shop" || run.Spec.On != "vps" {
+		t.Fatalf("run = %+v", run.Spec)
+	}
+}
+
+// Under a hub, a terminal is named as this machine sees it, vps/tN, and stored as the hub names it.
+func TestHubAddTerminalTranslatesTheAddress(t *testing.T) {
+	h, id := hubHarness(t)
+	h.core.AddTerminal("vps/t7", nil)
+	for _, bad := range []string{"t7", "lap/t3", "vps/lap/t3"} {
+		h.fails("name the terminal as vps/tN", "add", "x", "--agent", "codex", "--terminal", bad)
+		if h.member(id, "x") != nil {
+			t.Fatalf("--terminal %s left a member behind", bad)
+		}
+	}
+	h.ok("add", "x", "--agent", "codex", "--terminal", "vps/t7")
+	if m := h.member(id, "x"); m.Terminal != "t7" {
+		t.Fatalf("stored %q", m.Terminal)
+	}
+	if got, _ := h.core.Get(context.Background(), "vps/t7"); got.Labels["maestro.member"] != "x" {
+		t.Fatalf("labels = %v", got.Labels)
+	}
+}
+
+// A binding that fails leaves no member behind: the courier would type its posts into the wrong terminal.
+func TestAddFailsWhenTheTerminalCannotBeLabelled(t *testing.T) {
+	h := newHarness(t)
+	id := h.crew()
+	h.fails("t9", "add", "x", "--agent", "codex", "--terminal", "t9")
+	if h.member(id, "x") != nil {
+		t.Fatal("a member bound to no terminal stayed in the crew")
+	}
+}
+
+// Under a hub, a member on a machine this one cannot reach is shown as unknown, not gone.
+func TestHubShowsRemoteMembersAsUnknown(t *testing.T) {
+	h, id := hubHarness(t)
+	if _, err := (&crew.Store{Core: h.core}).Add(context.Background(), id, crew.Member{Name: "far", Agent: "codex", Mode: crew.Readonly, Terminal: "box/t3"}); err != nil {
+		t.Fatal(err)
+	}
+	if out := h.ok("status"); !strings.Contains(out, "box/t3  -") || strings.Contains(out, "gone") {
+		t.Fatalf("status:\n%s", out)
+	}
+	out := h.ok("snapshot", "--json")
+	var snap crew.Snapshot
+	if err := json.Unmarshal([]byte(out), &snap); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	for _, m := range snap.Members {
+		if m.Name == "far" && m.Status != "" {
+			t.Fatalf("far is %q", m.Status)
+		}
+	}
+	for _, n := range snap.NeedsYou {
+		if n.Member == "far" {
+			t.Fatalf("far needs you: %+v", n)
+		}
 	}
 }
