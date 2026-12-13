@@ -76,7 +76,7 @@ func (s *Store) WaitPosts(ctx context.Context, ev hc.Events, c *Crew, since int,
 	}
 	var out []Post
 	w := hc.Watch{Docs: []string{crewDoc(c.ID) + "-log-*"}}
-	err := follow(ctx, ev, w, 0, func(hc.Event) (bool, error) {
+	err := follow(ctx, ev, w, s.Poll, func(hc.Event) (bool, error) {
 		posts, err := s.Posts(ctx, c, since)
 		if err != nil {
 			return false, err
@@ -92,17 +92,33 @@ func (s *Store) WaitPosts(ctx context.Context, ev hc.Events, c *Crew, since int,
 	return out, err
 }
 
-// WaitChanged blocks until the crew's Token differs from token, and returns the new one.
-// It returns at once when the token already differs, and ctx.Err() when ctx ends first.
-func (s *Store) WaitChanged(ctx context.Context, ev hc.Events, id, token string) (string, error) {
-	var now string
-	w := hc.Watch{Docs: []string{crewDoc(id) + "*"}, Labels: map[string]string{LabelCrew: id}}
-	err := follow(ctx, ev, w, 0, func(hc.Event) (bool, error) {
+// CrewWatch selects the events that can move a crew's Token: the index, the crew's documents and the status
+// of its labeled terminals.
+func CrewWatch(id string) hc.Watch {
+	return hc.Watch{Docs: []string{indexDoc, crewDoc(id) + "*"}, Labels: map[string]string{LabelCrew: id}}
+}
+
+// IndexWatch selects the events that can move the token of a panel with no crew open.
+func IndexWatch() hc.Watch { return hc.Watch{Docs: []string{indexDoc}} }
+
+// CrewToken reads a crew afresh and returns its Token.
+func (s *Store) CrewToken(id string) func(context.Context) (string, error) {
+	return func(ctx context.Context) (string, error) {
 		c, err := s.Load(ctx, id)
 		if err != nil {
-			return false, err
+			return "", err
 		}
-		if now, err = s.Token(ctx, c); err != nil {
+		return s.Token(ctx, c)
+	}
+}
+
+// WaitChanged blocks until current returns something other than token, and returns that.
+// It returns at once when the token already differs, and ctx.Err() when ctx ends first.
+func (s *Store) WaitChanged(ctx context.Context, ev hc.Events, w hc.Watch, token string, current func(context.Context) (string, error)) (string, error) {
+	var now string
+	err := follow(ctx, ev, w, s.Poll, func(hc.Event) (bool, error) {
+		var err error
+		if now, err = current(ctx); err != nil {
 			return false, err
 		}
 		return now != token, nil

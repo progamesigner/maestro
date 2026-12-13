@@ -222,7 +222,9 @@ func (r *runner) init(args []string) error {
 		}
 	}
 	fmt.Fprintf(r.Stdout, "Crew %s (%s) started; %s leads it.\n", c.ID, c.Title, c.Lead)
-	if !*noCourier {
+	if hub := r.Getenv("MAESTRO_HUB"); hub != "" && !*noCourier {
+		fmt.Fprintf(r.Stdout, "No courier started: the crew lives on %s. Run this there:\n  %s\n", hub, r.courierCommand(c.ID))
+	} else if !*noCourier {
 		if t, err := r.startCourier(c.ID); err != nil {
 			fmt.Fprintf(r.Stderr, "baton: could not start the courier: %v\nStart it with: %s\n", err, r.courierCommand(c.ID))
 		} else {

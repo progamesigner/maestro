@@ -40,7 +40,7 @@ func (c *Core) SetStatus(address, state string) {
 	c.Statuses[address] = state
 	t := c.termLocked(address)
 	c.mu.Unlock()
-	data, _ := json.Marshal(map[string]any{"status": hc.AgentStatus{State: state}}) // as the real core reports it
+	data, _ := json.Marshal(hc.AgentStatus{State: state})
 	c.emit(hc.Event{Type: "status", Terminal: address, Data: data}, t.Labels)
 }
 

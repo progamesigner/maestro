@@ -109,6 +109,9 @@ type Store struct {
 	Now  func() time.Time
 	// RemoteBaton is baton's path on other machines, for `baton outbox wait`; "baton" when empty.
 	RemoteBaton string
+	// Poll makes waits and couriers also re-check this often, for a core whose events they cannot hear
+	// (MAESTRO_HUB: reads go to the hub, but events come only from the local core).
+	Poll time.Duration
 }
 
 func (s *Store) now() time.Time {
