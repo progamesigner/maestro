@@ -237,10 +237,10 @@ func (r *runner) crew(id string) (*crew.Crew, error) {
 	return r.st.Resolve(r.ctx, id, r.terminalID())
 }
 
-// terminalID is this terminal's address as the crew's documents name it. Under MAESTRO_HUB they name the
-// hub's terminals, so a local HC_TERMINAL_ID means nothing there; MAESTRO_MEMBER says who is calling.
+// terminalID is this terminal's address as the crew's documents name it. Under MAESTRO_HUB or MAESTRO_OUTBOX
+// they name the hub's terminals, so a local HC_TERMINAL_ID means nothing there; MAESTRO_MEMBER says who calls.
 func (r *runner) terminalID() string {
-	if r.Getenv("MAESTRO_HUB") != "" {
+	if r.Getenv("MAESTRO_HUB") != "" || r.Getenv("MAESTRO_OUTBOX") == "1" {
 		return ""
 	}
 	return r.Getenv("HC_TERMINAL_ID")

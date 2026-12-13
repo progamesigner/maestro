@@ -213,3 +213,19 @@ func TestOutboxLeaseRefusesAReadonlyMemberAtOnce(t *testing.T) {
 		t.Fatalf("queued %s", o)
 	}
 }
+
+// Terminal ids start at t1 on every core, so a remote member's local id can match a hub member's address.
+func TestOutboxMemberIsNotTheHubMemberAtItsLocalID(t *testing.T) {
+	h, s, _, c := remoteHarness(t)
+	h.env["HC_TERMINAL_ID"] = "t1" // pm is t1 on the hub
+	if out := h.ok("cue", "@pm the cart passes"); out != "Queued #1 for the hub.\n" {
+		t.Fatalf("cue said %q", out)
+	}
+	delete(h.env, "MAESTRO_MEMBER")
+	if _, errs, code := h.run("cue", "@lap hi"); code != 1 || !strings.Contains(errs, "MAESTRO_MEMBER") {
+		t.Fatalf("without MAESTRO_MEMBER lap passed for pm: exit %d, %s", code, errs)
+	}
+	if n, err := s.Drain(context.Background(), c, "lap", "lap"); err != nil || n != 1 {
+		t.Fatalf("drain = %d, %v", n, err)
+	}
+}
