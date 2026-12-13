@@ -152,7 +152,8 @@ Rules:
 - `status` is `idle`, `working`, `done`, `blocked`, `error`, `gone` (terminal not found or finished) or `""` (no terminal, or it reports nothing).
 - `kind`, `msg` and `progress` come from the agent's OSC 7501 report and may be empty or null.
 - `undelivered` counts posts addressed to that member after its delivery cursor.
-- `needs_you` is already sorted: blocked, then posts to `you` that are newer than the newest post from `you`, then members idle or done for over 5 minutes with no claimed task and nothing undelivered, then gone or error members.
+- `needs_you` is already sorted: blocked, then posts to `you` that you have not answered, then members idle or done for over 5 minutes with no claimed task and nothing undelivered, then gone or error members.
+- A post to `you` is answered once `you` post to its sender, or to `@all`, after it. Only the leading mentions count as recipients (the post's `to`), so `@qa ask @pm` answers qa and not pm. Answering one member leaves the other members' questions under "Needs you". There is no reply-to field: a post answers everything its recipients sent you before it.
 - `posts` holds the newest `--posts` posts (default 100), oldest first; long posts keep their summary and `att` key, and `baton read N` returns the body.
 - Post `text` keeps its leading mentions (`@you …`), as stored; `to` lists the recipients separately.
 - `tasks` lists every task in id order. `state` is `open`, `claimed` or `done`; `owner` is `""` while a task is open. `note` is what came of it, given with `baton task done N --note TEXT`, and `""` when there is none.

@@ -251,16 +251,23 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 		}
 	}
 
-	// A post to you counts until you post anything yourself: replying answers everything before it.
-	answered := 0
+	// A post to you counts until you write to its sender (or @all) after it; a reply answers only its recipients.
+	answered := map[string]int{}
+	all := 0
 	for _, p := range posts {
-		if p.From == You {
-			answered = p.Seq
+		if p.From != You {
+			continue
+		}
+		for _, to := range p.To {
+			answered[to] = p.Seq
+		}
+		if slices.Contains(p.To, "all") {
+			all = p.Seq
 		}
 	}
 	var toYou []Need
 	for _, p := range posts {
-		if p.Seq > answered && p.From != You && slices.Contains(p.To, You) {
+		if p.Seq > max(answered[p.From], all) && p.From != You && slices.Contains(p.To, You) {
 			toYou = append(toYou, Need{Type: NeedPost, Seq: p.Seq, From: p.From, Text: p.Text})
 		}
 	}

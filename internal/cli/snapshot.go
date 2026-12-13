@@ -31,14 +31,7 @@ func (r *runner) snapshot(args []string) error {
 		return nil
 	}
 	fmt.Fprintf(r.Stdout, "%s (crew %s), led by %s\n", snap.Crew.Title, snap.Crew.ID, snap.Crew.Lead)
-	if len(snap.NeedsYou) == 0 {
-		fmt.Fprintln(r.Stdout, "Nothing needs you.")
-	} else {
-		fmt.Fprintf(r.Stdout, "Needs you (%d):\n", len(snap.NeedsYou))
-		for _, n := range snap.NeedsYou {
-			fmt.Fprintln(r.Stdout, "  "+needLine(n))
-		}
-	}
+	r.printNeeds(snap.NeedsYou)
 	var st []string
 	for _, m := range snap.Members {
 		st = append(st, m.Name+" "+orDash(m.Status))
@@ -52,6 +45,17 @@ func (r *runner) snapshot(args []string) error {
 	}
 	fmt.Fprintf(r.Stdout, "Tasks: %d not done of %d. Posts: %d. Leases: %d.\n", open, len(snap.Tasks), snap.LastSeq, len(snap.Leases))
 	return nil
+}
+
+func (r *runner) printNeeds(needs []crew.Need) {
+	if len(needs) == 0 {
+		fmt.Fprintln(r.Stdout, "Nothing needs you.")
+		return
+	}
+	fmt.Fprintf(r.Stdout, "Needs you (%d):\n", len(needs))
+	for _, n := range needs {
+		fmt.Fprintln(r.Stdout, "  "+needLine(n))
+	}
 }
 
 func needLine(n crew.Need) string {

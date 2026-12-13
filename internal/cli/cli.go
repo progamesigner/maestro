@@ -68,7 +68,7 @@ const usage = `baton leads a Maestro crew of coding agents in herdr.
   baton cue "@name text"       post to members; @all or @you work too
   baton tutti "text"           post to everyone
   baton read [N] [--me] [--since N] [--json]
-  baton status                 members, their status, the lead and leases
+  baton status                 members, their status, the lead, leases and what needs you
   baton pass NAME              hand the lead to NAME (or you)
   baton lease GLOB [--ttl 1h]  reserve paths in a shared checkout
   baton unlease [GLOB]         drop one lease, or all of yours
@@ -478,6 +478,12 @@ func (r *runner) status(args []string) error {
 			fmt.Fprintf(tw, "  %s\t%s\tuntil %s\n", l.Glob, l.Member, l.Expires.Local().Format("15:04"))
 		}
 		tw.Flush()
+	}
+	snap, err := r.st.Snapshot(r.ctx, r.core, crew.SnapshotOptions{Crew: c.ID, Posts: 1})
+	if err != nil {
+		fmt.Fprintln(r.Stderr, "baton: could not tell what needs you:", err)
+	} else {
+		r.printNeeds(snap.NeedsYou)
 	}
 	fmt.Fprintln(r.Stdout, r.courierStatus(c.ID))
 	return nil

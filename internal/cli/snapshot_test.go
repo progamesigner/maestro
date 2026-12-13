@@ -30,3 +30,20 @@ func TestSnapshotCommand(t *testing.T) {
 		t.Fatalf("snapshot --json = %+v, %v", snap, err)
 	}
 }
+
+func TestStatusListsWhatNeedsYou(t *testing.T) {
+	h := newHarness(t)
+	h.crew()
+	if out := h.ok("status"); !strings.Contains(out, "Nothing needs you.") {
+		t.Fatalf("status with nothing to do:\n%s", out)
+	}
+	h.ok("cue", "@you ship it?")
+	h.env["HC_TERMINAL_ID"] = "t2"
+	h.ok("cue", "@you which flag?")
+	h.env["HC_TERMINAL_ID"] = ""
+	h.ok("cue", "@pm yes")
+	out := h.ok("status")
+	if !strings.Contains(out, "Needs you (1):\n  @ #2 from engineer: @you which flag?") || strings.Contains(out, "#1 from pm") {
+		t.Fatalf("status should list only engineer's unanswered post:\n%s", out)
+	}
+}

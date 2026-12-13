@@ -102,12 +102,26 @@ func TestSnapshotNeedsYou(t *testing.T) {
 		{"a member without a terminal needs nothing", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
 			s.Add(ctx, c.ID, Member{Name: "design"})
 		}, ""},
-		{"a post you answered is gone, a newer one stays", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
+		{"answering one sender leaves the others' posts", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
 			s.Post(ctx, c, "pm", "@you first?")
 			s.Post(ctx, c, "qa", "@you second?")
 			s.Post(ctx, c, You, "@pm yes")
 			s.Post(ctx, c, "pm", "@you third?")
-		}, "post:4"},
+		}, "post:2 post:4"},
+		{"a post to several answers each of them", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
+			s.Post(ctx, c, "pm", "@you first?")
+			s.Post(ctx, c, "qa", "@you second?")
+			s.Post(ctx, c, You, "@qa @pm yes")
+		}, ""},
+		{"a post to all answers everyone", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
+			s.Post(ctx, c, "pm", "@you first?")
+			s.Post(ctx, c, "qa", "@you second?")
+			s.Post(ctx, c, You, "@all yes")
+		}, ""},
+		{"a mention after the start does not answer", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
+			s.Post(ctx, c, "pm", "@you first?")
+			s.Post(ctx, c, You, "@qa ask @pm about it")
+		}, "post:1"},
 		{"posts to all or others are not for you", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
 			s.Post(ctx, c, "pm", "@all standup")
 			s.Post(ctx, c, "pm", "@engineer go")
