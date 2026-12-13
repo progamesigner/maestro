@@ -184,3 +184,22 @@ func TestOutboxTaskCommandsRefuseWhatTheLocalOnesRefuse(t *testing.T) {
 		t.Fatalf("queued anyway: %s", o)
 	}
 }
+
+func TestOutboxLeaseRefusesAReadonlyMemberAtOnce(t *testing.T) {
+	h, s, _, c := remoteHarness(t)
+	ctx := context.Background()
+	c, err := s.Add(ctx, c.ID, crew.Member{Name: "rlap", Terminal: "lap/t8", Mode: crew.Readonly})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Mirror(ctx, c, "lap"); err != nil {
+		t.Fatal(err)
+	}
+	h.env["MAESTRO_MEMBER"] = "rlap"
+	if _, errs, code := h.run("lease", "docs/**"); code != 1 || !strings.Contains(errs, "rlap works in readonly mode") {
+		t.Fatalf("exit %d, %s", code, errs)
+	}
+	if o := h.core.Doc("maestro-" + c.ID + "-out-rlap"); o != "" {
+		t.Fatalf("queued %s", o)
+	}
+}

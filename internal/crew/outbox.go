@@ -311,7 +311,7 @@ func (s *Store) apply(ctx context.Context, c *Crew, member string, op Op, since 
 			err = ValidGlob(a.Glob)
 		}
 		if err == nil {
-			err = c.heldByOther(member, a.Glob, s.now())
+			err = c.canLease(member, a.Glob, s.now())
 		}
 		if err != nil {
 			return 0, refuse(err)

@@ -587,3 +587,32 @@ func TestMirrorLoopResubscribesQuicklyEveryTime(t *testing.T) {
 	cancel()
 	<-done
 }
+
+func TestDrainRefusesALeaseFromAReadonlyMember(t *testing.T) {
+	s, hub, c, lap := remoteCrew(t)
+	ctx := context.Background()
+	c, err := s.Add(ctx, c.ID, Member{Name: "rlap", Agent: "claude", Terminal: "lap/t8", Mode: Readonly})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub.Statuses["lap/t8"] = "idle"
+	rs := &Store{Core: lap}
+	rs.Queue(ctx, c.ID, "rlap", OpLease, LeaseArgs{Glob: "docs/**", TTL: "1h"})
+	rs.Queue(ctx, c.ID, "rlap", OpCue, CueArgs{"@pm reviewed"})
+	fakeRemoteWait(t, hub, lap, 50*time.Millisecond)
+	if n, err := s.Drain(ctx, c, "lap", "rlap"); err != nil || n != 2 {
+		t.Fatalf("drain = %d, %v", n, err)
+	}
+	if got := hub.Doc(appliedDoc(c.ID)); !strings.Contains(got, `"op":"lease"`) || !strings.Contains(got, "rlap works in readonly mode") {
+		t.Fatalf("applied = %s", got)
+	}
+	if c, _ = s.Load(ctx, c.ID); len(c.Live(t0)) != 0 {
+		t.Fatalf("leases = %+v", c.Leases)
+	}
+	if posts, _ := s.Posts(ctx, c, 0); len(posts) != 1 || posts[0].Text != "@pm reviewed" {
+		t.Fatalf("posts = %+v", posts)
+	}
+	if o := lap.Doc(outboxDoc(c.ID, "rlap")); o != `{"ops":[],"next":3}` {
+		t.Fatalf("outbox = %s", o)
+	}
+}
