@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/progamesigner/maestro/internal/hc"
@@ -228,8 +229,9 @@ func (s *Store) Read(ctx context.Context, c *Crew, seq int) (Post, string, error
 	return p, a.Text, nil
 }
 
-// Clean makes post text safe to type into a terminal: \r\n and \r become \n, and other C0 controls
-// (ESC, ^C…), DEL, C1, bytes that are not UTF-8 and U+FFFD, which JSON makes of them, are dropped.
+// Clean makes post text safe to type into a terminal: \r\n, \r and the Unicode line breaks (NEL, U+2028,
+// U+2029) become \n, and other C0 controls (ESC, ^C…), DEL, C1, format characters (zero-width and bidi
+// controls), bytes that are not UTF-8 and U+FFFD, which JSON makes of them, are dropped.
 func Clean(text string) string {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	var b strings.Builder
@@ -237,11 +239,11 @@ func Clean(text string) string {
 		r, n := utf8.DecodeRuneInString(text[i:])
 		i += n
 		switch {
-		case r == '\r':
+		case r == '\r' || r == 0x85 || r == '\u2028' || r == '\u2029':
 			b.WriteByte('\n')
 		case r == '\n' || r == '\t':
 			b.WriteRune(r)
-		case r == utf8.RuneError, r < 0x20, r >= 0x7f && r <= 0x9f:
+		case r == utf8.RuneError, r < 0x20, r >= 0x7f && r <= 0x9f, unicode.Is(unicode.Cf, r):
 		default:
 			b.WriteRune(r)
 		}
