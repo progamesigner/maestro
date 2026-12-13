@@ -101,8 +101,8 @@ A crew lives on one core, its hub: the machine where it was created. Members can
 Commands marked * are not built yet.
 
 ```text
-baton init --title T [--goal G] [--lead-self --name N --agent A]
-baton init --shape pair|trio --title T --goal G [--agent-lead A] [--agent-impl A] [--agent-review A] [--cwd DIR]
+baton init --title T [--goal G] [--lead-self --name N --agent A] [--json]
+baton init --shape pair|trio --title T --goal G [--agent-lead A] [--agent-impl A] [--agent-review A] [--cwd DIR] [--json]
 baton add NAME --agent A [--role R] [--mode shared|worktree|readonly] [--terminal T]
 baton add NAME --agent A --spawn [--cwd DIR] [--on MACHINE] [--model M]
 baton cue "@a @b text"        baton tutti "text"
