@@ -111,8 +111,10 @@ baton courier                 baton outbox wait
 baton task add|claim|done|drop|list    baton snapshot [--json]
 baton diff NAME [--stat]      baton kill NAME [--force]
 baton revive NAME             baton remove NAME
-baton close [--cleanup]
+baton close [--cleanup]       baton doctor [--json]
 ```
+
+`baton doctor` checks `hc`, the core, the installed mod and its `baton`, and then, for the crew, the courier, every member's terminal, the `baton` on each remote machine and the lease hooks when a member works in shared mode. It prints one line per check, `ok`, `warn` or `fail`, with the command that fixes it. It exits 1 when a check fails, and `--json` gives the panel `{"checks":[{"name","state","detail","fix"}]}`.
 
 Every command takes `--crew ID`. Without it, `baton` uses `MAESTRO_CREW`, then the crew whose member runs in this terminal, then the only open crew. It acts as `MAESTRO_MEMBER`, else the member at this terminal, else you. Agents learn the commands from their first brief and from `baton help`. Maestro does not write to any agent's own configuration (`~/.claude`, `~/.codex`, `~/.gemini` and so on).
 
