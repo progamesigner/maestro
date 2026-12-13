@@ -33,6 +33,7 @@ func TestTaskCommands(t *testing.T) {
 	}
 
 	// Someone else's claimed task is off limits to a plain member.
+	h.env["HC_TERMINAL_ID"] = "t1" // the lead adds members
 	h.ok("add", "qa", "--agent", "agy")
 	h.env["MAESTRO_MEMBER"] = "qa"
 	h.env["HC_TERMINAL_ID"] = "" // not engineer's terminal, which would contradict MAESTRO_MEMBER

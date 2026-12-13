@@ -111,3 +111,62 @@ func TestRemotePostsArriveWithoutControlCharacters(t *testing.T) {
 		t.Fatalf("typed %q, want %q", sent, want)
 	}
 }
+
+func TestOnlyTheLeadOrYouChangeMembers(t *testing.T) {
+	h := newHarness(t)
+	h.getwd = h.dir
+	h.crew()
+	h.ok("add", "dev", "--agent", "codex", "--spawn")
+	h.env["HC_TERMINAL_ID"] = "t2" // engineer, a plain member
+	for _, args := range [][]string{
+		{"add", "x", "--agent", "codex", "--terminal", "t5"},
+		{"add", "y", "--agent", "codex", "--spawn"},
+		{"kill", "dev"},
+		{"revive", "dev"},
+		{"remove", "dev"},
+		{"close"},
+	} {
+		h.fails("only the lead (pm) or you can", args...)
+	}
+	h.env["HC_TERMINAL_ID"] = "t1"
+	h.ok("kill", "dev")
+	h.ok("revive", "dev")
+	h.env["HC_TERMINAL_ID"] = "" // you
+	h.ok("remove", "dev")
+	h.ok("close")
+}
+
+func TestAddRefusesATerminalThatIsNotFree(t *testing.T) {
+	h := newHarness(t)
+	id := h.crew()
+	h.core.AddTerminal("t5", map[string]string{crew.LabelCrew: "zzzzzz", crew.LabelMember: "dev"})
+	h.fails("terminal t5 belongs to crew zzzzzz", "add", "x", "--agent", "codex", "--terminal", "t5")
+	h.core.AddTerminal("t6", map[string]string{crew.LabelCrew: id, crew.LabelKind: "courier"})
+	h.fails("terminal t6 runs a Maestro courier", "add", "x", "--agent", "codex", "--terminal", "t6")
+	h.core.AddTerminal("t7", nil)
+	h.ok("add", "x", "--agent", "codex", "--terminal", "t7")
+}
+
+func TestRemoveDecidesTheKillFromTheWrite(t *testing.T) {
+	h := newHarness(t)
+	h.getwd = h.dir
+	id := h.crew()
+	h.ok("add", "dev", "--agent", "codex", "--spawn")
+	addr := h.core.Runs[0].Address
+	// Just before remove writes, someone passes the lead to dev, so dev may not be removed.
+	st := &crew.Store{Core: h.core, Now: h.with(nil, nil).Now}
+	passed := false
+	h.core.BeforeSet = func(name string) {
+		if name == "maestro-"+id && !passed {
+			passed = true
+			if _, err := st.Pass(context.Background(), id, "pm", "dev"); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	h.fails("dev leads the crew", "remove", "dev")
+	h.core.BeforeSet = nil
+	if got, _ := h.core.Get(context.Background(), addr); got.State != "live" {
+		t.Fatalf("remove refused, but ended the new lead's agent: %s", got.State)
+	}
+}

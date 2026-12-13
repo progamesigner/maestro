@@ -200,6 +200,18 @@ func (r *runner) me(c *crew.Crew) string {
 	return crew.You
 }
 
+// admin refuses a crew change that only the lead or the person may make, such as adding or ending members.
+func (r *runner) admin(c *crew.Crew, what string) error {
+	me, err := r.sender(c)
+	if err != nil {
+		return err
+	}
+	if me != c.Lead && me != crew.You {
+		return fmt.Errorf("only the lead (%s) or you can %s", c.Lead, what)
+	}
+	return nil
+}
+
 // sender is who a write acts as. Senders are self-declared and cannot be proven, so it refuses the two
 // cheap forgeries: a MAESTRO_MEMBER that this terminal's member contradicts, and you from an agent's terminal.
 func (r *runner) sender(c *crew.Crew) (string, error) {
@@ -298,6 +310,9 @@ func (r *runner) add(args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := r.admin(c, "add members"); err != nil {
+		return err
+	}
 	if *spawn {
 		if *terminal != "" {
 			return errors.New("use either --terminal or --spawn")
@@ -307,6 +322,17 @@ func (r *runner) add(args []string) error {
 	}
 	if *cwd != "" || *on != "" || *model != "" {
 		return errors.New("--cwd, --on and --model need --spawn")
+	}
+	if *terminal != "" {
+		// Binding a terminal routes posts into it and lets kill end it, so never take one that is not free.
+		if t, err := r.core.Get(r.ctx, *terminal); err == nil {
+			if other := t.Labels[crew.LabelCrew]; other != "" && other != c.ID {
+				return fmt.Errorf("terminal %s belongs to crew %s", *terminal, other)
+			}
+			if kind := t.Labels[crew.LabelKind]; kind != "" {
+				return fmt.Errorf("terminal %s runs a Maestro %s, not an agent", *terminal, kind)
+			}
+		}
 	}
 	c, err = r.st.Add(r.ctx, c.ID, crew.Member{Name: pos[0], Agent: *agent, Role: *role, Mode: *mode, Terminal: *terminal})
 	if err != nil {

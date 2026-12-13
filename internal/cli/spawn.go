@@ -110,8 +110,11 @@ func (r *runner) member(fs *flag.FlagSet, id *string, args []string) (*crew.Crew
 func (r *runner) kill(args []string) error {
 	fs, id := r.flags("kill")
 	force := fs.Bool("force", false, "also end an agent that baton did not start; it cannot be revived")
-	_, m, err := r.member(fs, id, args)
+	c, m, err := r.member(fs, id, args)
 	if err != nil {
+		return err
+	}
+	if err := r.admin(c, "end members"); err != nil {
 		return err
 	}
 	if !crew.Running(r.ctx, r.core, m) {
@@ -135,6 +138,9 @@ func (r *runner) revive(args []string) error {
 	fs, id := r.flags("revive")
 	c, m, err := r.member(fs, id, args)
 	if err != nil {
+		return err
+	}
+	if err := r.admin(c, "revive members"); err != nil {
 		return err
 	}
 	if crew.Running(r.ctx, r.core, m) {
@@ -163,20 +169,21 @@ func (r *runner) remove(args []string) error {
 	if err != nil {
 		return err
 	}
-	if c.Lead == m.Name {
-		return fmt.Errorf("%s leads the crew; pass the baton to someone else first", m.Name)
+	if err := r.admin(c, "remove members"); err != nil {
+		return err
 	}
+	// Remove first, then act on the member as the write found it, so a concurrent pass or revive is seen.
+	if m, err = r.st.Remove(r.ctx, c.ID, m.Name); err != nil {
+		return err
+	}
+	fmt.Fprintf(r.Stdout, "Removed %s from crew %s and released its leases.\n", m.Name, c.ID)
 	// An agent baton did not start is the person's own: it is unbound and keeps running.
 	running := crew.Running(r.ctx, r.core, m)
 	if running && m.Cwd != "" {
 		if err := r.core.Kill(r.ctx, m.Terminal); err != nil {
-			return err
+			return fmt.Errorf("%s is out of the crew, but its terminal %s still runs: %w", m.Name, m.Terminal, err)
 		}
 	}
-	if _, err := r.st.Remove(r.ctx, c.ID, m.Name); err != nil {
-		return err
-	}
-	fmt.Fprintf(r.Stdout, "Removed %s from crew %s and released its leases.\n", m.Name, c.ID)
 	if running && m.Cwd == "" {
 		if err := r.core.Label(r.ctx, m.Terminal, map[string]string{crew.LabelCrew: "", crew.LabelMember: "", crew.LabelRole: ""}); err != nil {
 			fmt.Fprintf(r.Stderr, "baton: could not unlabel %s: %v\n", m.Terminal, err)
