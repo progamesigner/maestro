@@ -56,7 +56,7 @@ This keeps terminals readable, avoids pasting kilobytes into a prompt, and lets 
 - You start it from the panel, and then either lead it yourself or name a member as lead.
 - `baton pass senior` hands the lead to another member. The new lead receives the crew state and the open tasks.
 - `baton task give 4 design` hands task #4, open or claimed, to design. Only the lead or you can give a task, and the post tells design, the previous owner and the lead.
-- `baton task reopen 4 --note "the totals are off"` moves a done task back to its owner with the reason as its note and tells the owner and the lead. The owner, the lead, you or a `readonly` member (a reviewer) can reopen a task.
+- `baton task reopen 4 --note "the totals are off"` moves a done task back to its owner with the reason as its note and tells the owner and the lead. The reason replaces the note from `task done`; without `--note` the task has none. The owner, the lead, you or a `readonly` member (a reviewer) can reopen a task.
 
 Claude Code's own agent teams fix the lead when the team starts and do not allow nesting. Maestro allows both changing the lead and starting a crew from inside another one.
 

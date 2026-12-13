@@ -64,6 +64,11 @@ func TestReopenTask(t *testing.T) {
 	if _, _, err := s.ReopenTask(ctx, c.ID, 2, "engineer", ""); err == nil || !strings.Contains(err.Error(), "only qa, the lead (pm), you or a readonly member") {
 		t.Errorf("reopen by engineer: %v", err)
 	}
+	// The reopen note replaces the done note, so a reopen without one leaves none.
+	s.FinishTask(ctx, c.ID, 1, "engineer", "fixed the totals")
+	if got, _, _ := s.ReopenTask(ctx, c.ID, 1, You, ""); got.Note != "" {
+		t.Errorf("reopen without a note kept %q", got.Note)
+	}
 	for _, who := range []string{"qa", "pm", You} {
 		s.FinishTask(ctx, c.ID, 2, "qa", "")
 		if _, _, err := s.ReopenTask(ctx, c.ID, 2, who, ""); err != nil {
