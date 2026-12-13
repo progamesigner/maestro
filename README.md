@@ -9,7 +9,7 @@ Maestro has two parts:
 
 The names come from an orchestra. The maestro does not play; it reads the score and cues each player. The baton is also a relay baton: `baton pass` hands the lead to someone else.
 
-> Status: early. `baton` can start a crew, add members or start them in new terminals, post and deliver, read, pass the lead, take leases and install the git hook. The courier, `baton wait`, remote outboxes and the panel come next. Nothing is released yet.
+> Status: early. `baton` can start a crew, add members or start them in new terminals, post and deliver, read, pass the lead, take leases and install the git hook. `baton init` also starts a courier terminal that delivers posts as members go idle, and `baton wait` blocks until new posts arrive. Remote outboxes and the panel come next. Nothing is released yet.
 
 ## How it works
 
@@ -25,6 +25,8 @@ One crew uses these documents:
 | `maestro-<id>-att-<seq>` | The full body of a long post |
 | `maestro-<id>-cur` | How far delivery has got for each member |
 | `maestro-<id>-out-<member>` | A remote member's outbox (see "Several machines") |
+| `maestro-<id>-mirror` | On the hub: which version of each document was copied to each machine |
+| `maestro-<id>-applied` | On the hub: the last outbox op applied from each remote member, and the ones that failed |
 
 Splitting the log keeps each write small: a new post rewrites only the last segment.
 
@@ -85,6 +87,7 @@ A crew lives on one core, its hub: the machine where it was created. Members can
 - The hub starts remote members with `hc run --on <machine>` and delivers to them at `<machine>/t7`.
 - A remote member writes to the hub directly when its own machine has the hub added (`MAESTRO_HUB=<name>`, then `doc.set` with `on`).
 - When it cannot reach the hub, which is common for a laptop that the hub reaches over SSH but not the other way round, `baton` writes to an outbox document on the member's own core. The hub's courier collects it by running `baton outbox wait` on that machine through `hc exec --on`. That call blocks on the remote core's document events and returns when the outbox changes, so the hub waits on the existing SSH line instead of polling.
+- In that case the hub also copies the crew document, the log, long posts and the cursors to the member's core under the same names, sending only what changed, so `baton read` and `baton status` there read a local copy. The hub starts such a member with `MAESTRO_OUTBOX=1` and `MAESTRO_MEMBER`; then `cue`, `tutti`, `lease`, `unlease` and `pass` print "Queued #n for the hub" and the hub applies each op once, in order, even if it crashes halfway. An op the hub refuses, such as a lease someone else took first, is recorded and typed into the member's terminal.
 - Remote members cannot share a checkout with the hub, so they use `worktree` or `readonly` mode. Leases still apply, and the hooks run on each machine.
 - The panel can run on any machine that has the hub added; it reads with `on`.
 
@@ -103,10 +106,12 @@ baton read [N] [--me] [--since N] [--json]
 baton status                  baton pass NAME
 baton lease GLOB [--ttl D]    baton unlease [GLOB]
 baton hook install|uninstall  baton lease check --staged
-baton wait [--since N] *      baton courier *          baton outbox wait *
-baton task add|claim|done *   baton diff NAME [--stat] baton kill NAME [--force]
+baton wait [--since N] [--me] baton wait --changed TOKEN
+baton courier                 baton outbox wait
+baton task add|claim|done|drop|list    baton snapshot [--json]
+baton diff NAME [--stat]      baton kill NAME [--force]
 baton revive NAME             baton remove NAME
-baton close [--cleanup] *     baton snapshot --json *
+baton close [--cleanup]
 ```
 
 Every command takes `--crew ID`. Without it, `baton` uses `MAESTRO_CREW`, then the crew whose member runs in this terminal, then the only open crew. It acts as `MAESTRO_MEMBER`, else the member at this terminal, else you. Agents learn the commands from their first brief and from `baton help`. Maestro does not write to any agent's own configuration (`~/.claude`, `~/.codex`, `~/.gemini` and so on).

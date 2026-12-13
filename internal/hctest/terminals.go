@@ -40,7 +40,7 @@ func (c *Core) SetStatus(address, state string) {
 	c.Statuses[address] = state
 	t := c.termLocked(address)
 	c.mu.Unlock()
-	data, _ := json.Marshal(hc.AgentStatus{State: state})
+	data, _ := json.Marshal(map[string]any{"status": hc.AgentStatus{State: state}}) // as the real core reports it
 	c.emit(hc.Event{Type: "status", Terminal: address, Data: data}, t.Labels)
 }
 
@@ -54,7 +54,11 @@ func (c *Core) termLocked(address string) hc.Terminal {
 	out := *t
 	if s, ok := c.Statuses[address]; ok && s != "" {
 		out.Status = &hc.AgentStatus{State: s}
+		if r, ok := c.reports[address]; ok && r.State == s {
+			out.Status = &r
+		}
 	}
+	out.StatusMS = c.statusMS[address]
 	return out
 }
 
@@ -206,6 +210,9 @@ func (c *Core) Subscribe(ctx context.Context, w hc.Watch) (<-chan hc.Event, erro
 func (c *Core) emit(e hc.Event, labels map[string]string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.muted {
+		return
+	}
 	c.seq++
 	e.Seq = c.seq
 	for _, s := range c.subs {

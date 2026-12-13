@@ -72,9 +72,17 @@ const usage = `baton leads a Maestro crew of coding agents in herdr.
   baton unlease [GLOB]         drop one lease, or all of yours
   baton lease check --staged   used by the pre-commit hook
   baton hook install|uninstall
+  baton task add "title" [--to NAME] | claim N | done N [--note T] | drop N | list [--json]
+  baton snapshot [--json] [--posts 100]   what the panel shows
+  baton close [--cleanup]      close the crew; --cleanup stops its courier
+  baton wait [--since N] [--me] [--timeout 10m]   block until new posts arrive; exit 3 on timeout
+  baton wait --changed TOKEN [--timeout 25s]      block until the snapshot token moves
+  baton courier                delivers posts as members become idle; baton init starts one
+  baton outbox wait --crew ID --member NAME --after N [--timeout 25s]   the hub collects a remote outbox
 
 Every command takes --crew ID; otherwise MAESTRO_CREW, then the crew this terminal belongs to,
 then the only open crew. MAESTRO_HUB sends everything to the core on that machine.
+MAESTRO_OUTBOX=1 queues writes in this member's outbox for the hub to collect.
 `
 
 type runner struct {
@@ -134,6 +142,9 @@ func (r *runner) report(err error) int {
 		return 0
 	}
 	fmt.Fprintln(r.Stderr, "baton:", err)
+	if ee, ok := errors.AsType[exitError](err); ok {
+		return ee.code
+	}
 	return 1
 }
 
@@ -184,6 +195,7 @@ func (r *runner) init(args []string) error {
 	name := fs.String("name", "lead", "your member name with --lead-self")
 	agent := fs.String("agent", "", "your agent with --lead-self (claude, codex, agy, pi…)")
 	role := fs.String("role", "lead", "your role with --lead-self")
+	noCourier := fs.Bool("no-courier", false, "do not start a courier terminal")
 	if _, err := parse(fs, args); err != nil {
 		return err
 	}
@@ -207,6 +219,13 @@ func (r *runner) init(args []string) error {
 		}
 	}
 	fmt.Fprintf(r.Stdout, "Crew %s (%s) started; %s leads it.\n", c.ID, c.Title, c.Lead)
+	if !*noCourier {
+		if t, err := r.startCourier(c.ID); err != nil {
+			fmt.Fprintf(r.Stderr, "baton: could not start the courier: %v\nStart it with: %s\n", err, r.courierCommand(c.ID))
+		} else {
+			fmt.Fprintf(r.Stdout, "Its courier runs in %s.\n", t.Address)
+		}
+	}
 	fmt.Fprintf(r.Stdout, "Add members with: baton add NAME --agent claude --terminal t7\n")
 	return nil
 }
@@ -381,6 +400,7 @@ func (r *runner) status(args []string) error {
 		}
 		tw.Flush()
 	}
+	fmt.Fprintln(r.Stdout, r.courierStatus(c.ID))
 	return nil
 }
 

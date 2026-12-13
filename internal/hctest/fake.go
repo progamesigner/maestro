@@ -31,11 +31,18 @@ type Core struct {
 	Screens map[string]string
 	// ExecFunc answers Exec.
 	ExecFunc func(ctx context.Context, spec hc.ExecSpec) (hc.ExecResult, error)
+	// FailSet, when it returns an error for a name, makes DocSet fail before writing, as a crash would.
+	FailSet func(name string) error
 
-	terms map[string]*hc.Terminal
-	subs  []*sub
-	seq   uint64
-	next  int
+	machines map[string]*Core
+
+	terms    map[string]*hc.Terminal
+	reports  map[string]hc.AgentStatus
+	statusMS map[string]int64
+	subs     []*sub
+	seq      uint64
+	next     int
+	muted    bool
 }
 
 func New() *Core {
@@ -51,6 +58,11 @@ func (c *Core) DocGet(_ context.Context, name string) (hc.Doc, error) {
 func (c *Core) DocSet(_ context.Context, name string, value any, version uint64) (uint64, error) {
 	if hook := c.BeforeSet; hook != nil {
 		hook(name)
+	}
+	if fail := c.FailSet; fail != nil {
+		if err := fail(name); err != nil {
+			return 0, err
+		}
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
