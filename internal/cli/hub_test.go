@@ -211,3 +211,37 @@ func TestHubCleanupAsksTheHubAboutWorktrees(t *testing.T) {
 		t.Fatalf("close lacks %q:\n%s", want, out)
 	}
 }
+
+// Under a hub, a local terminal number names nobody, so it must not pick the crew a lease check runs against.
+func TestHubLeaseCheckIgnoresTheLocalTerminalID(t *testing.T) {
+	h := newHarness(t)
+	h.crew() // pm on t1, engineer on t2
+	h.git("init", "-q")
+	h.write("src/x.go", "x")
+	h.git("add", ".")
+	h.env["HC_TERMINAL_ID"] = "t2"
+	h.ok("lease", "src/**")
+	h.core.AddTerminal("t3", nil)
+	h.env["HC_TERMINAL_ID"] = "t3"
+	h.ok("init", "--title", "Other", "--lead-self", "--name", "pm", "--agent", "claude", "--no-courier")
+
+	h.env["MAESTRO_HUB"] = "vps"
+	h.env["MAESTRO_MEMBER"] = "pm"
+	h.env["HC_TERMINAL_ID"] = "t2" // engineer's number in the first crew, but a local terminal here
+	if _, errs, code := h.run("lease", "check", "--staged"); code != 0 || strings.Contains(errs, "cannot commit") {
+		t.Fatalf("checked against the crew of the local t2: %d %s", code, errs)
+	}
+}
+
+// Under a hub, pass posts with no via: the local HC_TERMINAL_ID names no terminal of the crew.
+func TestHubPassPostsWithoutTheLocalTerminal(t *testing.T) {
+	h, _ := hubHarness(t)
+	h.ok("pass", "engineer")
+	var posts []crew.Post
+	if err := json.Unmarshal([]byte(h.ok("read", "--json")), &posts); err != nil || len(posts) != 1 {
+		t.Fatalf("posts %v, %v", posts, err)
+	}
+	if posts[0].Via != "" {
+		t.Errorf("pass posted via %q", posts[0].Via)
+	}
+}

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -140,7 +142,16 @@ func TestDrainRefusesAnOversizedBatch(t *testing.T) {
 	}
 }
 
+// smallTaskCaps shrinks the task caps 8 times for one test. Pruning does not depend on their size, and a
+// 512 KB document marshalled for every task write is slow under -race.
+func smallTaskCaps(t *testing.T) {
+	budget, open, keep := TaskBudget, MaxOpenTasks, KeepDone
+	TaskBudget, MaxOpenTasks, KeepDone = budget/8, open/8, keep/8
+	t.Cleanup(func() { TaskBudget, MaxOpenTasks, KeepDone = budget, open, keep })
+}
+
 func TestOpenTasksAreCappedAndDoneTasksPruned(t *testing.T) {
+	smallTaskCaps(t)
 	s, core, c := newCrew(t)
 	ctx := context.Background()
 	title := strings.Repeat("t", MaxTaskTitle-10)
@@ -255,6 +266,7 @@ func TestClipCutsAtARuneBoundary(t *testing.T) {
 }
 
 func TestEscapedNotesNeverLockTheCrew(t *testing.T) {
+	smallTaskCaps(t)
 	s, core, c := newCrew(t)
 	ctx := context.Background()
 	notes := []string{strings.Repeat("<", MaxNote), strings.Repeat("\x01<", MaxNote), strings.Repeat("&", MaxNote)}
@@ -277,7 +289,7 @@ func TestEscapedNotesNeverLockTheCrew(t *testing.T) {
 	if _, err := s.Pass(ctx, c.ID, "pm", "engineer"); err != nil {
 		t.Fatalf("pass after: %v", err)
 	}
-	if n := len(core.Doc(crewDoc(c.ID))); n > TaskBudget+64<<10 {
+	if n := len(core.Doc(crewDoc(c.ID))); n > TaskBudget+16<<10 {
 		t.Errorf("the crew document is %d bytes", n)
 	}
 	c, _ = s.Load(ctx, c.ID)
@@ -340,5 +352,33 @@ func TestRemoteRefusalIsToldFlat(t *testing.T) {
 	}
 	if posts, _ := s.Posts(ctx, c, 0); len(posts) != 1 || posts[0].Text != "@pm hi" {
 		t.Errorf("posts %+v", posts)
+	}
+}
+
+// One drain applies at most one batch, whatever the remote side sends.
+func TestOneDrainTakesOneBatch(t *testing.T) {
+	s, hub, c, lap := remoteCrew(t)
+	ctx := context.Background()
+	rs := &Store{Core: lap}
+	for i := range MaxBatchOps + 50 {
+		if _, err := rs.Queue(ctx, c.ID, "lap", OpCue, CueArgs{Text: fmt.Sprintf("@pm %d", i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// An older or misbehaving remote baton answers with every queued op, not one batch.
+	hub.ExecFunc = func(ctx context.Context, spec hc.ExecSpec) (hc.ExecResult, error) {
+		after, _ := strconv.Atoi(spec.Argv[slices.Index(spec.Argv, "--after")+1])
+		o, _, err := get[outbox](ctx, lap, outboxDoc(c.ID, "lap"))
+		if err != nil {
+			return hc.ExecResult{}, err
+		}
+		b, _ := json.Marshal(opsAfter(o.Ops, after))
+		return hc.ExecResult{Stdout: b}, nil
+	}
+	if n, err := s.Drain(ctx, c, "lap", "lap"); n != MaxBatchOps || err != nil {
+		t.Fatalf("first drain = %d, %v", n, err)
+	}
+	if n, err := s.Drain(ctx, c, "lap", "lap"); n != 50 || err != nil {
+		t.Fatalf("second drain = %d, %v", n, err)
 	}
 }

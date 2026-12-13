@@ -70,8 +70,9 @@ func (r *runner) peek(args []string) error {
 			Lines    []string `json:"lines"`
 		}{m.Name, m.Terminal, t.StatusWord(), lines})
 	}
-	for _, l := range lines {
-		fmt.Fprintln(r.Stdout, crew.Clean(l)) // a screen may hold escapes; its lines stay lines, like git diff's
+	// A screen is text the member controls, so every line is prefixed, as a post's body is, and none passes for a post.
+	for _, l := range strings.Split(crew.Clean(strings.Join(lines, "\n")), "\n") {
+		fmt.Fprintln(r.Stdout, crew.Continuation+l)
 	}
 	return nil
 }

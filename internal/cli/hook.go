@@ -249,7 +249,7 @@ func (r *runner) conflicts(ctx context.Context, id string, paths []string) lease
 	}
 	defer closeCore()
 	st := &crew.Store{Core: core, Now: r.Now}
-	c, err := st.Resolve(ctx, id, r.Getenv("HC_TERMINAL_ID"))
+	c, err := st.Resolve(ctx, id, r.terminalID())
 	if err != nil {
 		if ctx.Err() != nil {
 			err = ctx.Err()

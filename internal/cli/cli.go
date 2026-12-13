@@ -514,19 +514,19 @@ func deliveryNote(p crew.Post, ds []crew.Delivery, idleHint func() string) strin
 		var e *hc.Error
 		switch {
 		case d.Posts > 0: // its text went in, even when another deliverer took the claim before the cursor moved
-			sent = append(sent, d.Member)
+			sent = append(sent, crew.Flat(d.Member))
 		case errors.As(d.Err, &e) && (e.Kind == "finished" || e.Kind == "not_found"):
-			waiting = append(waiting, fmt.Sprintf("%s (its terminal has ended; baton revive %[1]s)", d.Member))
+			waiting = append(waiting, fmt.Sprintf("%s (its terminal has ended; baton revive %[1]s)", crew.Flat(d.Member)))
 		case d.Err != nil:
-			waiting = append(waiting, fmt.Sprintf("%s (%v)", d.Member, d.Err))
+			waiting = append(waiting, fmt.Sprintf("%s (%s)", crew.Flat(d.Member), crew.Flat(d.Err.Error())))
 		case d.Cursor >= p.Seq:
-			already = append(already, d.Member)
+			already = append(already, crew.Flat(d.Member))
 		case d.Busy:
-			behind = append(behind, d.Member)
+			behind = append(behind, crew.Flat(d.Member))
 		case d.Status != "":
-			busy = append(busy, fmt.Sprintf("%s (%s)", d.Member, d.Status))
+			busy = append(busy, fmt.Sprintf("%s (%s)", crew.Flat(d.Member), crew.Flat(d.Status)))
 		default:
-			waiting = append(waiting, fmt.Sprintf("%s (%s)", d.Member, orNone(d.Status)))
+			waiting = append(waiting, fmt.Sprintf("%s (%s)", crew.Flat(d.Member), crew.Flat(orNone(d.Status))))
 		}
 	}
 	var b strings.Builder
