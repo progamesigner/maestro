@@ -1,0 +1,20 @@
+[
+  { "name": "a crew ref", "ref": "#/$defs/crewRef", "doc": "{\"id\":\"x\",\"title\":\"y\"}", "ok": true },
+  { "name": "a key named constructor", "ref": "#/$defs/crewRef", "doc": "{\"id\":\"x\",\"title\":\"y\",\"constructor\":\"extra\"}", "ok": false },
+  { "name": "a key named toString", "ref": "#/$defs/crewRef", "doc": "{\"id\":\"x\",\"title\":\"y\",\"toString\":1}", "ok": false },
+  { "name": "a key named __proto__", "ref": "#/$defs/crewRef", "doc": "{\"id\":\"x\",\"title\":\"y\",\"__proto__\":{}}", "ok": false },
+  { "name": "a lease", "ref": "#/$defs/lease", "doc": "{\"glob\":\"a/**\",\"member\":\"m\",\"expires\":\"2026-02-28T10:00:00Z\"}", "ok": true },
+  { "name": "a leap day", "ref": "#/$defs/time", "doc": "\"2024-02-29T00:00:00Z\"", "ok": true },
+  { "name": "fractional seconds", "ref": "#/$defs/time", "doc": "\"2026-12-13T10:00:00.123Z\"", "ok": true },
+  { "name": "February 30", "ref": "#/$defs/time", "doc": "\"2026-02-30T10:00:00Z\"", "ok": false },
+  { "name": "February 29 of a common year", "ref": "#/$defs/time", "doc": "\"2026-02-29T00:00:00Z\"", "ok": false },
+  { "name": "hour 24", "ref": "#/$defs/time", "doc": "\"2026-12-13T24:00:00Z\"", "ok": false },
+  { "name": "minute 60", "ref": "#/$defs/time", "doc": "\"2026-12-13T10:60:00Z\"", "ok": false },
+  { "name": "month 13", "ref": "#/$defs/time", "doc": "\"2026-13-01T10:00:00Z\"", "ok": false },
+  { "name": "since_ms 1.0", "ref": "#/$defs/sinceMs", "doc": "1.0", "ok": true },
+  { "name": "since_ms 1e0", "ref": "#/$defs/sinceMs", "doc": "1e0", "ok": true },
+  { "name": "since_ms 0", "ref": "#/$defs/sinceMs", "doc": "0", "ok": true },
+  { "name": "since_ms 1.5", "ref": "#/$defs/sinceMs", "doc": "1.5", "ok": false },
+  { "name": "since_ms -1", "ref": "#/$defs/sinceMs", "doc": "-1", "ok": false },
+  { "name": "since_ms as a string", "ref": "#/$defs/sinceMs", "doc": "\"1\"", "ok": false }
+]

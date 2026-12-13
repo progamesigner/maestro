@@ -108,7 +108,7 @@ def drop_needs(s, keep):
     s["needs_you"] = [n for n in s["needs_you"] if keep(n)]
 
 
-def cue(s, text, sender=None):
+def cue(s, text, sender=None, say=True):
     to = re.findall(r"@([\w.-]+)", text)
     if not to:
         sys.exit('baton: name someone: baton cue "@name text", or @all')
@@ -130,7 +130,8 @@ def cue(s, text, sender=None):
             s["needs_you"].sort(key=lambda n: rank[n["type"]])
     else:
         drop_needs(s, lambda n: n["type"] != "post" and not (n["type"] == "idle" and n["member"] in to))
-    print(f"posted #{seq}")
+    if say:
+        print(f"posted #{seq}")
 
 
 def main(argv):
@@ -239,7 +240,7 @@ def main(argv):
                                      "terminal": "t9%d" % len(s["members"]), "status": "idle", "kind": "", "msg": "", "progress": None,
                                      "lead": name == "lead", "task": None, "undelivered": 0, "leases": 0})
             s["crew"]["lead"] = "lead"
-            cue(s, f"@lead You lead this crew. Goal: {flags['goal']}")
+            cue(s, f"@lead You lead this crew. Goal: {flags['goal']}", say="json" not in flags)  # --json: stdout is one object
         if "json" in flags:
             ms = [{k: m[k] for k in ("name", "agent", "role", "mode", "terminal")} for m in s["members"]]
             print(json.dumps({"crew": cid, "title": s["crew"]["title"], "lead": s["crew"]["lead"], "members": ms, "courier": "t99"}))
@@ -255,6 +256,12 @@ def main(argv):
         cue(s, text if cmd == "cue" else "@all " + text)
     elif cmd == "peek":
         m = member(s, pos[0])
+        if not m["terminal"]:  # as baton peek
+            print(f"baton: {m['name']} has no terminal", file=sys.stderr)
+            return 1
+        if m["status"] == "gone":  # as baton peek: a gone member has no screen to show
+            print(f"baton: {m['name']} is gone ({m['terminal']} ended); start it again with baton revive {m['name']}", file=sys.stderr)
+            return 1
         n = int(flags.get("lines", 40))
         lines = [f"\x1b[1m{m['agent']}\x1b[0m · {m['name']} ({m['terminal']})", "",
                  f"> {m['msg'] or m['status'] or 'ready'}", f"  step {int(time.time()) % 97}: reading src/cart/reducer.ts",
@@ -297,7 +304,7 @@ def main(argv):
         m = member(s, pos[0])
         m["status"] = "gone"
         drop_needs(s, lambda n: n.get("member") != m["name"])
-        s["needs_you"].append({"type": "error", "member": m["name"], "msg": "terminal ended"})
+        s["needs_you"].append({"type": "error", "member": m["name"], "msg": "terminal ended", "since_ms": 0})
     elif cmd == "revive":
         m = member(s, pos[0])
         m.update(status="idle", kind="", msg="")
@@ -314,7 +321,7 @@ def main(argv):
         tid = max([t["id"] for t in s["tasks"]] + [0]) + 1
         owner = flags.get("to", "")
         s["tasks"].append({"id": tid, "title": " ".join(pos[1:]), "owner": owner, "state": "claimed" if owner else "open",
-                           "created": iso(now()), "updated": iso(now())})
+                           "note": "", "created": iso(now()), "updated": iso(now())})
         if owner:
             member(s, owner)["task"] = tid
             drop_needs(s, lambda n: not (n["type"] == "idle" and n["member"] == owner))
