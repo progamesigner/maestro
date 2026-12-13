@@ -228,13 +228,13 @@ func (c *Core) emit(e hc.Event, labels map[string]string) {
 		} else if len(s.w.Labels) == 0 || !hasLabels(labels, s.w.Labels) {
 			continue
 		}
-		select {
-		case s.ch <- e:
-		default: // a slow subscriber misses events, as with the real core
-			select {
-			case s.ch <- hc.Event{Type: "missed"}:
-			default:
-			}
+		// A slow subscriber misses events and, as with the real core, is told so: the last slot is kept for
+		// "missed", so a full channel always ends with one.
+		switch n := len(s.ch); {
+		case n < cap(s.ch)-1:
+			s.ch <- e
+		case n == cap(s.ch)-1:
+			s.ch <- hc.Event{Type: "missed"}
 		}
 	}
 }
