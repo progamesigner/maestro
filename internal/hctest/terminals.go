@@ -97,6 +97,11 @@ func hasLabels(have, want map[string]string) bool {
 }
 
 func (c *Core) Run(_ context.Context, spec hc.RunSpec) (hc.Terminal, error) {
+	if fail := c.FailRun; fail != nil {
+		if err := fail(spec); err != nil {
+			return hc.Terminal{}, err
+		}
+	}
 	c.mu.Lock()
 	c.init()
 	for a, t := range c.terms {
