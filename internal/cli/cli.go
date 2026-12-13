@@ -315,26 +315,47 @@ func (r *runner) cue(args []string, prefix string) error {
 	if err != nil {
 		return err
 	}
-	var sent, queued []string
-	for _, d := range r.st.Notify(r.ctx, c, p) {
+	fmt.Fprintf(r.Stdout, "Posted #%d.%s\n", p.Seq, deliveryNote(p, r.st.Notify(r.ctx, c, p)))
+	return nil
+}
+
+// deliveryNote says what became of a new post for each recipient, in the order Delivered, Already delivered,
+// Queued behind another delivery, Queued until idle, Waiting.
+func deliveryNote(p crew.Post, ds []crew.Delivery) string {
+	var sent, already, behind, busy, waiting []string
+	for _, d := range ds {
 		switch {
-		case d.Posts > 0:
+		case d.Posts > 0 && d.Cursor >= p.Seq:
 			sent = append(sent, d.Member)
 		case d.Err != nil:
-			queued = append(queued, fmt.Sprintf("%s (%v)", d.Member, d.Err))
+			waiting = append(waiting, fmt.Sprintf("%s (%v)", d.Member, d.Err))
+		case d.Cursor >= p.Seq:
+			already = append(already, d.Member)
+		case d.Busy:
+			behind = append(behind, d.Member)
+		case d.Status != "":
+			busy = append(busy, fmt.Sprintf("%s (%s)", d.Member, d.Status))
 		default:
-			queued = append(queued, fmt.Sprintf("%s (%s)", d.Member, orNone(d.Status)))
+			waiting = append(waiting, fmt.Sprintf("%s (%s)", d.Member, orNone(d.Status)))
 		}
 	}
-	fmt.Fprintf(r.Stdout, "Posted #%d.", p.Seq)
-	if len(sent) > 0 {
-		fmt.Fprintf(r.Stdout, " Delivered to %s.", strings.Join(sent, ", "))
+	var b strings.Builder
+	for _, part := range []struct {
+		head string
+		who  []string
+		tail string
+	}{
+		{" Delivered to ", sent, "."},
+		{" Already delivered to ", already, " by the courier or another baton."},
+		{" Queued behind another delivery: ", behind, "."},
+		{" Queued until idle: ", busy, "."},
+		{" Waiting: ", waiting, "."},
+	} {
+		if len(part.who) > 0 {
+			b.WriteString(part.head + strings.Join(part.who, ", ") + part.tail)
+		}
 	}
-	if len(queued) > 0 {
-		fmt.Fprintf(r.Stdout, " Waiting: %s.", strings.Join(queued, ", "))
-	}
-	fmt.Fprintln(r.Stdout)
-	return nil
+	return b.String()
 }
 
 func orNone(s string) string {

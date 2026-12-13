@@ -101,17 +101,7 @@ func (r *runner) tell(c *crew.Crew, from, text string) {
 		fmt.Fprintln(r.Stderr, "baton: could not post:", err)
 		return
 	}
-	var sent []string
-	for _, d := range r.st.Notify(r.ctx, c, p) {
-		if d.Posts > 0 {
-			sent = append(sent, d.Member)
-		}
-	}
-	fmt.Fprintf(r.Stdout, "Posted #%d.", p.Seq)
-	if len(sent) > 0 {
-		fmt.Fprintf(r.Stdout, " Delivered to %s.", strings.Join(sent, ", "))
-	}
-	fmt.Fprintln(r.Stdout)
+	fmt.Fprintf(r.Stdout, "Posted #%d.%s\n", p.Seq, deliveryNote(p, r.st.Notify(r.ctx, c, p)))
 }
 
 func (r *runner) taskList(c *crew.Crew, asJSON bool) error {

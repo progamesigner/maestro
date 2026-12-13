@@ -104,7 +104,7 @@ func TestCueReadAndStatus(t *testing.T) {
 		t.Fatalf("typed %q", sent)
 	}
 	h.env["HC_TERMINAL_ID"] = "t2"
-	if out := h.ok("tutti", "done with the cart"); !strings.Contains(out, "Waiting: pm (working)") {
+	if out := h.ok("tutti", "done with the cart"); !strings.Contains(out, "Queued until idle: pm (working)") {
 		t.Fatalf("tutti said %q", out)
 	}
 	list := h.ok("read")
