@@ -222,6 +222,10 @@ func (s *Store) Open(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return ix.open(), nil
+}
+
+func (ix index) open() []string {
 	var ids []string
 	for id, e := range ix.Crews {
 		if !e.Closed {
@@ -229,7 +233,7 @@ func (s *Store) Open(ctx context.Context) ([]string, error) {
 		}
 	}
 	sort.Slice(ids, func(i, j int) bool { return ix.Crews[ids[i]].Created.After(ix.Crews[ids[j]].Created) })
-	return ids, nil
+	return ids
 }
 
 // Resolve picks the crew for a command: the given id, else the open crew with a member at terminal,

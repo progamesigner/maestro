@@ -148,10 +148,7 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 	if err != nil {
 		return nil, err
 	}
-	ids, err := s.Open(ctx)
-	if err != nil {
-		return nil, err
-	}
+	ids := ix.open()
 	for _, id := range ids {
 		snap.Crews = append(snap.Crews, CrewRef{ID: id, Title: ix.Crews[id].Title})
 	}

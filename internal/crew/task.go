@@ -21,7 +21,7 @@ type Task struct {
 	Title   string    `json:"title"`
 	Owner   string    `json:"owner"`
 	State   string    `json:"state"`
-	Note    string    `json:"note,omitempty"`
+	Note    string    `json:"note"`
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
 }
