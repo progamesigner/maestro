@@ -99,6 +99,7 @@ Used by the panel, hooks and other machines:
   baton mod uninstall [--dir D]
   baton install-remote MACHINE [--from MOD]  copy baton to MACHINE's ~/.local/bin
   baton version
+  baton doctor [--json]        check hc, the core, the mod, the courier, members, remote batons and hooks
 
 Every command takes --crew ID; otherwise MAESTRO_CREW, then the crew this terminal belongs to,
 then the only open crew. MAESTRO_HUB sends everything to the core on that machine.
