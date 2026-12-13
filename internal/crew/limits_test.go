@@ -138,3 +138,104 @@ func TestDrainRefusesAnOversizedBatch(t *testing.T) {
 		t.Fatalf("drain err = %v", err)
 	}
 }
+
+func TestOpenTasksAreCappedAndDoneTasksPruned(t *testing.T) {
+	s, core, c := newCrew(t)
+	ctx := context.Background()
+	title := strings.Repeat("t", MaxTaskTitle-10)
+	note := strings.Repeat("n", MaxNote)
+	small := func(what string) {
+		t.Helper()
+		if n := len(core.Doc(crewDoc(c.ID))); n > TaskBudget+4<<10 {
+			t.Fatalf("%s: the crew document grew to %d bytes", what, n)
+		}
+	}
+	var ids []int
+	for i := range MaxOpenTasks {
+		task, err := s.AddTask(ctx, c.ID, "pm", fmt.Sprintf("%d %s", i, title), "engineer")
+		if err != nil {
+			t.Fatalf("task %d: %v", i, err)
+		}
+		ids = append(ids, task.ID)
+	}
+	if _, err := s.AddTask(ctx, c.ID, "pm", "one more", ""); err == nil || !strings.Contains(err.Error(), "open tasks") {
+		t.Errorf("open task %d: err = %v", MaxOpenTasks+1, err)
+	}
+	c, _ = s.Load(ctx, c.ID)
+	if _, err := c.CheckTask("pm", OpTaskAdd, TaskArgs{Title: "remote"}); err == nil || !strings.Contains(err.Error(), "open tasks") {
+		t.Errorf("remote add at the cap: err = %v", err)
+	}
+	// Finishing them all with long notes passes the budget with no task added.
+	for _, id := range ids {
+		if _, _, err := s.FinishTask(ctx, c.ID, id, "engineer", note); err != nil {
+			t.Fatalf("finish #%d: %v", id, err)
+		}
+		small(fmt.Sprintf("finish #%d", id))
+	}
+	last := ids[len(ids)-1]
+	for i := range 100 {
+		task, err := s.AddTask(ctx, c.ID, "pm", fmt.Sprintf("more %d %s", i, title), "engineer")
+		if err != nil {
+			t.Fatalf("more %d: %v", i, err)
+		}
+		if task.ID <= last {
+			t.Fatalf("task got id %d after %d", task.ID, last)
+		}
+		last = task.ID
+		if _, _, err := s.FinishTask(ctx, c.ID, task.ID, "engineer", note); err != nil {
+			t.Fatalf("finish #%d: %v", task.ID, err)
+		}
+		small(fmt.Sprintf("more %d", i))
+	}
+	c, _ = s.Load(ctx, c.ID)
+	if len(c.Tasks) < KeepDone || c.Tasks[len(c.Tasks)-1].ID != last {
+		t.Errorf("kept %d done tasks, the last #%d", len(c.Tasks), c.Tasks[len(c.Tasks)-1].ID)
+	}
+}
+
+func TestMemberFieldsAreCapped(t *testing.T) {
+	s, _, c := newCrew(t)
+	ctx := context.Background()
+	long := func(n int) string { return strings.Repeat("x", n) }
+	for _, m := range []Member{
+		{Name: "a", Agent: long(65)},
+		{Name: "b", Model: long(65)},
+		{Name: "c", Role: long(101)},
+		{Name: "d", Cwd: "/" + long(4096)},
+		{Name: "e", Terminal: long(65)},
+		{Name: "f", On: long(65)},
+	} {
+		if _, err := s.Add(ctx, c.ID, m); err == nil || !strings.Contains(err.Error(), "the limit is") {
+			t.Errorf("member %s: err = %v", m.Name, err)
+		}
+	}
+	if _, err := s.Add(ctx, c.ID, Member{Name: "g", Agent: long(64), Model: long(64), Role: long(100), Cwd: "/" + long(4095)}); err != nil {
+		t.Errorf("fields at the cap: %v", err)
+	}
+}
+
+func TestRemoteRefusalsStayShort(t *testing.T) {
+	s, hub, c, lap := remoteCrew(t)
+	ctx := context.Background()
+	rs := &Store{Core: lap}
+	for _, text := range []string{"@" + strings.Repeat("x", 400<<10) + " hi", "@pm " + strings.Repeat("y", MaxPost)} {
+		if _, err := rs.Queue(ctx, c.ID, "lap", OpCue, CueArgs{Text: text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fakeRemoteWait(t, hub, lap, 20*time.Millisecond)
+	if n, err := s.Drain(ctx, c, "lap", "lap"); n != 2 || err != nil {
+		t.Fatalf("drain = %d, %v", n, err)
+	}
+	if rec := hub.Doc(appliedDoc(c.ID)); len(rec) > 2<<10 || !strings.Contains(rec, "the limit is") {
+		t.Errorf("applied record is %d bytes: %.300s", len(rec), rec)
+	}
+	for _, typed := range hub.SentTo("lap/t7") {
+		if len(typed) > 400 {
+			t.Errorf("typed %d bytes into the member's terminal: %.120s…", len(typed), typed)
+		}
+	}
+	if posts, _ := s.Posts(ctx, c, 0); len(posts) != 0 {
+		t.Errorf("posted %d refused cues", len(posts))
+	}
+}

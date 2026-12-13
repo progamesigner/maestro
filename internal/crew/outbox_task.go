@@ -36,7 +36,7 @@ func (c *Crew) CheckTask(member, op string, a TaskArgs) (*Task, error) {
 		if a.To != "" && !c.isMember(a.To) {
 			return nil, fmt.Errorf("%s is not in the crew; members: %s", a.To, strings.Join(c.MemberNames(), ", "))
 		}
-		return nil, nil
+		return nil, c.taskRoom()
 	}
 	t := c.Task(a.N)
 	if t == nil {

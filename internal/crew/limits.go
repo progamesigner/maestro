@@ -3,6 +3,7 @@ package crew
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -13,8 +14,14 @@ const (
 	MaxTaskTitle = 300
 	MaxNote      = 2 << 10 // a done task's note
 	MaxGlob      = 200
-	MaxLeases    = 50 // live leases per member
-	MaxMembers   = 32
+	MaxPost      = 256 << 10 // a post's text, attachment included
+	MaxOpenTasks = 200       // open and claimed tasks
+	// Once the crew document passes TaskBudget, adding or finishing a task drops the oldest done tasks
+	// beyond the last KeepDone.
+	TaskBudget = 512 << 10
+	KeepDone   = 100
+	MaxLeases  = 50 // live leases per member
+	MaxMembers = 32
 	// MaxBatchOps and MaxBatchBytes bound what one drain of a remote outbox takes.
 	MaxBatchOps   = 100
 	MaxBatchBytes = 1 << 20
@@ -26,6 +33,42 @@ func capped(what, s string, max int) error {
 		return fmt.Errorf("%s is %d bytes; the limit is %d", what, len(s), max)
 	}
 	return nil
+}
+
+// taskRoom refuses a new task once the crew has MaxOpenTasks open or claimed ones.
+func (c *Crew) taskRoom() error {
+	n := 0
+	for _, t := range c.Tasks {
+		if t.State != Done {
+			n++
+		}
+	}
+	if n >= MaxOpenTasks {
+		return fmt.Errorf("the crew has %d open tasks, the most it can; finish some first", n)
+	}
+	return nil
+}
+
+// pruneDone drops the oldest done tasks, all but the last KeepDone and task keep, once the crew document
+// passes TaskBudget. Done tasks are history; open and claimed ones are never dropped.
+func (c *Crew) pruneDone(keep int) {
+	if b, err := json.Marshal(c); err != nil || len(b) <= TaskBudget {
+		return
+	}
+	drop := -KeepDone
+	for _, t := range c.Tasks {
+		c.NextTask = max(c.NextTask, t.ID) // a dropped task's number is never given out again
+		if t.State == Done && t.ID != keep {
+			drop++
+		}
+	}
+	c.Tasks = slices.DeleteFunc(c.Tasks, func(t Task) bool {
+		if drop > 0 && t.State == Done && t.ID != keep {
+			drop--
+			return true
+		}
+		return false
+	})
 }
 
 // leaseRoom refuses a new lease pattern once member holds MaxLeases live ones; renewing one is fine.

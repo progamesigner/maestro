@@ -81,12 +81,16 @@ func (s *Store) addTask(ctx context.Context, id, by, title, to, op string) (Task
 				return errStop
 			}
 		}
+		if err := c.taskRoom(); err != nil {
+			return err
+		}
 		c.NextTask = max(c.NextTask, len(c.Tasks)) + 1
 		t = Task{ID: c.NextTask, Title: title, State: Open, Created: now, Updated: now, Op: op}
 		if to != "" {
 			t.Owner, t.State = to, Claimed
 		}
 		c.Tasks = append(c.Tasks, t)
+		c.pruneDone(t.ID)
 		return nil
 	})
 	if errors.Is(err, errStop) {
@@ -120,6 +124,7 @@ func (s *Store) changeTask(ctx context.Context, id string, n int, op string, fn 
 			t.LastOp = op
 		}
 		out = *t
+		c.pruneDone(n) // last: it may move t
 		return nil
 	})
 	if errors.Is(err, errStop) {
