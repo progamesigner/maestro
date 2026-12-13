@@ -63,3 +63,13 @@ func (m unknownMachine) DocSet(context.Context, string, any, uint64) (uint64, er
 }
 func (m unknownMachine) Status(context.Context, string) (string, error)     { return "", m.err() }
 func (m unknownMachine) Send(context.Context, string, string, string) error { return m.err() }
+
+// EndSubscriptions closes every open event stream, as when the real `hc connect` behind them dies.
+func (c *Core) EndSubscriptions() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, s := range c.subs {
+		close(s.ch)
+	}
+	c.subs = nil
+}

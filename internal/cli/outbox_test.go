@@ -126,3 +126,13 @@ func TestWithoutOutboxWritesGoToTheCore(t *testing.T) {
 		t.Fatal("queued without MAESTRO_OUTBOX")
 	}
 }
+
+func TestOutboxRoutingDoesNotDependOnRegistrationOrder(t *testing.T) {
+	h, _, _, _ := remoteHarness(t)
+	local := commands["cue"]
+	t.Cleanup(func() { commands["cue"] = local })
+	commands["cue"] = func(*runner, []string) error { t.Fatal("the local cue ran in outbox mode"); return nil }
+	if out := h.ok("cue", "@pm hi"); out != "Queued #1 for the hub.\n" {
+		t.Fatalf("cue said %q", out)
+	}
+}

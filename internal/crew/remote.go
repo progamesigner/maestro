@@ -120,9 +120,10 @@ func (s *Store) Mirror(ctx context.Context, c *Crew, machine string) (int, error
 		}
 		segs = append(segs, d)
 	}
-	for _, d := range segs {
-		var g segment
-		if err := json.Unmarshal(d.Value, &g); err != nil {
+	parsed := make([]segment, len(segs))
+	for i, d := range segs {
+		g := &parsed[i]
+		if err := json.Unmarshal(d.Value, g); err != nil {
 			return 0, err
 		}
 		for _, p := range g.Posts {
@@ -147,9 +148,14 @@ func (s *Store) Mirror(ctx context.Context, c *Crew, machine string) (int, error
 		if err := put(segmentDoc(c.ID, n), d); err != nil {
 			return wrote, err
 		}
-		if i < len(segs)-1 {
-			now.Sealed = n // a later segment exists, so this one is full and never changes again
+		// A full segment never changes again. A later segment alone does not prove that the copy read here
+		// was full: the last post may have landed between the two reads.
+		if g := parsed[i]; i < len(segs)-1 && g.full() && now.Sealed == n-1 {
+			now.Sealed = n
 			delete(now.Docs, segmentDoc(c.ID, n))
+			now.Atts = slices.DeleteFunc(now.Atts, func(key string) bool {
+				return slices.ContainsFunc(g.Posts, func(p Post) bool { return p.Att == key })
+			})
 		}
 	}
 	if err := put(crewDoc(c.ID), crewD); err != nil {

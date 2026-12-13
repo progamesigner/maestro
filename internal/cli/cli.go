@@ -120,6 +120,9 @@ func Run(ctx context.Context, e Env, args []string) int {
 		return r.leaseCheck(rest[1:])
 	}
 	run, ok := commands[cmd]
+	if q, write := queued[cmd]; write && e.Getenv("MAESTRO_OUTBOX") == "1" {
+		run, ok = q, true
+	}
 	if !ok {
 		fmt.Fprintf(e.Stderr, "baton: unknown command %q\n\n%s", cmd, usage)
 		return 2
