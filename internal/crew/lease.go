@@ -42,8 +42,12 @@ func ValidGlob(glob string) error {
 	return nil
 }
 
-// Match reports whether a lease pattern covers a path.
+// Match reports whether a lease pattern covers a path relative to the repository root.
+// A path that leaves the repository, or an absolute one, is never covered.
 func Match(glob, name string) bool {
+	if n := path.Clean(strings.TrimSpace(name)); path.IsAbs(n) || n == ".." || strings.HasPrefix(n, "../") {
+		return false
+	}
 	glob, name = cleanPath(glob), cleanPath(name)
 	if !strings.ContainsAny(glob, "*?[") {
 		return name == glob || strings.HasPrefix(name, glob+"/")
