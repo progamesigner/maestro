@@ -167,3 +167,25 @@ func TestHubShowsRemoteMembersAsUnknown(t *testing.T) {
 		}
 	}
 }
+
+// Under a hub, a member two hops away is neither removed, killed, revived nor left out of close unseen.
+func TestHubRefusesToActOnMembersItCannotSee(t *testing.T) {
+	h, id := hubHarness(t)
+	h.core.AddTerminal("box/t3", map[string]string{"maestro.crew": id, "maestro.member": "far"})
+	far := crew.Member{Name: "far", Agent: "codex", Mode: crew.Worktree, Terminal: "box/t3", On: "box", Cwd: "/srv/far"}
+	if _, err := (&crew.Store{Core: h.core}).Add(context.Background(), id, far); err != nil {
+		t.Fatal(err)
+	}
+	for _, cmd := range []string{"remove", "kill", "revive"} {
+		h.fails("far runs on box, which this machine reaches only through the hub", cmd, "far")
+	}
+	if h.member(id, "far") == nil {
+		t.Fatal("far was removed")
+	}
+	if got, _ := h.core.Get(context.Background(), "box/t3"); got.State != "live" {
+		t.Fatalf("far's terminal is %s", got.State)
+	}
+	if out := h.ok("close"); !strings.Contains(out, "far (on box, status unknown)") {
+		t.Fatalf("close said:\n%s", out)
+	}
+}

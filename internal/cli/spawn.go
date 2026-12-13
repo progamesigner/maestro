@@ -138,7 +138,9 @@ func (r *runner) kill(args []string) error {
 	if err != nil {
 		return err
 	}
-	if !crew.Running(r.ctx, r.core, m) {
+	if running, err := crew.Running(r.ctx, r.core, m); err != nil {
+		return err
+	} else if !running {
 		return fmt.Errorf("%s is not running", m.Name)
 	}
 	if m.Cwd == "" && !*force {
@@ -161,7 +163,9 @@ func (r *runner) revive(args []string) error {
 	if err != nil {
 		return err
 	}
-	if crew.Running(r.ctx, r.core, m) {
+	if running, err := crew.Running(r.ctx, r.core, m); err != nil {
+		return err
+	} else if running {
 		return fmt.Errorf("%s is still running in %s", m.Name, m.Terminal)
 	}
 	if m.Cwd == "" {
@@ -196,7 +200,10 @@ func (r *runner) remove(args []string) error {
 		return fmt.Errorf("%s leads the crew; pass the baton to someone else first", m.Name)
 	}
 	// An agent baton did not start is the person's own: it is unbound and keeps running.
-	running := crew.Running(r.ctx, r.core, m)
+	running, err := crew.Running(r.ctx, r.core, m)
+	if err != nil {
+		return err // removing it unseen would release its leases while its agent may still edit
+	}
 	if running && m.Cwd != "" {
 		if err := r.core.Kill(r.ctx, m.Terminal); err != nil {
 			return err

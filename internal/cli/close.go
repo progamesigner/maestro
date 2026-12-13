@@ -49,7 +49,11 @@ func (r *runner) close(args []string) error {
 			continue
 		}
 		members[m.Terminal] = true
-		if t, err := r.core.Get(r.ctx, m.Terminal); err == nil && t.State != "finished" {
+		t, err := r.core.Get(r.ctx, m.Terminal)
+		switch {
+		case errors.Is(err, hc.ErrUnreachable):
+			running = append(running, fmt.Sprintf("%s (on %s, status unknown)", n, crew.MachineOf(m.Terminal)))
+		case err == nil && t.State != "finished":
 			running = append(running, fmt.Sprintf("%s (%s)", n, m.Terminal))
 		}
 	}

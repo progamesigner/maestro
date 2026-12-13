@@ -189,13 +189,18 @@ func Start(ctx context.Context, t hc.Terminals, crewID string, m *Member, brief 
 	return nil
 }
 
-// Running reports whether a member's terminal is still live.
-func Running(ctx context.Context, t hc.Terminals, m *Member) bool {
+// Running reports whether a member's terminal is still live. It fails when this connection cannot reach the
+// terminal, which says nothing about whether the agent there still runs.
+func Running(ctx context.Context, t hc.Terminals, m *Member) (bool, error) {
 	if m.Terminal == "" {
-		return false
+		return false, nil
 	}
 	term, err := t.Get(ctx, m.Terminal)
-	return err == nil && term.State == "live"
+	if errors.Is(err, hc.ErrUnreachable) {
+		return false, fmt.Errorf("%s runs on %s, which this machine reaches only through the hub (%w); run this on the hub",
+			m.Name, MachineOf(m.Terminal), hc.ErrUnreachable)
+	}
+	return err == nil && term.State == "live", nil
 }
 
 // Diff is git diff in a member's folder: against its branch point for a worktree member, else against HEAD.
