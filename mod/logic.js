@@ -47,7 +47,7 @@ export function progressText(p) {
 }
 
 export function ago(at, now = Date.now()) {
-  const t = Date.parse(at);
+  const t = typeof at === "number" ? at : Date.parse(at);
   if (!Number.isFinite(t)) return "";
   const s = Math.max(0, Math.round((now - t) / 1000));
   if (s < 60) return `${s}s`;
@@ -96,10 +96,18 @@ export function needAction(n, members, tasks = []) {
   }
 }
 
+// When a need began, in ms: since_ms (0 means unknown), else an idle need's RFC 3339 since.
+export function needSince(n) {
+  if (Number.isFinite(n?.since_ms) && n.since_ms > 0) return n.since_ms;
+  const t = Date.parse(n?.since ?? "");
+  return Number.isFinite(t) ? t : null;
+}
+
 // How long a need has waited, for the row: "waiting 12m". Idle rows say it in their own words.
 export function needWait(n, now = Date.now()) {
-  if (n.type === "idle" || !n.since) return "";
-  const a = ago(n.since, now);
+  const t = needSince(n);
+  if (n.type === "idle" || t === null) return "";
+  const a = ago(t, now);
   return a ? `waiting ${a}` : "";
 }
 
@@ -114,7 +122,8 @@ export function needText(n, now = Date.now(), tasks = []) {
     case "idle":
     {
       const t = nextOpenTask(tasks);
-      return `${n.member} is idle${n.since ? ` for ${ago(n.since, now)}` : ""}, ${t ? `#${t.id} ${t.title} is open` : "nothing queued"}`;
+      const t0 = needSince(n);
+      return `${n.member} is idle${t0 !== null ? ` for ${ago(t0, now)}` : ""}, ${t ? `#${t.id} ${t.title} is open` : "nothing queued"}`;
     }
     default:
       return `${n.member}: ${n.msg || "error"}`;
@@ -309,6 +318,46 @@ export function lacksTaskGive(result) {
   return /usage: baton task\b/.test(err) && !/\bgive\b/.test(err);
 }
 
+// Where a post was sent from, for the board's hover line: "via t7", or "" when baton did not say.
+export function viaText(p) {
+  return typeof p?.via === "string" && p.via ? `via ${p.via}` : "";
+}
+
+// What baton doctor said about the failure on screen. key names the failure (crew and text); gen counts
+// failures, so an answer about an earlier one, even with the same text, is dropped.
+export const DOCTOR_IDLE = { key: null, gen: 0, problems: null };
+
+// After a refresh: the next state, and ask, the gen of a doctor run to start for crew, or null.
+// No failure, or a missing baton (no doctor to ask), clears it; the same failure again asks nothing.
+export function doctorOnRefresh(d, err, text, crew) {
+  if (!err || err.missing || !text) return { next: { key: null, gen: d.gen + 1, problems: null }, ask: null };
+  const key = `${crew ?? ""}\n${text}`;
+  if (key === d.key) return { next: d, ask: null };
+  return { next: { key, gen: d.gen + 1, problems: null }, ask: d.gen + 1 };
+}
+
+// Doctor's answer for run gen, kept only while that failure is still the one on screen.
+export function doctorOnAnswer(d, gen, problems) {
+  return gen === d.gen && d.key !== null && problems?.length ? { ...d, problems } : d;
+}
+
+// The checks of `baton doctor --json` worth showing beside an error: failures first, then warnings.
+// Returns null when the output is not doctor's {checks:[…]}.
+export function doctorProblems(out) {
+  let j;
+  try {
+    j = JSON.parse(out);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(j?.checks)) return null;
+  const rank = { fail: 0, warn: 1 };
+  return j.checks
+    .filter((c) => c && c.state in rank)
+    .map((c) => ({ state: c.state, name: clean(c.name), detail: clean(c.detail).replace(/\s+/g, " ").trim(), fix: clean(c.fix).replace(/\s+/g, " ").trim() }))
+    .sort((a, b) => rank[a.state] - rank[b.state]);
+}
+
 // Posts to you that arrived since `seen` (the highest seq already announced), oldest first.
 export function postsToAnnounce(needs, seen) {
   return (needs ?? []).filter((n) => n.type === "post" && n.seq > seen).sort((a, b) => a.seq - b.seq);
@@ -409,6 +458,7 @@ export function validateSnapshot(s) {
     last = rank[n.type];
     if (n.type !== "post" && !names.has(n.member)) bad.push(`need for unknown member ${n.member}`);
     if (n.since !== undefined && (typeof n.since !== "string" || !Number.isFinite(Date.parse(n.since)))) bad.push(`need ${needKey(n)}: since`);
+    if (n.since_ms !== undefined && !(Number.isInteger(n.since_ms) && n.since_ms >= 0)) bad.push(`need ${needKey(n)}: since_ms`);
   }
   let seq = 0;
   for (const p of s.posts) {
@@ -417,6 +467,7 @@ export function validateSnapshot(s) {
     if (!Array.isArray(p.to)) bad.push(`post ${p.seq}: to`);
     if (typeof p.att !== "string" || typeof p.size !== "number") bad.push(`post ${p.seq}: att/size`);
     if (Number.isNaN(Date.parse(p.at))) bad.push(`post ${p.seq}: at`);
+    if (p.via !== undefined && (typeof p.via !== "string" || !p.via)) bad.push(`post ${p.seq}: via`);
   }
   if (typeof s.last_seq !== "number") bad.push("last_seq is not a number");
   else if (s.posts.length && s.last_seq < seq) bad.push("last_seq behind posts");

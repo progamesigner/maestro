@@ -24,6 +24,7 @@ export default class MaestroPanel extends View {
   init(_props, cx) {
     this.snap = null;
     this.err = null;
+    this.doc = L.DOCTOR_IDLE; // what baton doctor said about this.err
     this.notice = null;
     this.busy = false;
     this.gen = 0;
@@ -174,10 +175,11 @@ export default class MaestroPanel extends View {
 
   async refresh(cx) {
     const gen = ++this.gen;
+    const crew = this.crewId; // doctor checks the crew this snapshot asked for
     let next = null;
     let err = null;
     try {
-      const r = await this.baton(L.withCrew(["snapshot"], this.crewId, ["--json"]));
+      const r = await this.baton(L.withCrew(["snapshot"], crew, ["--json"]));
       if (r.code !== 0) err = r;
       else {
         try {
@@ -192,9 +194,23 @@ export default class MaestroPanel extends View {
     }
     if (gen !== this.gen) return !err;
     this.err = err ? L.explainFailure(err) : null;
+    // Once per failure, ask baton doctor what is wrong; a missing baton has no doctor to ask.
+    const { next: doc, ask } = L.doctorOnRefresh(this.doc, err, this.err?.text, crew);
+    this.doc = doc;
+    if (ask !== null) cx.spawn(async (cx) => this.runDoctor(cx, ask, crew));
     if (!err) this.apply(next);
     cx.notify();
     return !err;
+  }
+
+  async runDoctor(cx, gen, crew) {
+    let problems = null;
+    try {
+      const r = await this.baton(L.withCrew(["doctor"], crew, ["--json"]), 60000);
+      problems = L.doctorProblems(r.stdout);
+    } catch {}
+    this.doc = L.doctorOnAnswer(this.doc, gen, problems);
+    cx.notify();
   }
 
   apply(next) {
@@ -616,6 +632,18 @@ export default class MaestroPanel extends View {
       .child(this.btn(t, "hdr-menu", "⋯", (cx) => { this.drawer = this.drawer === "menu" ? null : "menu"; cx.notify(); }, { tip: "Menu", always: true }));
   }
 
+  // What baton doctor found while the panel cannot read the crew: each failing check and its fix.
+  doctorView(t) {
+    return v_flex().id("doctor").px(10).py(5).gap(3).bg(t.raised).border_b(1).border_color(t.border).flex_none()
+      .child(div().text_size(10.5).font_semibold().text_color(t.dim).child("BATON DOCTOR"))
+      .child(v_flex().id("doctor-list").max_h(ROW * 6).overflow_y_scrollbar().gap(3)
+      .children(this.doc.problems.map((c, i) => v_flex().id(`doc-${i}`).gap(1)
+        .child(h_flex().gap(6).items_center()
+          .child(div().w(10).flex_none().text_size(12).text_color(c.state === "fail" ? t.blocked : t.muted).child(c.state === "fail" ? "✕" : "!"))
+          .child(div().flex_1().min_w(0).text_size(12).text_color(t.foreground).child(c.detail ? `${c.name}: ${c.detail}` : c.name)))
+        .when(!!c.fix, (el) => el.child(div().ml(16).text_size(11).font_family("JetBrains Mono").text_color(t.muted).child(c.fix))))));
+  }
+
   banner(t, id, text, fix, onClose) {
     return v_flex().id(id).px(10).py(5).gap(3).bg(t.raised).border_b(1).border_color(t.blocked).flex_none()
       .child(h_flex().gap(6).items_center()
@@ -808,7 +836,7 @@ export default class MaestroPanel extends View {
   crewView(t, narrow) {
     const s = this.snap;
     const rows = this.stable("crew", s.members, (m) => m.name);
-    const idle = new Map(s.needs_you.filter((n) => n.type === "idle").map((n) => [n.member, n.since]));
+    const idle = new Map(s.needs_you.filter((n) => n.type === "idle").map((n) => [n.member, L.needSince(n)]));
     const add = this.btn(t, "crew-add", "+", (cx) => { this.drawer = this.drawer === "add" ? null : "add"; cx.notify(); }, { tip: "Add a member", always: true, h: 18 });
     const list = v_flex().id("crew-list").track_scroll(this.crewScroll).overflow_y_scrollbar()
       .when(narrow, (el) => el.max_h(ROW * 6.5))
@@ -908,7 +936,14 @@ export default class MaestroPanel extends View {
     const mine = (p.to ?? []).includes(me);
     const long = !!p.att;
     const open = this.expanded.has(p.seq);
-    return v_flex().id(`post-${p.seq}`).px(10).py(4).gap(1).cursor_pointer()
+    const via = L.viaText(p);
+    return v_flex().id(`post-${p.seq}`)
+      .when(!!via, (el) => el.on_hover((h, cx) => {
+        // The sending terminal is audit detail: shown only on the post under the pointer.
+        if (h) this.viaPost = p.seq;
+        else if (this.viaPost === p.seq) this.viaPost = null;
+        cx.notify();
+      })).px(10).py(4).gap(1).cursor_pointer()
       .bg(sel ? t.selected : t.surface ?? t.background).hover((st) => st.bg(sel ? t.selected : t.hover))
       .when(mine, (el) => el.border_l(2).border_color(t.accent))
       .on_click((_e, cx) => { this.select({ kind: "post", key: p.seq }); this.handle.focus(); cx.notify(); })
@@ -918,6 +953,7 @@ export default class MaestroPanel extends View {
         .child(div().flex_none().text_color(t.dim).child("→"))
         .child(div().min_w(0).truncate().text_color(t.muted).child(L.recipients(p, me)))
         .child(div().flex_1())
+        .when(!!via && (sel || this.viaPost === p.seq), (el) => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(via)))
         .child(div().flex_none().text_color(t.dim).child(`#${p.seq}`)))
       .child(div().text_size(12.5).line_height("17px").text_color(t.foreground).child(L.stripMentions(p.text) || p.text))
       .when(long, (el) => el.child(h_flex().gap(6).items_center()
@@ -1072,6 +1108,7 @@ export default class MaestroPanel extends View {
       })
       .child(this.header(t))
       .when(!!this.err, (el) => el.child(this.banner(t, "err", this.err.text, this.err.fix)))
+      .when(!!this.err && !!this.doc.problems, (el) => el.child(this.doctorView(t)))
       .when(!!this.notice, (el) => el.child(this.banner(t, "notice", this.notice, "", () => { this.notice = null; })))
       .when(!!drawer, (el) => el.child(drawer))
       .child(body);

@@ -181,6 +181,73 @@ test("baton peek runs only for a drawn inspector, with the window visible, every
   assert.equal(L.shouldPeek({ want: "qa", visible: undefined, peeked: { name: "pm", at: now }, now }), true, "no window info: run");
 });
 
+test("waits read since_ms, and idle falls back to its RFC 3339 since", () => {
+  const now = Date.parse("2026-12-13T11:00:00Z");
+  const ms = (iso) => Date.parse(iso);
+  assert.equal(L.needWait({ type: "blocked", member: "qa", since_ms: ms("2026-12-13T10:48:00Z") }, now), "waiting 12m");
+  assert.equal(L.needWait({ type: "error", member: "ops", since_ms: 0 }, now), "", "0 means unknown");
+  assert.equal(L.needSince({ type: "idle", member: "d", since: "2026-12-13T10:46:00Z", since_ms: 0 }), ms("2026-12-13T10:46:00Z"));
+  assert.match(L.needText({ type: "idle", member: "d", since_ms: ms("2026-12-13T10:46:00Z") }, now), /idle for 14m/);
+  assert.equal(L.memberLine({ name: "d", status: "idle" }, L.needSince({ since_ms: ms("2026-12-13T10:30:00Z") }), now), "idle 30m");
+});
+
+test("via is shown as 'via t7' only when baton sent one", () => {
+  assert.equal(L.viaText({ via: "t7" }), "via t7");
+  assert.equal(L.viaText({ via: "" }), "");
+  assert.equal(L.viaText({}), "");
+});
+
+test("doctor is asked once per failure of a crew, never about a missing baton", () => {
+  const fail = { code: 1 };
+  let { next: d, ask } = L.doctorOnRefresh(L.DOCTOR_IDLE, fail, "cannot reach herdr-core", "a1");
+  assert.equal(ask, 1, "a new failure asks");
+  ({ next: d, ask } = L.doctorOnRefresh(d, fail, "cannot reach herdr-core", "a1"));
+  assert.equal(ask, null, "the same failure again does not");
+  ({ ask } = L.doctorOnRefresh(d, fail, "cannot reach herdr-core", "b2"));
+  assert.notEqual(ask, null, "the same text for another crew asks again");
+  ({ ask } = L.doctorOnRefresh(d, fail, "no crew a1", "a1"));
+  assert.notEqual(ask, null, "another failure asks again");
+  const gone = L.doctorOnRefresh(d, { missing: true }, "baton was not found.", "a1");
+  assert.equal(gone.ask, null, "no baton to ask");
+  assert.equal(gone.next.key, null);
+});
+
+test("an answer about an earlier failure never replaces the current one, even with the same text", () => {
+  const fail = { code: 1 };
+  const old = [{ state: "fail", name: "core", detail: "old", fix: "" }];
+  const fresh = [{ state: "fail", name: "core", detail: "fresh", fix: "" }];
+  // Failure F asks run 1; a good refresh clears it; F again asks run 2; run 2 answers before run 1.
+  let { next: d, ask: first } = L.doctorOnRefresh(L.DOCTOR_IDLE, fail, "F", "a1");
+  ({ next: d } = L.doctorOnRefresh(d, null, "", "a1"));
+  let second;
+  ({ next: d, ask: second } = L.doctorOnRefresh(d, fail, "F", "a1"));
+  assert.notEqual(first, second);
+  d = L.doctorOnAnswer(d, second, fresh);
+  d = L.doctorOnAnswer(d, first, old);
+  assert.deepEqual(d.problems, fresh);
+  // An answer after the failure cleared is dropped too, and so is an empty one.
+  let late;
+  ({ next: d, ask: late } = L.doctorOnRefresh(d, fail, "G", "a1"));
+  ({ next: d } = L.doctorOnRefresh(d, null, "", "a1"));
+  assert.equal(L.doctorOnAnswer(d, late, fresh).problems, null);
+  assert.equal(L.doctorOnAnswer(L.doctorOnRefresh(d, fail, "H", "a1").next, d.gen + 1, []).problems, null);
+});
+
+test("doctor --json gives its failures first, cleaned, and nothing for other output", () => {
+  const out = JSON.stringify({ checks: [
+    { name: "hc", state: "ok", detail: "hc 0.4", fix: "" },
+    { name: "crew", state: "warn", detail: "no open crew", fix: "baton init --title T" },
+    { name: "core", state: "fail", detail: "cannot reach\u001b[31m herdr-core", fix: "hc server start" },
+  ] });
+  assert.deepEqual(L.doctorProblems(out), [
+    { state: "fail", name: "core", detail: "cannot reach herdr-core", fix: "hc server start" },
+    { state: "warn", name: "crew", detail: "no open crew", fix: "baton init --title T" },
+  ]);
+  assert.equal(L.doctorProblems("usage: baton doctor"), null);
+  assert.equal(L.doctorProblems("{}"), null);
+  assert.deepEqual(L.doctorProblems('{"checks":[{"name":"hc","state":"ok"}]}'), []);
+});
+
 test("hidden, the loop keeps waiting only when posts to you can still notify", () => {
   assert.equal(L.shouldPoll({ visible: true, canNotify: false }), true);
   assert.equal(L.shouldPoll({ visible: undefined, canNotify: false }), true, "no window info");

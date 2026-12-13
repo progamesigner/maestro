@@ -4,6 +4,7 @@
   fake-baton use busy|empty|needs|longpost|overflow   switch the fixture (times move to now)
   fake-baton fail core|missing-crew|off               make snapshot fail like baton would
   fake-baton fail no-give                             answer task give like a baton without it
+  (doctor answers from the fail mode: core and missing-crew each fail one check)
   fake-baton log                                      the actions the panel ran
   fake-baton say FROM "@you text"                     a member posts (a post to you becomes a need)
 
@@ -83,12 +84,16 @@ def use(name):
     text = fixture_text(name)
     stamps = [dt.datetime.strptime(m, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc) for m in STAMP.findall(text)]
     s = json.loads(text)
-    latest = [p["at"] for p in s["posts"]] + [n["since"] for n in s["needs_you"] if "since" in n]
+    utc = lambda x: dt.datetime.strptime(x, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
+    latest = [utc(p["at"]) for p in s["posts"]]
+    latest += [dt.datetime.fromtimestamp(n["since_ms"] / 1000, dt.timezone.utc) for n in s["needs_you"] if n.get("since_ms")]
     if stamps and latest:
-        top = max(dt.datetime.strptime(x, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc) for x in latest)
-        shift = now() - dt.timedelta(minutes=2) - top
-        text = STAMP.sub(lambda m: '"%s"' % iso(dt.datetime.strptime(m.group(1), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc) + shift), text)
+        shift = now() - dt.timedelta(minutes=2) - max(latest)
+        text = STAMP.sub(lambda m: '"%s"' % iso(utc(m.group(1)) + shift), text)
         s = json.loads(text)
+        for n in s["needs_you"]:  # since_ms is a number, which the stamp pattern leaves alone
+            if n.get("since_ms"):
+                n["since_ms"] += int(shift.total_seconds() * 1000)
     save(s)
 
 
@@ -119,7 +124,8 @@ def cue(s, text, sender=None):
     if sender:
         if s["me"] in to:
             p = s["posts"][-1]
-            s["needs_you"].append({"type": "post", "seq": seq, "from": sender, "text": text, "since": p["at"]})
+            s["needs_you"].append({"type": "post", "seq": seq, "from": sender, "text": text,
+                                "since_ms": int(dt.datetime.strptime(p["at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc).timestamp() * 1000)})
             rank = {"blocked": 0, "post": 1, "idle": 2, "error": 3}
             s["needs_you"].sort(key=lambda n: rank[n["type"]])
     else:
@@ -133,7 +139,7 @@ def main(argv):
         return 2
     cmd, rest = argv[0], argv[1:]
     os.makedirs(STATE, exist_ok=True)
-    if cmd not in ("snapshot", "wait", "use", "fail", "log", "say", "peek"):
+    if cmd not in ("snapshot", "wait", "use", "fail", "log", "say", "peek", "doctor"):
         with open(LOG, "a") as f:
             f.write(json.dumps(argv) + "\n")
     flags, pos = parse(rest)
@@ -189,6 +195,27 @@ def main(argv):
                 return 0
             time.sleep(0.2)
         return 3
+
+    if cmd == "doctor":
+        mode = open(FAIL).read().strip() if os.path.exists(FAIL) else ""
+        checks = [{"name": "hc", "state": "ok", "detail": "hc 0.1.23", "fix": ""}]
+        if mode == "core":
+            checks.append({"name": "core", "state": "fail", "detail": "herdr-core is not running",
+                           "fix": "hc server start"})
+        else:
+            checks.append({"name": "core", "state": "ok", "detail": "herdr-core answers", "fix": ""})
+        if mode == "missing-crew":
+            checks.append({"name": "crew", "state": "fail", "detail": "no crew 9f9f9f on this core",
+                           "fix": "baton status, then baton init --title T"})
+        checks.append({"name": "courier", "state": "warn", "detail": "no courier runs for the crew",
+                       "fix": "hc run --bg --name maestro-courier baton courier"})
+        if "json" in flags:
+            json.dump({"checks": checks}, sys.stdout)
+            print()
+        else:
+            for c in checks:
+                print(f"{c['state']}  {c['name']}  {c['detail']}" + (f"  fix: {c['fix']}" if c["fix"] else ""))
+        return 1 if any(c["state"] == "fail" for c in checks) else 0
 
     s = load()
     if "json" in flags and os.environ.get("FAKE_BATON_NO_JSON") and cmd != "snapshot":

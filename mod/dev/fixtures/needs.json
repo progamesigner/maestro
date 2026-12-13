@@ -68,19 +68,20 @@
       "member": "review",
       "kind": "question",
       "msg": "which branch should I review?",
-      "since": "2026-12-13T10:30:00Z"
+      "since_ms": 1797157800000
     },
     {
       "type": "post",
       "seq": 3,
       "from": "lead",
       "text": "@you the spec says tabs or spaces?",
-      "since": "2026-12-13T10:25:00Z"
+      "since_ms": 1797157500000
     },
     {
       "type": "idle",
       "member": "impl",
-      "since": "2026-12-13T10:20:00Z"
+      "since": "2026-12-13T10:20:00Z",
+      "since_ms": 1797157200000
     }
   ],
   "posts": [
