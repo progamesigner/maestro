@@ -134,6 +134,9 @@ func (s *Store) Lease(ctx context.Context, id, member, glob string, ttl time.Dur
 		if member != You && c.Members[member] == nil {
 			return fmt.Errorf("%s is not in the crew", member)
 		}
+		if m := c.Members[member]; m != nil && m.Mode == Readonly {
+			return fmt.Errorf("%s works in readonly mode and does not edit files, so it cannot take a lease", member)
+		}
 		if err := c.heldByOther(member, l.Glob, now); err != nil {
 			return err
 		}

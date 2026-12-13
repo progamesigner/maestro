@@ -276,6 +276,13 @@ func TestLeasesAndCheck(t *testing.T) {
 	if _, err := s.Lease(ctx, c.ID, "pm", "[bad", time.Hour); err == nil {
 		t.Fatal("accepted a broken pattern")
 	}
+	if _, err := s.Add(ctx, c.ID, Member{Name: "qa", Mode: Readonly}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Lease(ctx, c.ID, "qa", "docs/**", time.Hour); err == nil ||
+		err.Error() != "qa works in readonly mode and does not edit files, so it cannot take a lease" {
+		t.Fatalf("readonly lease err = %v", err)
+	}
 	c, _ = s.Load(ctx, c.ID)
 	if len(c.Leases) != 1 {
 		t.Fatalf("leases = %+v", c.Leases)
