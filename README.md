@@ -105,7 +105,7 @@ baton status                  baton pass NAME
 baton lease GLOB [--ttl D]    baton unlease [GLOB]
 baton hook install|uninstall  baton lease check --staged
 baton wait [--since N] [--me] baton wait --changed TOKEN
-baton courier                 baton outbox wait
+baton courier [--remote-baton PATH]    baton outbox wait
 baton task add|claim|done|drop|list    baton snapshot [--json]
 baton diff NAME [--stat]      baton kill NAME [--force]
 baton revive NAME             baton remove NAME

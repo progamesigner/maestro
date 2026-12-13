@@ -126,6 +126,16 @@ func TestHelpAndReadmeListEveryCommand(t *testing.T) {
 	// The README block puts two commands on some lines.
 	lines := strings.ReplaceAll("\n"+string(block[1]), "\n", "\n  ")
 	listed := usageCommands(strings.ReplaceAll(lines, "  baton ", "\n  baton "))
+	// README shortens some lines; these it spells out with every flag that baton help shows.
+	for _, name := range []string{"init", "add", "courier"} {
+		for _, line := range regexp.MustCompile(`(?m)^ +baton `+name+` .*$`).FindAllString(usage, -1) {
+			for _, flag := range regexp.MustCompile(`--[a-z-]+`).FindAllString(line, -1) {
+				if !regexp.MustCompile(`(?m)baton ` + name + ` .*` + flag + `\b`).Match(block[1]) {
+					t.Errorf("README.md's baton %s lacks %s, which baton help shows", name, flag)
+				}
+			}
+		}
+	}
 	for where, shown := range map[string]map[string]bool{"baton help": usageCommands(usage), "README.md": listed} {
 		for name := range commands {
 			if !shown[name] {
