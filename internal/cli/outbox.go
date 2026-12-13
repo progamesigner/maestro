@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,6 +20,7 @@ var queued = map[string]func(r *runner, args []string) error{
 	"lease":   (*runner).queueLease,
 	"unlease": (*runner).queueUnlease,
 	"pass":    (*runner).queuePass,
+	"task":    (*runner).queueTask,
 	"add": func(*runner, []string) error {
 		return errors.New("add members on the hub; this machine has a copy of the crew")
 	},
@@ -165,4 +167,41 @@ func (r *runner) outbox(args []string) error {
 		return err
 	}
 	return json.NewEncoder(r.Stdout).Encode(ops)
+}
+
+func (r *runner) queueTask(args []string) error {
+	if len(args) == 0 || args[0] == "list" {
+		return r.task(args) // reads the mirror, or prints the usage
+	}
+	sub, args := args[0], args[1:]
+	fs, id := r.flags("task " + sub)
+	to := fs.String("to", "", "with add: claim the task for this member and tell it")
+	note := fs.String("note", "", "with done: what came of it, for the lead")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	op, ok := map[string]string{"add": crew.OpTaskAdd, "claim": crew.OpTaskClaim, "done": crew.OpTaskDone, "drop": crew.OpTaskDrop}[sub]
+	if !ok || len(pos) == 0 || (sub != "add" && len(pos) != 1) {
+		return errors.New(taskUsage)
+	}
+	a := crew.TaskArgs{Title: strings.Join(pos, " "), To: *to, Note: *note}
+	if sub != "add" {
+		if a.N, err = strconv.Atoi(strings.TrimPrefix(pos[0], "#")); err != nil {
+			return fmt.Errorf("%q is not a task number", pos[0])
+		}
+		a.Title = ""
+	}
+	c, err := r.crew(*id)
+	if err != nil {
+		return err
+	}
+	me, err := r.outboxMember(c)
+	if err != nil {
+		return err
+	}
+	if _, err := c.CheckTask(me, op, a); err != nil {
+		return err
+	}
+	return r.queue(c, me, op, a)
 }
