@@ -59,7 +59,11 @@ func fakeConnect() {
 			versions[name]++
 			out.Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{"version": versions[name]}})
 		case "terminal.get":
-			out.Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{"status": map[string]any{"state": "idle"}}})
+			res := map[string]any{"state": "live", "status": map[string]any{"state": "idle"}}
+			if req.Params["terminal"] == "t9" {
+				res = map[string]any{"state": "finished", "status": nil}
+			}
+			out.Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": res})
 		default:
 			out.Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "error": map[string]any{"code": -32601, "message": "no such method"}})
 		}
@@ -119,6 +123,9 @@ func TestStatusAndUnknownMethod(t *testing.T) {
 	s, err := c.Status(context.Background(), "t1")
 	if err != nil || s != "idle" {
 		t.Fatalf("status = %q, %v", s, err)
+	}
+	if _, err := c.Status(context.Background(), "t9"); err == nil {
+		t.Fatal("a finished terminal reported a status")
 	}
 	var e *Error
 	if err := c.Call("nope", map[string]any{}, nil); !errors.As(err, &e) || e.Code != -32601 {
