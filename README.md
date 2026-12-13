@@ -1,0 +1,129 @@
+# Maestro
+
+Maestro lets several coding agents work as one crew inside [herdr](https://github.com/herdrdev). Claude Code, Codex, Antigravity, pi and others join the same crew, share one board, and wake each other with `@name`. Any member can lead the crew, and the lead can hand the role to another member at any time. You can also lead it yourself from the panel.
+
+Maestro has two parts:
+
+- `baton`, a single Go binary. Agents, the panel and you all change the crew through it. It is the only writer.
+- A herdr-app mod that draws the crew: who is working, who is waiting for you, the board, tasks, leases and diffs. The panel only reads; every button runs `baton`.
+
+The names come from an orchestra. The maestro does not play; it reads the score and cues each player. The baton is also a relay baton: `baton pass` hands the lead to someone else.
+
+> Status: design. The `baton` CLI is being built on a branch; nothing here is released yet.
+
+## How it works
+
+The board lives in herdr-core shared documents (`doc.get` and `doc.set`), not in a database file. A document is versioned JSON of at most 1 MiB. A write must carry the version it read, so two writers never overwrite each other silently, and every write emits an event that `hc events --doc` can follow. Maestro needs no daemon of its own, no database file, and no write access outside the agent's working folder.
+
+One crew uses these documents:
+
+| Document | Holds |
+| --- | --- |
+| `maestro-index` | The crews on this core and where each one lives |
+| `maestro-<id>` | Goal, members, lead, tasks and leases |
+| `maestro-<id>-log-0001`, `-0002`, … | Posts, at most 200 posts or 512 KB per segment |
+| `maestro-<id>-att-<seq>` | The full body of a long post |
+| `maestro-<id>-cur` | How far delivery has got for each member |
+| `maestro-<id>-out-<member>` | A remote member's outbox (see "Several machines") |
+
+Splitting the log keeps each write small: a new post rewrites only the last segment.
+
+Member status is not stored. herdr-core already knows whether each agent is idle, working, done or blocked (OSC 7501), and Maestro reads it from there.
+
+### Delivery
+
+1. A member runs `baton cue "@engineer the bag UI is yours"`. `baton` reads the last segment, assigns the next sequence number and writes it back with the version it read, retrying on conflict. `@all` or `baton tutti` addresses everyone.
+2. The writer then tries to deliver at once with `hc send --if idle` to each recipient that is idle or done.
+3. A courier terminal, which herdr shows like any other, follows the documents. When a recipient becomes idle or done it sends what is still undelivered and moves that member's cursor. It never types into a member that is blocked on a permission prompt; the panel shows a "waiting for you" banner instead.
+
+Because both the writer and the courier move the cursor with a versioned write, a post is delivered once even when they race.
+
+### Long posts
+
+A post longer than 600 bytes is stored in full in `maestro-<id>-att-<seq>`. The recipient's terminal receives only a short line:
+
+```text
+[maestro #123 from pm, 4.2 KB] Review the cart refactor plan. Read it: baton read 123
+```
+
+This keeps terminals readable, avoids pasting kilobytes into a prompt, and lets the agent read the body when it is ready. `baton read 123` prints the whole post.
+
+## Leading the crew
+
+- An agent starts a crew and leads it: `baton init --lead-self --title "Checkout revamp"`.
+- You start it from the panel, and then either lead it yourself or name a member as lead.
+- `baton pass senior` hands the lead to another member. The new lead receives the crew state and the open tasks.
+
+Claude Code's own agent teams fix the lead when the team starts and do not allow nesting. Maestro allows both changing the lead and starting a crew from inside another one.
+
+## Workspaces
+
+Each member works in one of three modes:
+
+- `shared`: everyone edits the same checkout. Before changing files, a member takes a lease on them: `baton lease 'src/ui/**' --ttl 1h`.
+- `worktree`: each member gets its own `git worktree` under herdr's worktree folder, on its own branch.
+- `readonly`: for review and QA; the member is told not to edit.
+
+### Enforcing leases with a git hook
+
+Leases are advisory while an agent edits. They are enforced when it commits.
+
+`baton hook install` adds a `pre-commit` hook to the repository. The hook runs `baton lease check --staged`, which reads the staged paths (`git diff --cached --name-only -z`) and rejects the commit when a path is leased by another live member. Each member terminal gets `MAESTRO_CREW` and `MAESTRO_MEMBER` when `baton` starts it, so the hook knows who is committing. Outside a crew (no `MAESTRO_CREW`), the hook does nothing, so it does not get in your own way.
+
+Details that matter:
+
+- An existing `pre-commit` hook is kept. `baton` renames it to `pre-commit.maestro-prev` and calls it first. If `core.hooksPath` is set (Husky and similar tools), `baton hook install` prints the line to add to that hook instead of changing it.
+- Worktrees share the repository's hooks folder, so one install covers every worktree. In `worktree` mode the check passes, because each member commits only its own tree.
+- A shared checkout also shares one index, so one agent can stage another's files. The hook checks every staged path, not only the ones the committer edited.
+- `git commit --no-verify` skips the hook. To catch that, `baton` can also install a `pre-push` hook that checks the commits being pushed against the leases held when they were made.
+- For Claude Code, `baton hook install --claude` adds a `PreToolUse` hook that checks leases before `Edit` and `Write`, so a conflict is caught before the edit rather than at commit time. Other agents get only the git hooks.
+
+## Several machines
+
+A crew lives on one core, its hub: the machine where it was created. Members can run on any machine that the hub has added with `hc machine add`.
+
+- The hub starts remote members with `hc run --on <machine>` and delivers to them at `<machine>/t7`.
+- A remote member writes to the hub directly when its own machine has the hub added (`MAESTRO_HUB=<name>`, then `doc.set` with `on`).
+- When it cannot reach the hub, which is common for a laptop that the hub reaches over SSH but not the other way round, `baton` writes to an outbox document on the member's own core. The hub's courier collects it by running `baton outbox wait` on that machine through `hc exec --on`. That call blocks on the remote core's document events and returns when the outbox changes, so the hub waits on the existing SSH line instead of polling.
+- Remote members cannot share a checkout with the hub, so they use `worktree` or `readonly` mode. Leases still apply, and the hooks run on each machine.
+- The panel can run on any machine that has the hub added; it reads with `on`.
+
+`hc events` cannot follow another machine's documents, which is why the outbox uses a remote blocking call. Whether the hub sees remote members' status through `machine/t7` is the first thing to verify in the multi-machine milestone.
+
+## Command line
+
+Planned; names may change while the CLI is built.
+
+```text
+baton init [--lead-self] --title T [--goal G]
+baton add NAME --agent claude|codex|agy|pi… [--role R] [--mode shared|worktree|readonly] [--on MACHINE]
+baton cue "@a @b text"        baton tutti "text"
+baton read [N] [--me] [--since N]     baton wait [--since N]
+baton status                  baton pass NAME
+baton task add|claim|done     baton lease GLOB [--ttl D]    baton unlease GLOB
+baton hook install [--claude] baton lease check --staged
+baton diff NAME               baton kill NAME   baton revive NAME
+baton courier                 baton outbox wait
+baton close [--cleanup]       baton snapshot --json
+```
+
+Agents learn the commands from their first brief and from `baton help`. Maestro does not write to any agent's own configuration (`~/.claude`, `~/.codex`, `~/.gemini` and so on).
+
+## The panel
+
+Narrow, it docks as a sidebar with tabs: Crew, Board, Tasks. Wide, it shows three columns: members on the left, the board in the middle, and the selected member's terminal preview, tasks and diff on the right. A member blocked on a prompt raises a "waiting for you" banner that jumps to its terminal.
+
+## Install
+
+Planned. The mod is one folder under `~/.config/herdr-app/mods/maestro/`, holding `main.js`, `mod.json` and `bin/baton-<os>-<arch>`. At run time Maestro touches only that folder, its `maestro-*` documents, the terminals it starts and herdr's worktree folder. Removing the folder and running `baton close --cleanup` on open crews removes everything it made.
+
+## Development
+
+`baton` uses only the Go standard library and builds as a static binary for Linux and macOS:
+
+```sh
+CGO_ENABLED=0 go build ./cmd/baton
+go test ./...
+```
+
+`baton` talks to herdr-core by starting `hc connect`, which speaks JSON-RPC on standard input and output, so it does not depend on the core's socket protocol. Tests run against an in-memory fake of the core. End-to-end tests run a real core in its own `HC_SESSION` with scratch XDG paths, so they never touch your running session.
