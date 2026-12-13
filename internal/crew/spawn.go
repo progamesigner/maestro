@@ -213,7 +213,7 @@ func Diff(ctx context.Context, t hc.Terminals, m *Member, stat bool) (string, er
 	if m.Mode == Worktree && m.Base != "" {
 		base = m.Base
 	}
-	args = append(args, base)
+	args = append(args, "--end-of-options", base) // base comes from the crew document; never read it as an option
 	r, err := git(ctx, t, m.On, m.Cwd, gitTimeout, args...)
 	if err != nil {
 		return "", err
