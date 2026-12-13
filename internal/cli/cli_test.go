@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,10 +18,11 @@ import (
 )
 
 type harness struct {
-	t    *testing.T
-	core *hctest.Core
-	env  map[string]string
-	dir  string
+	t     *testing.T
+	core  *hctest.Core
+	env   map[string]string
+	dir   string
+	getwd string // what Getwd returns; empty fails
 }
 
 func newHarness(t *testing.T) *harness {
@@ -35,6 +37,12 @@ func (h *harness) run(args ...string) (string, string, int) {
 		Stdout: &out, Stderr: &errb, Executable: "/opt/maestro/bin/baton",
 		Now:  func() time.Time { return time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC) },
 		Dial: func(context.Context, string) (hc.Full, func(), error) { return h.core, func() {}, nil },
+		Getwd: func() (string, error) {
+			if h.getwd == "" {
+				return "", errors.New("no current folder in this test")
+			}
+			return h.getwd, nil
+		},
 		Git: func(ctx context.Context, args ...string) (string, error) {
 			cmd := exec.CommandContext(ctx, "git", args...)
 			cmd.Dir = h.dir

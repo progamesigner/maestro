@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -25,6 +26,7 @@ type Env struct {
 	Stderr     io.Writer
 	Dial       func(ctx context.Context, on string) (hc.Full, func(), error)
 	Git        func(ctx context.Context, args ...string) (string, error)
+	Getwd      func() (string, error)
 	Executable string
 	Now        func() time.Time
 }
@@ -32,7 +34,7 @@ type Env struct {
 // System returns the Env of a real run.
 func System(getenv func(string) string, stdout, stderr io.Writer, executable string) Env {
 	return Env{
-		Getenv: getenv, Stdout: stdout, Stderr: stderr, Executable: executable, Now: time.Now,
+		Getenv: getenv, Stdout: stdout, Stderr: stderr, Executable: executable, Now: time.Now, Getwd: os.Getwd,
 		Dial: func(ctx context.Context, on string) (hc.Full, func(), error) {
 			bin := getenv("BATON_HC")
 			c, err := hc.Dial(ctx, bin, on)
@@ -56,6 +58,11 @@ const usage = `baton leads a Maestro crew of coding agents in herdr.
 
   baton init --title T [--goal G] [--lead-self --name N --agent A]
   baton add NAME --agent A [--role R] [--mode shared|worktree|readonly] [--terminal T]
+  baton add NAME --agent A --spawn [--cwd DIR] [--on MACHINE] [--model M]   start a new agent
+  baton kill NAME              end a member's terminal; it stays in the crew
+  baton revive NAME            start a killed member again
+  baton remove NAME            kill a member and drop it from the crew
+  baton diff NAME [--stat]     what a member changed in its folder
   baton cue "@name text"       post to members; @all or @you work too
   baton tutti "text"           post to everyone
   baton read [N] [--me] [--since N] [--json]
@@ -210,16 +217,29 @@ func (r *runner) add(args []string) error {
 	role := fs.String("role", "", "what this member does")
 	mode := fs.String("mode", crew.Shared, "shared, worktree or readonly")
 	terminal := fs.String("terminal", "", "the herdr terminal the member runs in (t7 or machine/t7)")
+	spawn := fs.Bool("spawn", false, "start the agent in a new terminal")
+	cwd := fs.String("cwd", "", "with --spawn: the folder to work in (default: this one)")
+	on := fs.String("on", "", "with --spawn: the machine to run on")
+	model := fs.String("model", "", "with --spawn: the agent's model")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New("usage: baton add NAME --agent A [--role R] [--mode M] [--terminal T]")
+		return errors.New("usage: baton add NAME --agent A [--role R] [--mode M] [--terminal T | --spawn [--cwd DIR] [--on MACHINE] [--model M]]")
 	}
 	c, err := r.crew(*id)
 	if err != nil {
 		return err
+	}
+	if *spawn {
+		if *terminal != "" {
+			return errors.New("use either --terminal or --spawn")
+		}
+		return r.spawn(c, crew.Member{Name: pos[0], Agent: *agent, Role: *role, Mode: *mode, On: *on, Model: *model}, *cwd)
+	}
+	if *cwd != "" || *on != "" || *model != "" {
+		return errors.New("--cwd, --on and --model need --spawn")
 	}
 	c, err = r.st.Add(r.ctx, c.ID, crew.Member{Name: pos[0], Agent: *agent, Role: *role, Mode: *mode, Terminal: *terminal})
 	if err != nil {
