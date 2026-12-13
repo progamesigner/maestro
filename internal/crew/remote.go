@@ -49,6 +49,7 @@ type mirrored struct {
 type copied struct {
 	Hub    uint64 `json:"hub"`
 	Remote uint64 `json:"remote"`
+	Sent   string `json:"sent,omitempty"` // for the cursor document, the cursors copied, so a claim alone copies nothing
 }
 
 func (s *Store) remote(machine string) (hc.Core, error) {
@@ -181,8 +182,26 @@ func (s *Store) mirror(ctx context.Context, c *Crew, machine string, force bool)
 		return wrote, err
 	}
 	if cur.Exists() {
-		if err := put(cursorDoc(c.ID), cur); err != nil {
+		// Remote readers use only At, while a claim changes the document twice more each delivery.
+		var cs cursorState
+		if err := json.Unmarshal(cur.Value, &cs); err != nil {
 			return wrote, err
+		}
+		at, err := json.Marshal(cursorState{At: cs.At})
+		if err != nil {
+			return wrote, err
+		}
+		name := cursorDoc(c.ID)
+		if prev := now.Docs[name]; prev.Remote > 0 && prev.Sent == string(at) {
+			prev.Hub = cur.Version // recorded with the next write, if any
+			now.Docs[name] = prev
+		} else {
+			if err := put(name, hc.Doc{Value: at, Version: cur.Version}); err != nil {
+				return wrote, err
+			}
+			d := now.Docs[name]
+			d.Sent = string(at)
+			now.Docs[name] = d
 		}
 	}
 	if !now.Index || was.Docs[crewDoc(c.ID)].Hub != crewD.Version {

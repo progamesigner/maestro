@@ -628,3 +628,39 @@ func TestDrainRefusesALeaseFromAReadonlyMember(t *testing.T) {
 		t.Fatalf("outbox = %s", o)
 	}
 }
+
+// Remote readers use only the cursors: a claim taken or let go, three writes a delivery, copies nothing.
+func TestMirrorCopiesCursorsNotClaims(t *testing.T) {
+	s, core, c, lap := remoteCrew(t)
+	ctx := context.Background()
+	s.Post(ctx, c, "pm", "@lap one")
+	s.Deliver(ctx, c, "engineer")
+	if _, err := s.Mirror(ctx, c, "lap"); err != nil {
+		t.Fatal(err)
+	}
+	sets := countSets(lap)
+	set := func(fn func(cur *cursorState)) {
+		t.Helper()
+		if _, err := update(ctx, core, cursorDoc(c.ID), func(cur *cursorState, _ bool) error { fn(cur); return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(func(cur *cursorState) { cur.setClaim("lap", claim{Holder: "x", Until: s.now().Add(time.Minute)}) })
+	if _, err := s.Mirror(ctx, c, "lap"); err != nil {
+		t.Fatal(err)
+	}
+	if got := sets(); got[cursorDoc(c.ID)] != 0 {
+		t.Fatalf("a claim alone was copied: %v", got)
+	}
+	set(func(cur *cursorState) { cur.At["lap"] = 1 })
+	if _, err := s.Mirror(ctx, c, "lap"); err != nil {
+		t.Fatal(err)
+	}
+	if got := sets(); got[cursorDoc(c.ID)] != 1 {
+		t.Fatalf("a moved cursor was not copied: %v", got)
+	}
+	var copy cursorState
+	if err := json.Unmarshal([]byte(lap.Doc(cursorDoc(c.ID))), &copy); err != nil || copy.At["lap"] != 1 || len(copy.Claims) != 0 {
+		t.Fatalf("the copy is %+v, %v", copy, err)
+	}
+}
