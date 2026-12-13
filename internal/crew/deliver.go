@@ -3,7 +3,6 @@ package crew
 import (
 	"context"
 	"strings"
-	"time"
 )
 
 // Delivery is what happened when Maestro tried to reach one member.
@@ -18,19 +17,11 @@ type Delivery struct {
 // A blocked agent is waiting for the person, so Maestro never types into it.
 func Deliverable(status string) bool { return status == "idle" || status == "done" }
 
-// cursors maps each member to the last post it was sent. The key "~name" holds, in Unix milliseconds, until
-// when one deliverer is typing into that member; member names start with a letter, so the keys never clash.
 type cursors map[string]int
-
-func sendingKey(name string) string { return "~" + name }
-
-// sendingFor bounds a claim, so a deliverer that dies mid-send holds up that member only this long.
-const sendingFor = 30 * time.Second
 
 // Deliver types a member's undelivered posts into its terminal if it is idle or done.
 // The cursor moves before the text goes in, so the courier and a writer racing on the same member
-// deliver each post once. The same write claims the member until the send ends and the others leave it alone
-// meanwhile, so a failed send can always move the cursor back without losing posts sent after it.
+// deliver each post once; a failed send moves it back.
 func (s *Store) Deliver(ctx context.Context, c *Crew, name string) Delivery {
 	d := Delivery{Member: name}
 	m := c.Members[name]
@@ -62,23 +53,15 @@ func (s *Store) Deliver(ctx context.Context, c *Crew, name string) Delivery {
 	if last == cur[name] {
 		return d
 	}
-	prev, now := cur[name], s.now()
-	claim := 0
-	if len(lines) > 0 {
-		claim = int(now.Add(sendingFor).UnixMilli())
-	}
+	prev := cur[name]
 	if _, err := update(ctx, s.Core, cursorDoc(c.ID), func(cur *cursors, _ bool) error {
 		if *cur == nil {
 			*cur = cursors{}
 		}
-		if (*cur)[name] != prev || (*cur)[sendingKey(name)] > int(now.UnixMilli()) {
-			return errStop // someone else delivered these, or is typing into this member now
+		if (*cur)[name] != prev {
+			return errStop // someone else delivered these
 		}
 		(*cur)[name] = last
-		delete(*cur, sendingKey(name))
-		if claim != 0 {
-			(*cur)[sendingKey(name)] = claim
-		}
 		return nil
 	}); err != nil {
 		if err != errStop {
@@ -89,19 +72,15 @@ func (s *Store) Deliver(ctx context.Context, c *Crew, name string) Delivery {
 	if len(lines) == 0 {
 		return d
 	}
-	sendErr := s.Core.Send(ctx, m.Terminal, strings.Join(lines, "\n"), d.Status)
-	update(ctx, s.Core, cursorDoc(c.ID), func(cur *cursors, _ bool) error {
-		if (*cur)[sendingKey(name)] != claim {
-			return errStop // the claim ran out and another deliverer took over
-		}
-		delete(*cur, sendingKey(name))
-		if sendErr != nil {
+	if err := s.Core.Send(ctx, m.Terminal, strings.Join(lines, "\n"), d.Status); err != nil {
+		d.Err = err
+		update(ctx, s.Core, cursorDoc(c.ID), func(cur *cursors, _ bool) error {
+			if (*cur)[name] != last {
+				return errStop
+			}
 			(*cur)[name] = prev
-		}
-		return nil
-	})
-	if sendErr != nil {
-		d.Err = sendErr
+			return nil
+		})
 		return d
 	}
 	d.Posts = len(lines)
