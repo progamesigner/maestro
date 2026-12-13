@@ -94,3 +94,20 @@ func TestTaskNoticeDoesNotAnswerTheLead(t *testing.T) {
 		t.Fatalf("needs_you = %+v, want the lead's question #1", snap.NeedsYou)
 	}
 }
+
+// The post that tells the new lead is baton's, so passing the lead to engineer leaves engineer's question open.
+func TestPassDoesNotAnswerTheNewLead(t *testing.T) {
+	h := newHarness(t)
+	h.crew()
+	h.env["HC_TERMINAL_ID"] = "t2"
+	h.ok("cue", "@you shall I take over?")
+	delete(h.env, "HC_TERMINAL_ID")
+	h.ok("pass", "engineer")
+	var snap crew.Snapshot
+	if err := json.Unmarshal([]byte(h.ok("snapshot", "--json")), &snap); err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.NeedsYou) != 1 || snap.NeedsYou[0].Seq != 1 {
+		t.Fatalf("needs_you = %+v, want engineer's question #1", snap.NeedsYou)
+	}
+}

@@ -526,7 +526,7 @@ func (r *runner) pass(args []string) error {
 	}
 	fmt.Fprintf(r.Stdout, "%s now leads crew %s.\n", c.Lead, c.ID)
 	if c.Lead != crew.You {
-		p, err := r.st.Post(r.ctx, c, r.me(c), "@"+c.Lead+" You lead this crew now. Run baton status and baton read to catch up.")
+		p, err := r.st.Notice(r.ctx, c, r.me(c), "@"+c.Lead+" You lead this crew now. Run baton status and baton read to catch up.")
 		if err == nil {
 			r.st.Notify(r.ctx, c, p)
 		}
