@@ -131,9 +131,9 @@ func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) (ini
 		by = fmt.Sprintf("Started by %s of crew %s (terminal %s), not by the person: ",
 			t.Labels[crew.LabelMember], t.Labels[crew.LabelCrew], via)
 	}
-	text := fmt.Sprintf("@%s %sYou lead this crew. Goal: %s\nCrew: %s.\n"+
-		"Split the goal into tasks (baton task add \"title\" --to NAME), cue each member, and ask @you for decisions.",
-		lead, by, goal, strings.Join(roster, ", "))
+	text := fmt.Sprintf("@%s %sYou lead this crew. Goal: %s Members: %s. "+
+		"Split the goal into tasks with baton task add \"title\" --to NAME, and ask @you for decisions.",
+		lead, by, crew.Sentence(goal), strings.Join(roster, ", "))
 	p, err := r.st.PostVia(r.ctx, c, crew.You, via, text)
 	if err != nil {
 		return done, fmt.Errorf("crew %s runs, but the goal post to %s failed: %w", done.id, lead, err)

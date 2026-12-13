@@ -124,6 +124,26 @@ func (c *Crew) heldByOther(member, glob string, now time.Time) error {
 	return nil
 }
 
+// MayLease reports, as an error, why member may never take a lease: it is not in the crew or does not edit files.
+func (c *Crew) MayLease(member string) error {
+	m := c.Members[member]
+	if member != You && m == nil {
+		return fmt.Errorf("%s is not in the crew", member)
+	}
+	if m != nil && m.Mode == Readonly {
+		return fmt.Errorf("%s works in readonly mode and does not edit files, so it cannot take a lease", member)
+	}
+	return nil
+}
+
+// canLease reports, as an error, why member may not lease glob now.
+func (c *Crew) canLease(member, glob string, now time.Time) error {
+	if err := c.MayLease(member); err != nil {
+		return err
+	}
+	return c.heldByOther(member, glob, now)
+}
+
 // Lease takes or renews a lease. It fails if another member holds the same pattern.
 func (s *Store) Lease(ctx context.Context, id, member, glob string, ttl time.Duration) (Lease, error) {
 	if err := ValidGlob(glob); err != nil {
@@ -138,10 +158,7 @@ func (s *Store) Lease(ctx context.Context, id, member, glob string, ttl time.Dur
 		if !exists {
 			return fmt.Errorf("no crew %s on this core", id)
 		}
-		if member != You && c.Members[member] == nil {
-			return fmt.Errorf("%s is not in the crew", member)
-		}
-		if err := c.heldByOther(member, l.Glob, now); err != nil {
+		if err := c.canLease(member, l.Glob, now); err != nil {
 			return err
 		}
 		if err := c.leaseRoom(member, l.Glob, now); err != nil {

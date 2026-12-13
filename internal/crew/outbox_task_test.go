@@ -75,7 +75,7 @@ func TestDrainAppliesTaskOpsOnceAcrossCrashes(t *testing.T) {
 	for _, p := range posts {
 		texts = append(texts, p.Text)
 	}
-	if strings.Join(texts, "|") != "@engineer task #2: Write the API|@pm task #1 done: shipped" {
+	if strings.Join(texts, "|") != TaskNotice("engineer", 2, "Write the API")+"|@pm task #1 is done: shipped." {
 		t.Fatalf("posts = %q", texts)
 	}
 	if got := hub.Doc(appliedDoc(c.ID)); strings.Contains(got, "failed") {

@@ -337,7 +337,7 @@ func (s *Store) apply(ctx context.Context, c *Crew, member string, op Op, since 
 			err = ValidGlob(a.Glob)
 		}
 		if err == nil {
-			err = c.heldByOther(member, a.Glob, s.now())
+			err = c.canLease(member, a.Glob, s.now())
 		}
 		if err == nil {
 			err = c.leaseRoom(member, cleanPath(a.Glob), s.now())
@@ -384,11 +384,6 @@ func (s *Store) apply(ctx context.Context, c *Crew, member string, op Op, since 
 		return s.applyTask(ctx, c, member, op, key, since)
 	}
 	return 0, refuse(fmt.Errorf("unknown op %q", op.Op))
-}
-
-// PassNotice is the post that tells a member it leads the crew now.
-func PassNotice(to string) string {
-	return "@" + to + " You lead this crew now. Run baton status and baton read to catch up."
 }
 
 // postOnce posts unless a post carrying key is already in the log after since, as after a crash between

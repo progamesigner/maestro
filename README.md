@@ -113,7 +113,7 @@ Each member works in one of three modes:
 
 - `shared`: everyone edits the same checkout. Before changing files, a member takes a lease on them: `baton lease 'src/ui/**' --ttl 1h`.
 - `worktree`: a member started with `--spawn` gets its own `git worktree` at `<repo>/.worktrees/maestro-<crew>-<member>`, on branch `maestro/<crew>/<member>`. `baton` refuses unless git ignores `.worktrees/` in that repository. For an agent you bind with `--terminal`, `--mode worktree` only records the mode; `baton` does not create a worktree or move the agent.
-- `readonly`: for review and QA; the member is told not to edit.
+- `readonly`: for review and QA; the member is told not to edit, and `baton lease` refuses it.
 
 The lead or you can free a path someone else holds: `baton lease break 'src/ui/**'` releases that lease, and `baton lease break engineer` releases every lease engineer holds. Each holder gets a post on the board saying which leases were broken. If a member and a leased pattern share a name, add `--member` or `--glob`. A remote member cannot queue `lease break`; run it on the hub. As everywhere in baton, a terminal that is not a member of the crew acts as you, so it can break leases too.
 
@@ -143,7 +143,7 @@ A crew lives on one core, its hub: the machine where it was created. Members can
 - An op the hub refuses, such as a lease someone else took first, is typed into the member's terminal.
 - The hub copies the crew, the posts and the cursors to the member's core, so `baton read` and `baton status` there read a local copy.
 - A machine that has the hub added can instead work on the hub directly: set `MAESTRO_HUB` to the hub's machine name.
-- Leases still apply, and the hooks run on each machine.
+- A `worktree` member's lease still holds its paths against commits in a shared checkout; a `readonly` member cannot lease. The hooks run on each machine.
 
 ## Command line
 

@@ -185,12 +185,31 @@ func TestOutboxQueuesTaskChanges(t *testing.T) {
 		t.Fatalf("tasks = %+v", c.Tasks)
 	}
 	posts, _ := s.Posts(ctx, c, 0)
-	if len(posts) != 2 || !strings.Contains(posts[0].Text, "@pm task #1 done: shipped") || !strings.Contains(posts[1].Text, "@pm task #2: review it") {
+	if len(posts) != 2 || !strings.Contains(posts[0].Text, "@pm task #1 is done: shipped") || !strings.Contains(posts[1].Text, "@pm task #2 is yours: review it.") {
 		t.Fatalf("posts = %+v", posts)
 	}
 	// A change the copy already shows to be wrong is refused here and never queued.
 	h.fails("no task #9", "task", "claim", "9")
 	if n, err := s.Drain(ctx, c, "lap", "lap"); err != nil || n != 0 {
 		t.Fatalf("drain after a refused change = %d, %v", n, err)
+	}
+}
+
+func TestOutboxLeaseRefusesAReadonlyMemberAtOnce(t *testing.T) {
+	h, s, _, c := remoteHarness(t)
+	ctx := context.Background()
+	c, err := s.Add(ctx, c.ID, crew.Member{Name: "rlap", Terminal: "lap/t8", Mode: crew.Readonly})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Mirror(ctx, c, "lap"); err != nil {
+		t.Fatal(err)
+	}
+	h.env["MAESTRO_MEMBER"] = "rlap"
+	if _, errs, code := h.run("lease", "docs/**"); code != 1 || !strings.Contains(errs, "rlap works in readonly mode") {
+		t.Fatalf("exit %d, %s", code, errs)
+	}
+	if o := h.core.Doc("maestro-" + c.ID + "-out-rlap"); o != "" {
+		t.Fatalf("queued %s", o)
 	}
 }

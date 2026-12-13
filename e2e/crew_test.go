@@ -157,7 +157,7 @@ func TestKillAndRevive(t *testing.T) {
 func TestTaskAddToAndDone(t *testing.T) {
 	c, pm, eng := crew(t)
 	mustContain(t, "task add", c.Do(pm.Addr, "task", "add", "Fix the cart", "--to", "engineer"), "Task #1 added, claimed by engineer.")
-	c.WaitScreen(eng.Addr, "task #1: Fix the cart")
+	c.WaitScreen(eng.Addr, "task #1 is yours: Fix the cart.")
 	mustContain(t, "task done", c.Do(eng.Addr, "task", "done", "1", "--note", "cart fixed"), "Task #1 is done.")
 	pm.Set("idle") // the lead was working; the courier brings it the note
 	c.WaitScreen(pm.Addr, "cart fixed")

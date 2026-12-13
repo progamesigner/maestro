@@ -97,7 +97,7 @@ func (s *Store) applyTask(ctx context.Context, c *Crew, member string, op Op, ke
 			return 0, err
 		}
 		if added.Owner != "" && added.Owner != member {
-			notice = fmt.Sprintf("@%s task #%d: %s", added.Owner, added.ID, added.Title)
+			notice = TaskNotice(added.Owner, added.ID, added.Title)
 		}
 	case OpTaskClaim:
 		if _, err := s.claimTask(ctx, c.ID, a.N, member, key); err != nil {
@@ -113,7 +113,7 @@ func (s *Store) applyTask(ctx context.Context, c *Crew, member string, op Op, ke
 			if what == "" {
 				what = done.Title
 			}
-			notice = fmt.Sprintf("@%s task #%d done: %s", c2.Lead, done.ID, what)
+			notice = TaskDoneNotice(c2.Lead, done.ID, what)
 		}
 		c = c2
 	case OpTaskDrop:

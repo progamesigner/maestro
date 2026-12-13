@@ -99,6 +99,9 @@ func (r *runner) queueLease(args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := c.MayLease(me); err != nil { // the hub would refuse it later; say so now
+		return err
+	}
 	return r.queue(c, me, crew.OpLease, crew.LeaseArgs{Glob: pos[0], TTL: ttl.String()})
 }
 
