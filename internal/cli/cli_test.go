@@ -3,6 +3,8 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,10 +19,11 @@ import (
 )
 
 type harness struct {
-	t    *testing.T
-	core *hctest.Core
-	env  map[string]string
-	dir  string
+	t     *testing.T
+	core  *hctest.Core
+	env   map[string]string
+	dir   string
+	getwd string // what Getwd returns; empty fails
 }
 
 func newHarness(t *testing.T) *harness {
@@ -30,11 +33,23 @@ func newHarness(t *testing.T) *harness {
 func (h *harness) run(args ...string) (string, string, int) {
 	h.t.Helper()
 	var out, errb bytes.Buffer
-	e := Env{
+	code := Run(context.Background(), h.with(&out, &errb), args)
+	return out.String(), errb.String(), code
+}
+
+// with returns the Env of a test run that writes to stdout and stderr.
+func (h *harness) with(stdout, stderr io.Writer) Env {
+	return Env{
 		Getenv: func(k string) string { return h.env[k] },
-		Stdout: &out, Stderr: &errb, Executable: "/opt/maestro/bin/baton",
+		Stdout: stdout, Stderr: stderr, Executable: "/opt/maestro/bin/baton",
 		Now:  func() time.Time { return time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC) },
 		Dial: func(context.Context, string) (hc.Full, func(), error) { return h.core, func() {}, nil },
+		Getwd: func() (string, error) {
+			if h.getwd == "" {
+				return "", errors.New("no current folder in this test")
+			}
+			return h.getwd, nil
+		},
 		Git: func(ctx context.Context, args ...string) (string, error) {
 			cmd := exec.CommandContext(ctx, "git", args...)
 			cmd.Dir = h.dir
@@ -42,8 +57,6 @@ func (h *harness) run(args ...string) (string, string, int) {
 			return string(b), err
 		},
 	}
-	code := Run(context.Background(), e, args)
-	return out.String(), errb.String(), code
 }
 
 func (h *harness) ok(args ...string) string {
@@ -69,7 +82,7 @@ func (h *harness) git(args ...string) {
 func (h *harness) crew() string {
 	h.env["HC_TERMINAL_ID"] = "t1"
 	h.core.AddTerminal("t1", nil)
-	out := h.ok("init", "--title", "Checkout", "--lead-self", "--name", "pm", "--agent", "claude")
+	out := h.ok("init", "--title", "Checkout", "--lead-self", "--name", "pm", "--agent", "claude", "--no-courier")
 	id := regexp.MustCompile(`Crew ([a-z0-9]{6})`).FindStringSubmatch(out)
 	if id == nil {
 		h.t.Fatalf("init said %q", out)

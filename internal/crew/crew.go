@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	mrand "math/rand/v2"
 	"regexp"
 	"slices"
 	"sort"
@@ -46,6 +47,8 @@ type Crew struct {
 	Lead     string             `json:"lead"`
 	Members  map[string]*Member `json:"members"`
 	Leases   []Lease            `json:"leases,omitempty"`
+	Tasks    []Task             `json:"tasks,omitempty"`
+	NextTask int                `json:"next_task,omitempty"`
 	Segments int                `json:"segments"`
 	Created  time.Time          `json:"created"`
 	Closed   bool               `json:"closed,omitempty"`
@@ -59,6 +62,11 @@ type Member struct {
 	Mode     string    `json:"mode"`
 	Terminal string    `json:"terminal,omitempty"`
 	Joined   time.Time `json:"joined"`
+	// Set when baton started the agent: where and how, so revive can start it again.
+	Cwd   string `json:"cwd,omitempty"`
+	On    string `json:"on,omitempty"`
+	Model string `json:"model,omitempty"`
+	Base  string `json:"base,omitempty"` // the commit a worktree member branched from
 }
 
 // MemberNames returns the member names in order.
@@ -99,6 +107,11 @@ type IndexEntry struct {
 type Store struct {
 	Core hc.Core
 	Now  func() time.Time
+	// RemoteBaton is baton's path on other machines, for `baton outbox wait`; "baton" when empty.
+	RemoteBaton string
+	// Poll makes waits and couriers also re-check this often, for a core whose events they cannot hear
+	// (MAESTRO_HUB: reads go to the hub, but events come only from the local core).
+	Poll time.Duration
 }
 
 func (s *Store) now() time.Time {
@@ -114,7 +127,16 @@ var errStop = errors.New("stop")
 // fn returning errStop ends the update without writing.
 func update[T any](ctx context.Context, core hc.Core, name string, fn func(v *T, exists bool) error) (T, error) {
 	var zero T
-	for range 16 {
+	for attempt := range 64 {
+		if attempt > 0 {
+			// Writers that collided back off for a random while so they stop colliding.
+			backoff := time.Duration(mrand.Int64N(int64(time.Millisecond) << min(attempt, 6)))
+			select {
+			case <-time.After(backoff):
+			case <-ctx.Done():
+				return zero, ctx.Err()
+			}
+		}
 		d, err := core.DocGet(ctx, name)
 		if err != nil {
 			return zero, err
@@ -150,7 +172,8 @@ func get[T any](ctx context.Context, core hc.Core, name string) (T, bool, error)
 	return v, true, nil
 }
 
-func randomHex(n int) string {
+// randomHex makes crew ids and attachment keys. Tests replace it to get stable output.
+var randomHex = func(n int) string {
 	b := make([]byte, n)
 	rand.Read(b)
 	return hex.EncodeToString(b)[:n]
@@ -219,14 +242,21 @@ func (s *Store) Open(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return ix.open(), nil
+}
+
+func (ix index) open() []string {
 	var ids []string
 	for id, e := range ix.Crews {
 		if !e.Closed {
 			ids = append(ids, id)
 		}
 	}
-	sort.Slice(ids, func(i, j int) bool { return ix.Crews[ids[i]].Created.After(ix.Crews[ids[j]].Created) })
-	return ids, nil
+	sort.Slice(ids, func(i, j int) bool {
+		a, b := ix.Crews[ids[i]].Created, ix.Crews[ids[j]].Created
+		return a.After(b) || a.Equal(b) && ids[i] < ids[j]
+	})
+	return ids
 }
 
 // Resolve picks the crew for a command: the given id, else the open crew with a member at terminal,

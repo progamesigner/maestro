@@ -1,0 +1,207 @@
+{
+  "v": 1,
+  "token": "9b5eb2cb562c6ac3",
+  "me": "you",
+  "crews": [
+    {
+      "id": "6e6ceb",
+      "title": "Checkout revamp"
+    }
+  ],
+  "crew": {
+    "id": "6e6ceb",
+    "title": "Checkout revamp",
+    "goal": "Ship the new cart behind a flag",
+    "lead": "pm",
+    "created": "2026-12-13T10:00:00Z"
+  },
+  "members": [
+    {
+      "name": "design",
+      "agent": "pi",
+      "role": "design",
+      "mode": "shared",
+      "terminal": "t4",
+      "status": "idle",
+      "kind": "",
+      "msg": "",
+      "progress": null,
+      "lead": false,
+      "task": null,
+      "undelivered": 0,
+      "leases": 0
+    },
+    {
+      "name": "engineer",
+      "agent": "codex",
+      "role": "engineer",
+      "mode": "worktree",
+      "terminal": "t2",
+      "status": "gone",
+      "kind": "",
+      "msg": "",
+      "progress": null,
+      "lead": false,
+      "task": null,
+      "undelivered": 1,
+      "leases": 1
+    },
+    {
+      "name": "pm",
+      "agent": "claude",
+      "role": "lead",
+      "mode": "shared",
+      "terminal": "t1",
+      "status": "working",
+      "kind": "",
+      "msg": "planning tasks",
+      "progress": 40,
+      "lead": true,
+      "task": 1,
+      "undelivered": 1,
+      "leases": 0
+    },
+    {
+      "name": "qa",
+      "agent": "agy",
+      "role": "qa",
+      "mode": "readonly",
+      "terminal": "t3",
+      "status": "blocked",
+      "kind": "permission",
+      "msg": "run npm test",
+      "progress": null,
+      "lead": false,
+      "task": 4,
+      "undelivered": 1,
+      "leases": 0
+    }
+  ],
+  "needs_you": [
+    {
+      "type": "blocked",
+      "member": "qa",
+      "kind": "permission",
+      "msg": "run npm test"
+    },
+    {
+      "type": "post",
+      "seq": 4,
+      "from": "pm",
+      "text": "@you ship the cart behind a flag?"
+    },
+    {
+      "type": "idle",
+      "member": "design",
+      "since": "2026-12-13T10:30:00Z"
+    },
+    {
+      "type": "error",
+      "member": "engineer",
+      "msg": "terminal ended"
+    }
+  ],
+  "posts": [
+    {
+      "seq": 1,
+      "from": "pm",
+      "to": [
+        "engineer"
+      ],
+      "text": "@engineer the cart is yours",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:41:00Z"
+    },
+    {
+      "seq": 2,
+      "from": "pm",
+      "to": [
+        "you"
+      ],
+      "text": "@you which flag name?",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:41:00Z"
+    },
+    {
+      "seq": 3,
+      "from": "you",
+      "to": [
+        "pm"
+      ],
+      "text": "@pm cart_v2",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:41:00Z"
+    },
+    {
+      "seq": 4,
+      "from": "pm",
+      "to": [
+        "you"
+      ],
+      "text": "@you ship the cart behind a flag?",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:44:00Z"
+    },
+    {
+      "seq": 5,
+      "from": "pm",
+      "to": [
+        "qa"
+      ],
+      "text": "@qa Test plan for the cart",
+      "att": "a1b2c3d4",
+      "size": 926,
+      "at": "2026-12-13T10:44:00Z"
+    }
+  ],
+  "last_seq": 5,
+  "tasks": [
+    {
+      "id": 1,
+      "title": "Build the cart reducer",
+      "owner": "pm",
+      "state": "claimed",
+      "note": "",
+      "created": "2026-12-13T10:20:00Z",
+      "updated": "2026-12-13T10:20:00Z"
+    },
+    {
+      "id": 2,
+      "title": "Write the release note",
+      "owner": "",
+      "state": "open",
+      "note": "",
+      "created": "2026-12-13T10:20:00Z",
+      "updated": "2026-12-13T10:20:00Z"
+    },
+    {
+      "id": 3,
+      "title": "Review the flag rollout",
+      "owner": "pm",
+      "state": "done",
+      "note": "rollout looks safe",
+      "created": "2026-12-13T10:20:00Z",
+      "updated": "2026-12-13T10:25:00Z"
+    },
+    {
+      "id": 4,
+      "title": "Test the cart",
+      "owner": "qa",
+      "state": "claimed",
+      "note": "",
+      "created": "2026-12-13T10:25:00Z",
+      "updated": "2026-12-13T10:25:00Z"
+    }
+  ],
+  "leases": [
+    {
+      "glob": "src/ui/**",
+      "member": "engineer",
+      "expires": "2026-12-13T11:00:00Z"
+    }
+  ]
+}

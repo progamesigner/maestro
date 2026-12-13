@@ -1,0 +1,267 @@
+package crew
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/progamesigner/maestro/internal/hc"
+	"github.com/progamesigner/maestro/internal/hctest"
+)
+
+var updateGolden = flag.Bool("update", false, "rewrite testdata/snapshot.json")
+
+// golden is the repository-level fixture the panel tests against.
+const golden = "../../testdata/snapshot.json"
+
+// clock is a Store clock tests can move.
+type clock struct{ t time.Time }
+
+func (c *clock) now() time.Time { return c.t }
+
+func snapshotCrew(t *testing.T) (*Store, *hctest.Core, *Crew, *clock) {
+	t.Helper()
+	s, core, c := newCrew(t)
+	ck := &clock{t0}
+	s.Now = ck.now
+	for _, a := range []string{"t1", "t2", "t3"} {
+		core.Report(a, hc.AgentStatus{State: "working"}, t0)
+	}
+	return s, core, c, ck
+}
+
+func needs(snap *Snapshot) string {
+	var out []string
+	for _, n := range snap.NeedsYou {
+		switch n.Type {
+		case NeedPost:
+			out = append(out, fmt.Sprintf("post:%d", n.Seq))
+		default:
+			out = append(out, n.Type+":"+n.Member)
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+func TestSnapshotNeedsYou(t *testing.T) {
+	ctx := context.Background()
+	idle := hc.AgentStatus{State: "idle"}
+	for _, tc := range []struct {
+		name  string
+		setup func(s *Store, core *hctest.Core, c *Crew, ck *clock)
+		want  string
+	}{
+		{"all working", func(*Store, *hctest.Core, *Crew, *clock) {}, ""},
+		{"order is blocked, posts, idle, errors", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
+			core.Report("t1", hc.AgentStatus{State: "error", Msg: "crashed"}, t0)
+			core.Report("t2", idle, t0)
+			core.Report("t3", hc.AgentStatus{State: "blocked", Kind: "permission", Msg: "run npm test"}, t0)
+			s.Post(ctx, c, "pm", "@you ship it?")
+			ck.t = t0.Add(10 * time.Minute)
+		}, "blocked:qa post:1 idle:engineer error:pm"},
+		{"idle under 5 minutes is fine", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
+			core.Report("t2", idle, t0)
+			ck.t = t0.Add(4 * time.Minute)
+		}, ""},
+		{"exactly 5 minutes is not over", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
+			core.Report("t2", idle, t0)
+			ck.t = t0.Add(5 * time.Minute)
+		}, ""},
+		{"done for long counts as idle", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
+			core.Report("t2", hc.AgentStatus{State: "done"}, t0)
+			ck.t = t0.Add(6 * time.Minute)
+		}, "idle:engineer"},
+		{"idle with a claimed task is fine", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
+			core.Report("t2", idle, t0)
+			s.AddTask(ctx, c.ID, "pm", "cart", "engineer")
+			ck.t = t0.Add(time.Hour)
+		}, ""},
+		{"idle with undelivered posts is fine", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
+			core.Report("t2", idle, t0)
+			s.Post(ctx, c, "pm", "@engineer the cart")
+			ck.t = t0.Add(time.Hour)
+		}, ""},
+		{"a finished task frees the member", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
+			core.Report("t2", idle, t0)
+			s.AddTask(ctx, c.ID, "pm", "cart", "engineer")
+			s.FinishTask(ctx, c.ID, 1, "engineer", "")
+			ck.t = t0.Add(time.Hour)
+		}, "idle:engineer"},
+		{"gone terminal", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
+			core.Kill(ctx, "t2")
+		}, "error:engineer"},
+		{"terminal unknown to the core", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
+			s.Add(ctx, c.ID, Member{Name: "design", Terminal: "t9"})
+		}, "error:design"},
+		{"a member without a terminal needs nothing", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
+			s.Add(ctx, c.ID, Member{Name: "design"})
+		}, ""},
+		{"a post you answered is gone, a newer one stays", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
+			s.Post(ctx, c, "pm", "@you first?")
+			s.Post(ctx, c, "qa", "@you second?")
+			s.Post(ctx, c, You, "@pm yes")
+			s.Post(ctx, c, "pm", "@you third?")
+		}, "post:4"},
+		{"posts to all or others are not for you", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
+			s.Post(ctx, c, "pm", "@all standup")
+			s.Post(ctx, c, "pm", "@engineer go")
+		}, ""},
+		{"posts to you list oldest first", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
+			s.Post(ctx, c, "qa", "@you a")
+			s.Post(ctx, c, "pm", "@engineer @you b")
+		}, "post:1 post:2"},
+		{"several blocked sort by name", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
+			core.Report("t3", hc.AgentStatus{State: "blocked"}, t0)
+			core.Report("t2", hc.AgentStatus{State: "blocked"}, t0)
+		}, "blocked:engineer blocked:qa"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, core, c, ck := snapshotCrew(t)
+			tc.setup(s, core, c, ck)
+			snap, err := s.Snapshot(ctx, core, SnapshotOptions{Crew: c.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := needs(snap); got != tc.want {
+				t.Fatalf("needs_you = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSnapshotWithoutCrew(t *testing.T) {
+	core := hctest.New()
+	s := &Store{Core: core, Now: func() time.Time { return t0 }}
+	snap, err := s.Snapshot(context.Background(), core, SnapshotOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(snap)
+	for _, want := range []string{`"crew":null`, `"crews":[]`, `"members":[]`, `"needs_you":[]`, `"posts":[]`, `"tasks":[]`, `"leases":[]`, `"me":"you"`, `"last_seq":0`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("snapshot lacks %s: %s", want, b)
+		}
+	}
+	if snap.Token == "" {
+		t.Error("no token")
+	}
+	// A closed crew is not shown unless asked for by id.
+	c, _ := s.Init(context.Background(), "Old", "", You, nil)
+	before := snap.Token
+	s.Close(context.Background(), c.ID, You)
+	snap, _ = s.Snapshot(context.Background(), core, SnapshotOptions{})
+	if snap.Crew != nil || snap.Token == before {
+		t.Errorf("after close: crew %+v, token %s", snap.Crew, snap.Token)
+	}
+	if snap, _ = s.Snapshot(context.Background(), core, SnapshotOptions{Crew: c.ID}); snap.Crew == nil || snap.Crew.ID != c.ID {
+		t.Errorf("--crew on a closed crew: %+v", snap.Crew)
+	}
+}
+
+func TestSnapshotPicksAndLimits(t *testing.T) {
+	s, core, c, ck := snapshotCrew(t)
+	ctx := context.Background()
+	ck.t = t0.Add(time.Hour)
+	other, _ := s.Init(ctx, "Newer", "", You, nil)
+	for i := range 5 {
+		s.Post(ctx, c, "pm", fmt.Sprintf("@engineer %d", i))
+	}
+	snap, _ := s.Snapshot(ctx, core, SnapshotOptions{})
+	if snap.Crew.ID != other.ID || len(snap.Crews) != 2 || snap.Crews[0].ID != other.ID {
+		t.Fatalf("without a terminal it should show the newest crew: %+v %+v", snap.Crew, snap.Crews)
+	}
+	snap, _ = s.Snapshot(ctx, core, SnapshotOptions{Terminal: "t2", Posts: 2})
+	if snap.Crew.ID != c.ID || snap.Me != "engineer" {
+		t.Fatalf("t2 is engineer in %s: got %+v, me %s", c.ID, snap.Crew, snap.Me)
+	}
+	if len(snap.Posts) != 2 || snap.Posts[0].Seq != 4 || snap.Posts[1].Seq != 5 || snap.LastSeq != 5 {
+		t.Fatalf("posts %+v, last %d", snap.Posts, snap.LastSeq)
+	}
+	if m := snap.Members[0]; m.Name != "engineer" || m.Undelivered != 5 {
+		t.Fatalf("engineer = %+v", m)
+	}
+	if snap, _ = s.Snapshot(ctx, core, SnapshotOptions{Terminal: "t2", Member: "qa"}); snap.Me != "qa" {
+		t.Fatalf("MAESTRO_MEMBER should win: %s", snap.Me)
+	}
+}
+
+// TestSnapshotGolden pins the JSON the panel reads. Run `go test ./internal/crew -update` after a deliberate change.
+func TestSnapshotGolden(t *testing.T) {
+	keys := []string{"6e6ceb", "a1b2c3d4"}
+	defer func(f func(int) string) { randomHex = f }(randomHex)
+	randomHex = func(int) string { k := keys[0]; keys = keys[1:]; return k }
+	core := hctest.New()
+	ck := &clock{t0}
+	s := &Store{Core: core, Now: ck.now}
+	ctx := context.Background()
+	c, err := s.Init(ctx, "Checkout revamp", "Ship the new cart behind a flag", "pm", &Member{Name: "pm", Agent: "claude", Role: "lead", Terminal: "t1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []Member{
+		{Name: "engineer", Agent: "codex", Role: "engineer", Mode: Worktree, Terminal: "t2"},
+		{Name: "qa", Agent: "agy", Role: "qa", Mode: Readonly, Terminal: "t3"},
+		{Name: "design", Agent: "pi", Role: "design", Terminal: "t4"},
+	} {
+		if c, err = s.Add(ctx, c.ID, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ck.t = t0.Add(20 * time.Minute)
+	s.AddTask(ctx, c.ID, "pm", "Build the cart reducer", "pm")
+	s.AddTask(ctx, c.ID, "pm", "Write the release note", "")
+	s.AddTask(ctx, c.ID, "pm", "Review the flag rollout", "")
+	ck.t = t0.Add(25 * time.Minute)
+	s.AddTask(ctx, c.ID, "pm", "Test the cart", "qa")
+	s.FinishTask(ctx, c.ID, 3, "pm", "rollout looks safe")
+	s.Lease(ctx, c.ID, "engineer", "src/ui/**", 35*time.Minute)
+	ck.t = t0.Add(41 * time.Minute)
+	s.Post(ctx, c, "pm", "@engineer the cart is yours")
+	s.Post(ctx, c, "pm", "@you which flag name?")
+	s.Post(ctx, c, You, "@pm cart_v2")
+	ck.t = t0.Add(44 * time.Minute)
+	s.Post(ctx, c, "pm", "@you ship the cart behind a flag?")
+	s.Post(ctx, c, "pm", "@qa Test plan for the cart\n"+strings.Repeat("Check every step. ", 50))
+
+	progress := 40
+	core.Report("t1", hc.AgentStatus{State: "working", Msg: "planning tasks", Progress: &progress}, t0.Add(40*time.Minute))
+	core.Report("t2", hc.AgentStatus{State: "working"}, t0.Add(41*time.Minute))
+	core.Kill(ctx, "t2")
+	core.Report("t3", hc.AgentStatus{State: "blocked", Kind: "permission", Msg: "run npm test"}, t0.Add(43*time.Minute))
+	core.Report("t4", hc.AgentStatus{State: "idle"}, t0.Add(30*time.Minute))
+	ck.t = t0.Add(45 * time.Minute)
+
+	snap, err := s.Snapshot(ctx, core, SnapshotOptions{Terminal: "t0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := json.MarshalIndent(snap, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = append(got, '\n')
+	if *updateGolden {
+		if err := os.MkdirAll("../../testdata", 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(golden, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatalf("%v (run with -update to create it)", err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("snapshot differs from %s (run with -update if the change is deliberate):\n%s", golden, got)
+	}
+	if n := needs(snap); n != "blocked:qa post:4 idle:design error:engineer" {
+		t.Fatalf("needs_you = %s", n)
+	}
+}

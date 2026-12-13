@@ -81,7 +81,7 @@ The lead has a baton mark next to its name. A member with undelivered posts show
 
 ### Empty and error states
 
-- No crew: a short explanation, "Start a crew", and two starting shapes: "Pair" (a lead and an implementer) and "Trio" (lead, implementer, reviewer).
+- No crew: a short explanation, "Start a crew", and two starting shapes: "Pair" (a lead and an implementer) and "Trio" (lead, implementer, reviewer). Both run `baton init --shape pair|trio --title T --goal G`, which starts the agents and posts the goal to the lead.
 - Several crews: a switcher in the header.
 - `baton` missing or the core unreachable: one line saying which, with the command that fixes it. The panel never shows a stack trace.
 
@@ -95,7 +95,7 @@ baton wait --changed TOKEN [--crew ID] [--timeout 25s]   prints the new token; e
 baton cue / tutti / pass / task / add / kill / revive …  every action
 ```
 
-The panel loop: snapshot, then `wait --changed <token>`, then snapshot again. Actions run `baton` and then take a fresh snapshot at once.
+The panel loop: snapshot, then `wait --changed <token>`, then snapshot again. When `wait` times out (exit 3), the panel also takes a fresh snapshot rather than waiting again on the same token, because some changes come from time alone: an idle member passing 5 minutes, or a lease expiring. Actions run `baton` and then take a fresh snapshot at once.
 
 ### Snapshot format (version 1)
 
@@ -131,16 +131,16 @@ The panel loop: snapshot, then `wait --changed <token>`, then snapshot again. Ac
   ],
   "needs_you": [
     { "type": "blocked", "member": "qa", "kind": "permission", "msg": "run npm test" },
-    { "type": "post", "seq": 12, "from": "pm", "text": "ship the cart behind a flag?" },
+    { "type": "post", "seq": 12, "from": "pm", "text": "@you ship the cart behind a flag?" },
     { "type": "idle", "member": "design", "since": "2026-12-13T10:30:00Z" },
     { "type": "error", "member": "engineer", "msg": "terminal ended" }
   ],
   "posts": [
-    { "seq": 12, "from": "pm", "to": ["you"], "text": "ship the cart behind a flag?", "att": "", "size": 0, "at": "2026-12-13T10:44:00Z" }
+    { "seq": 12, "from": "pm", "to": ["you"], "text": "@you ship the cart behind a flag?", "att": "", "size": 0, "at": "2026-12-13T10:44:00Z" }
   ],
   "last_seq": 12,
   "tasks": [
-    { "id": 4, "title": "Test the cart", "owner": "qa", "state": "claimed", "created": "2026-12-13T10:20:00Z", "updated": "2026-12-13T10:25:00Z" }
+    { "id": 4, "title": "Test the cart", "owner": "qa", "state": "claimed", "note": "", "created": "2026-12-13T10:20:00Z", "updated": "2026-12-13T10:25:00Z" }
   ],
   "leases": [{ "glob": "src/ui/**", "member": "engineer", "expires": "2026-12-13T11:00:00Z" }]
 }
@@ -154,4 +154,7 @@ Rules:
 - `undelivered` counts posts addressed to that member after its delivery cursor.
 - `needs_you` is already sorted: blocked, then posts to `you` that are newer than the newest post from `you`, then members idle or done for over 5 minutes with no claimed task and nothing undelivered, then gone or error members.
 - `posts` holds the newest `--posts` posts (default 100), oldest first; long posts keep their summary and `att` key, and `baton read N` returns the body.
+- Post `text` keeps its leading mentions (`@you …`), as stored; `to` lists the recipients separately.
+- `tasks` lists every task in id order. `state` is `open`, `claimed` or `done`; `owner` is `""` while a task is open. `note` is what came of it, given with `baton task done N --note TEXT`, and `""` when there is none.
+- `token` changes whenever the index, the crew document, the log, the delivery cursors or any member's status record (word, kind, msg, progress) changes.
 - Times are RFC 3339 in UTC.
