@@ -142,6 +142,9 @@ func TestSpawnRemote(t *testing.T) {
 	if r.Spec.On != "box" || r.Spec.Cwd != "/srv/shop" || !strings.HasPrefix(r.Address, "box/") {
 		t.Fatalf("run = %+v", r)
 	}
+	if e := r.Spec.Env; e["MAESTRO_OUTBOX"] != "1" || e["MAESTRO_MEMBER"] != "qa" || e["MAESTRO_CREW"] == "" {
+		t.Errorf("remote env = %v", e)
+	}
 	h.repo(true)
 	h.core.ExecFunc = func(ctx context.Context, s hc.ExecSpec) (hc.ExecResult, error) {
 		ons = append(ons, s.On)

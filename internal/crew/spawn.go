@@ -14,13 +14,19 @@ import (
 // LabelRole carries a spawned member's role.
 const LabelRole = "maestro.role"
 
-// modelFlags maps each agent baton can start to the flag that picks its model.
-var modelFlags = map[string]string{"claude": "--model", "codex": "--model", "agy": "--model", "pi": "--model"}
+// agentFlags maps each agent baton can start to the flag that picks its model and the flag, if any,
+// that must precede an initial prompt for the session to stay interactive (agy takes no positional prompt).
+var agentFlags = map[string]struct{ model, prompt string }{
+	"claude": {"--model", ""},
+	"codex":  {"--model", ""},
+	"agy":    {"--model", "-i"},
+	"pi":     {"--model", ""},
+}
 
 // Agents lists the agents baton can start.
 func Agents() []string {
-	out := make([]string, 0, len(modelFlags))
-	for a := range modelFlags {
+	out := make([]string, 0, len(agentFlags))
+	for a := range agentFlags {
 		out = append(out, a)
 	}
 	slices.Sort(out)
@@ -29,13 +35,16 @@ func Agents() []string {
 
 // AgentArgv is the command line that starts an agent with its first message.
 func AgentArgv(agent, model, brief string) ([]string, error) {
-	flag, ok := modelFlags[agent]
+	flags, ok := agentFlags[agent]
 	if !ok {
 		return nil, fmt.Errorf("baton cannot start agent %q; known agents: %s", agent, strings.Join(Agents(), ", "))
 	}
 	argv := []string{agent}
 	if model != "" {
-		argv = append(argv, flag, model)
+		argv = append(argv, flags.model, model)
+	}
+	if flags.prompt != "" {
+		argv = append(argv, flags.prompt)
 	}
 	return append(argv, brief), nil
 }
@@ -153,7 +162,7 @@ func terminalName(ctx context.Context, t hc.Terminals, crewID string, m *Member)
 }
 
 // Start runs a member's agent in a new terminal with brief as its first message, and sets m.Terminal.
-// A non-empty hub is passed on as MAESTRO_HUB.
+// A non-empty hub is passed on as MAESTRO_HUB; a member on another machine also gets MAESTRO_OUTBOX=1.
 func Start(ctx context.Context, t hc.Terminals, crewID string, m *Member, hub, brief string) error {
 	argv, err := AgentArgv(m.Agent, m.Model, brief)
 	if err != nil {
@@ -166,6 +175,9 @@ func Start(ctx context.Context, t hc.Terminals, crewID string, m *Member, hub, b
 	env := map[string]string{"MAESTRO_CREW": crewID, "MAESTRO_MEMBER": m.Name}
 	if hub != "" {
 		env["MAESTRO_HUB"] = hub
+	}
+	if m.On != "" {
+		env["MAESTRO_OUTBOX"] = "1" // a remote member's writes go to an outbox that the hub drains
 	}
 	labels := map[string]string{LabelCrew: crewID, LabelMember: m.Name}
 	if m.Role != "" {
