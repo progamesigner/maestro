@@ -64,7 +64,7 @@ const usage = `baton leads a Maestro crew of coding agents in herdr.
   baton revive NAME            start a killed member again
   baton remove NAME            drop a member; end its terminal if baton started it
   baton diff NAME [--stat]     what a member changed in its folder
-  baton peek NAME [--lines 40] [--json]   a member's recent screen
+  baton peek NAME [--lines 40] [--json]   a member's recent screen (at most 2000 lines)
   baton cue "@name text"       post to members; @all or @you work too
   baton tutti "text"           post to everyone
   baton read [N] [--me] [--since N] [--json]

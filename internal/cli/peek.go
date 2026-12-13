@@ -23,20 +23,34 @@ func (r *runner) peek(args []string) error {
 	if *n < 1 {
 		return errors.New("--lines must be at least 1")
 	}
+	*n = min(*n, maxPeekLines)
 	if m.Terminal == "" {
 		return fmt.Errorf("%s has no terminal", m.Name)
 	}
-	addr := r.reach(c, m)
+	addr, owner, err := r.reach(c, m)
+	if err != nil {
+		return err
+	}
 	t, err := r.core.Get(r.ctx, addr)
 	var he *hc.Error
-	if (errors.As(err, &he) && he.Kind == "not_found") || (err == nil && t.State != "live") {
+	notFound := errors.As(err, &he) && he.Kind == "not_found"
+	switch {
+	case notFound && !owner:
+		return fmt.Errorf("cannot reach %s at %s from this machine: %v; peek from the hub", m.Name, addr, err)
+	case notFound || (err == nil && t.State != "live"):
 		if m.Cwd == "" {
 			return fmt.Errorf("%s is gone (%s ended); restart its agent yourself", m.Name, m.Terminal)
 		}
 		return fmt.Errorf("%s is gone (%s ended); start it again with baton revive %s", m.Name, m.Terminal, m.Name)
-	}
-	if err != nil {
+	case err != nil:
 		return err
+	}
+	// Only show a terminal that says it is this member, so a wrong address never reveals someone else's screen.
+	if t.Labels[crew.LabelCrew] != c.ID || t.Labels[crew.LabelMember] != m.Name {
+		if t.Labels[crew.LabelCrew] == "" && t.Labels[crew.LabelMember] == "" {
+			return fmt.Errorf("%s at %s carries no maestro labels (labeling it may have failed when it joined); not showing it", m.Name, addr)
+		}
+		return fmt.Errorf("%s belongs to %s of crew %s, not to %s; not showing it", addr, t.Labels[crew.LabelMember], t.Labels[crew.LabelCrew], m.Name)
 	}
 	text, err := r.core.Read(r.ctx, addr, *n)
 	if err != nil {
@@ -72,19 +86,23 @@ func lastLines(text string, n int) []string {
 	return lines
 }
 
-// reach turns a member's terminal address, which is relative to the hub, into one this machine's core can use.
-// Off the hub, a member on this machine is a local tN, and a member on the hub is <hub>/tN.
-func (r *runner) reach(c *crew.Crew, m *crew.Member) string {
+// maxPeekLines bounds how much history peek asks the core for.
+const maxPeekLines = 2000
+
+// reach turns a member's terminal address, which is relative to the hub, into one this machine's core can use,
+// and says whether that core owns the terminal. Off the hub, only a member on this member's own machine (a local
+// tN) and a hub member with MAESTRO_HUB set (<hub>/tN) can be named surely; anything else is refused.
+func (r *runner) reach(c *crew.Crew, m *crew.Member) (addr string, owner bool, err error) {
 	hub := r.Getenv("MAESTRO_HUB")
 	if hub == "" && r.Getenv("MAESTRO_OUTBOX") != "1" {
-		return m.Terminal
+		return m.Terminal, true, nil
 	}
 	machine := crew.MachineOf(m.Terminal)
 	if me := c.Members[r.me(c)]; me != nil && machine != "" && crew.MachineOf(me.Terminal) == machine {
-		return strings.TrimPrefix(m.Terminal, machine+"/")
+		return strings.TrimPrefix(m.Terminal, machine+"/"), true, nil
 	}
 	if machine == "" && hub != "" {
-		return hub + "/" + m.Terminal
+		return hub + "/" + m.Terminal, false, nil
 	}
-	return m.Terminal
+	return "", false, fmt.Errorf("cannot see %s's screen from this machine; peek from the hub, or set MAESTRO_HUB", m.Name)
 }
