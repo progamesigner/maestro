@@ -115,7 +115,29 @@ Narrow, it docks as a sidebar with tabs: Crew, Board, Tasks. Wide, it shows thre
 
 ## Install
 
-Planned. The mod is one folder under `~/.config/herdr-app/mods/maestro/`, holding `main.js`, `mod.json` and `bin/baton-<os>-<arch>`. At run time Maestro touches only that folder, its `maestro-*` documents, the terminals it starts and herdr's worktree folder. Removing the folder and running `baton close --cleanup` on open crews removes everything it made.
+The mod is one folder, `~/.config/herdr-app/mods/maestro/` (under `$XDG_CONFIG_HOME` when that is set), holding `main.js`, `mod.json`, `bin/baton` for this machine and `bin/baton-<os>-<arch>` for every platform. At run time Maestro touches only that folder, its `maestro-*` documents, the terminals it starts and herdr's worktree folder. Removing the folder and running `baton close --cleanup` on open crews removes everything it made.
+
+From a checkout:
+
+```sh
+make            # static builds for linux and darwin, amd64 and arm64, into mod/bin/
+make install    # mod/bin/baton-<os>-<arch> mod install
+make link       # the same with --link, for working on the mod
+```
+
+`make` stamps each build with `git describe`, which `baton version` prints.
+
+`baton mod install` copies the `mod/` folder into place and puts the build for this machine at `bin/baton`. It finds `mod/` next to the `bin/` folder it runs from, or at the top of the repository; `--from DIR` names another one, and `--dir DIR` installs somewhere else. A reinstall replaces the whole folder. With `--link` the mod folder becomes a symlink to the checkout's `mod/`, and `mod/bin/baton` a link to the matching build, so a new `make` takes effect without reinstalling. `baton mod uninstall` removes the folder, or only the link.
+
+Both commands refuse to replace or remove a folder unless its `mod.json` is named `maestro`, so they never touch another mod.
+
+To put `baton` on another machine that this core has added with `hc machine add`:
+
+```sh
+baton install-remote laptop
+```
+
+It runs `uname -sm` there through `hc`, picks the matching build, writes it to `~/.local/bin/baton` with `file.write`, makes it executable and runs `baton version` there to check it.
 
 ## Development
 

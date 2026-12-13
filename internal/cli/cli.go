@@ -65,6 +65,10 @@ const usage = `baton leads a Maestro crew of coding agents in herdr.
   baton unlease [GLOB]         drop one lease, or all of yours
   baton lease check --staged   used by the pre-commit hook
   baton hook install|uninstall
+  baton mod install [--dir D] [--link] [--from MOD]  install the herdr-app mod
+  baton mod uninstall [--dir D]
+  baton install-remote MACHINE [--from MOD]  copy baton to MACHINE's ~/.local/bin
+  baton version
 
 Every command takes --crew ID; otherwise MAESTRO_CREW, then the crew this terminal belongs to,
 then the only open crew. MAESTRO_HUB sends everything to the core on that machine.
@@ -90,6 +94,9 @@ var commands = map[string]func(r *runner, args []string) error{
 	"unlease": (*runner).unlease,
 }
 
+// offline maps each command that runs without a core. Files add theirs in init.
+var offline = map[string]func(r *runner, args []string) error{}
+
 // Run executes one baton command and returns its exit code.
 func Run(ctx context.Context, e Env, args []string) int {
 	r := &runner{Env: e, ctx: ctx}
@@ -103,6 +110,9 @@ func Run(ctx context.Context, e Env, args []string) int {
 	}
 	if cmd == "lease" && len(rest) > 0 && rest[0] == "check" {
 		return r.leaseCheck(rest[1:])
+	}
+	if run, ok := offline[cmd]; ok {
+		return r.report(run(r, rest))
 	}
 	run, ok := commands[cmd]
 	if !ok {
