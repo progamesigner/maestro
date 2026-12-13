@@ -9,7 +9,7 @@ Maestro has two parts:
 
 The names come from an orchestra. The maestro does not play; it reads the score and cues each player. The baton is also a relay baton: `baton pass` hands the lead to someone else.
 
-> Status: design. The `baton` CLI is being built on a branch; nothing here is released yet.
+> Status: early. `baton` can start a crew, add members, post and deliver, read, pass the lead, take leases and install the git hook. The courier, `baton wait`, worktrees, remote outboxes and the panel come next. Nothing is released yet.
 
 ## How it works
 
@@ -68,15 +68,15 @@ Each member works in one of three modes:
 
 Leases are advisory while an agent edits. They are enforced when it commits.
 
-`baton hook install` adds a `pre-commit` hook to the repository. The hook runs `baton lease check --staged`, which reads the staged paths (`git diff --cached --name-only -z`) and rejects the commit when a path is leased by another live member. Each member terminal gets `MAESTRO_CREW` and `MAESTRO_MEMBER` when `baton` starts it, so the hook knows who is committing. Outside a crew (no `MAESTRO_CREW`), the hook does nothing, so it does not get in your own way.
+`baton hook install` adds a `pre-commit` hook to the repository. The hook runs `baton lease check --staged`, which reads the staged paths (`git diff --cached --name-only -z`) and rejects the commit when a path is leased by another live member. The hook knows who is committing from the terminal it runs in (`HC_TERMINAL_ID`), or from `MAESTRO_MEMBER` when that is set. A commit from a terminal that is not in the crew, or from outside herdr, goes through unchecked, so the hook does not get in your own way. If herdr-core cannot be reached, the hook warns and lets the commit through.
 
 Details that matter:
 
 - An existing `pre-commit` hook is kept. `baton` renames it to `pre-commit.maestro-prev` and calls it first. If `core.hooksPath` is set (Husky and similar tools), `baton hook install` prints the line to add to that hook instead of changing it.
 - Worktrees share the repository's hooks folder, so one install covers every worktree. In `worktree` mode the check passes, because each member commits only its own tree.
 - A shared checkout also shares one index, so one agent can stage another's files. The hook checks every staged path, not only the ones the committer edited.
-- `git commit --no-verify` skips the hook. To catch that, `baton` can also install a `pre-push` hook that checks the commits being pushed against the leases held when they were made.
-- For Claude Code, `baton hook install --claude` adds a `PreToolUse` hook that checks leases before `Edit` and `Write`, so a conflict is caught before the edit rather than at commit time. Other agents get only the git hooks.
+- `git commit --no-verify` skips the hook. A planned `pre-push` hook will check the commits being pushed against the leases held when they were made.
+- Planned: for Claude Code, `baton hook install --claude` will add a `PreToolUse` hook that checks leases before `Edit` and `Write`, so a conflict is caught before the edit rather than at commit time. Other agents get only the git hooks.
 
 ## Several machines
 
@@ -92,22 +92,22 @@ A crew lives on one core, its hub: the machine where it was created. Members can
 
 ## Command line
 
-Planned; names may change while the CLI is built.
+Commands marked * are not built yet.
 
 ```text
-baton init [--lead-self] --title T [--goal G]
-baton add NAME --agent claude|codex|agy|pi… [--role R] [--mode shared|worktree|readonly] [--on MACHINE]
+baton init --title T [--goal G] [--lead-self --name N --agent A]
+baton add NAME --agent A [--role R] [--mode shared|worktree|readonly] [--terminal T]
 baton cue "@a @b text"        baton tutti "text"
-baton read [N] [--me] [--since N]     baton wait [--since N]
+baton read [N] [--me] [--since N] [--json]
 baton status                  baton pass NAME
-baton task add|claim|done     baton lease GLOB [--ttl D]    baton unlease GLOB
-baton hook install [--claude] baton lease check --staged
-baton diff NAME               baton kill NAME   baton revive NAME
-baton courier                 baton outbox wait
-baton close [--cleanup]       baton snapshot --json
+baton lease GLOB [--ttl D]    baton unlease [GLOB]
+baton hook install|uninstall  baton lease check --staged
+baton wait [--since N] *      baton courier *          baton outbox wait *
+baton task add|claim|done *   baton diff NAME *        baton kill|revive NAME *
+baton close [--cleanup] *     baton snapshot --json *
 ```
 
-Agents learn the commands from their first brief and from `baton help`. Maestro does not write to any agent's own configuration (`~/.claude`, `~/.codex`, `~/.gemini` and so on).
+Every command takes `--crew ID`. Without it, `baton` uses `MAESTRO_CREW`, then the crew whose member runs in this terminal, then the only open crew. It acts as `MAESTRO_MEMBER`, else the member at this terminal, else you. Agents learn the commands from their first brief and from `baton help`. Maestro does not write to any agent's own configuration (`~/.claude`, `~/.codex`, `~/.gemini` and so on).
 
 ## The panel
 
@@ -126,4 +126,4 @@ CGO_ENABLED=0 go build ./cmd/baton
 go test ./...
 ```
 
-`baton` talks to herdr-core by starting `hc connect`, which speaks JSON-RPC on standard input and output, so it does not depend on the core's socket protocol. Tests run against an in-memory fake of the core. End-to-end tests run a real core in its own `HC_SESSION` with scratch XDG paths, so they never touch your running session.
+`baton` talks to herdr-core by starting `hc connect`, which speaks JSON-RPC on standard input and output, so it does not depend on the core's socket protocol. Unit tests run against an in-memory fake of the core. End-to-end checks run a real core in its own `HC_SESSION` with scratch XDG paths, so they never touch your running session; stop that core with `hc server stop` when done.

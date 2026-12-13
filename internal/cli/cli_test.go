@@ -1,0 +1,248 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/progamesigner/maestro/internal/hc"
+	"github.com/progamesigner/maestro/internal/hctest"
+)
+
+type harness struct {
+	t    *testing.T
+	core *hctest.Core
+	env  map[string]string
+	dir  string
+}
+
+func newHarness(t *testing.T) *harness {
+	return &harness{t: t, core: hctest.New(), env: map[string]string{}, dir: t.TempDir()}
+}
+
+func (h *harness) run(args ...string) (string, string, int) {
+	h.t.Helper()
+	var out, errb bytes.Buffer
+	e := Env{
+		Getenv: func(k string) string { return h.env[k] },
+		Stdout: &out, Stderr: &errb, Executable: "/opt/maestro/bin/baton",
+		Now:  func() time.Time { return time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC) },
+		Dial: func(context.Context, string) (hc.Core, func(), error) { return h.core, func() {}, nil },
+		Git: func(ctx context.Context, args ...string) (string, error) {
+			cmd := exec.CommandContext(ctx, "git", args...)
+			cmd.Dir = h.dir
+			b, err := cmd.Output()
+			return string(b), err
+		},
+	}
+	code := Run(context.Background(), e, args)
+	return out.String(), errb.String(), code
+}
+
+func (h *harness) ok(args ...string) string {
+	h.t.Helper()
+	out, errs, code := h.run(args...)
+	if code != 0 {
+		h.t.Fatalf("baton %s: exit %d: %s", strings.Join(args, " "), code, errs)
+	}
+	return out
+}
+
+func (h *harness) git(args ...string) {
+	h.t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = h.dir
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+	if b, err := cmd.CombinedOutput(); err != nil {
+		h.t.Fatalf("git %v: %v\n%s", args, err, b)
+	}
+}
+
+// crew starts a crew led by pm at t1, with engineer at t2.
+func (h *harness) crew() string {
+	h.env["HC_TERMINAL_ID"] = "t1"
+	out := h.ok("init", "--title", "Checkout", "--lead-self", "--name", "pm", "--agent", "claude")
+	id := regexp.MustCompile(`Crew ([a-z0-9]{6})`).FindStringSubmatch(out)
+	if id == nil {
+		h.t.Fatalf("init said %q", out)
+	}
+	h.ok("add", "engineer", "--agent", "codex", "--terminal", "t2")
+	h.core.Statuses = map[string]string{"t1": "working", "t2": "idle"}
+	return id[1]
+}
+
+func TestCueReadAndStatus(t *testing.T) {
+	h := newHarness(t)
+	h.crew()
+	out := h.ok("cue", "@engineer", "the", "cart", "is", "yours")
+	if out != "Posted #1. Delivered to engineer.\n" {
+		t.Fatalf("cue said %q", out)
+	}
+	if sent := h.core.SentTo("t2"); len(sent) != 1 || sent[0] != "[maestro #1 from pm] @engineer the cart is yours" {
+		t.Fatalf("typed %q", sent)
+	}
+	h.env["HC_TERMINAL_ID"] = "t2"
+	if out := h.ok("tutti", "done with the cart"); !strings.Contains(out, "Waiting: pm (working)") {
+		t.Fatalf("tutti said %q", out)
+	}
+	list := h.ok("read")
+	if !strings.Contains(list, "#1 from pm") || !strings.Contains(list, "#2 from engineer] @all done") {
+		t.Fatalf("read = %q", list)
+	}
+	st := h.ok("status")
+	for _, want := range []string{"Checkout (crew ", "led by pm", "engineer  codex", "idle", "working"} {
+		if !strings.Contains(st, want) {
+			t.Errorf("status lacks %q:\n%s", want, st)
+		}
+	}
+}
+
+func TestLongPostReadsByNumber(t *testing.T) {
+	h := newHarness(t)
+	h.crew()
+	body := "@engineer plan\n" + strings.Repeat("x", 800)
+	h.ok("cue", body)
+	typed := h.core.SentTo("t2")[0]
+	if strings.Contains(typed, "xxxx") || !strings.Contains(typed, "Read it: baton read 1") {
+		t.Fatalf("typed %q", typed)
+	}
+	if out := h.ok("read", "1"); !strings.HasSuffix(out, body+"\n") {
+		t.Fatalf("read 1 = %q", out)
+	}
+}
+
+func TestPassNotifiesTheNewLead(t *testing.T) {
+	h := newHarness(t)
+	h.crew()
+	h.env["HC_TERMINAL_ID"] = "t2"
+	if _, errs, code := h.run("pass", "engineer"); code == 0 || !strings.Contains(errs, "only the lead") {
+		t.Fatalf("engineer took the baton: %d %s", code, errs)
+	}
+	h.env["HC_TERMINAL_ID"] = "t1"
+	if out := h.ok("pass", "engineer"); out != "engineer now leads crew "+strings.Fields(h.ok("status"))[2][:6]+".\n" {
+		t.Fatalf("pass said %q", out)
+	}
+	if sent := h.core.SentTo("t2"); len(sent) != 1 || !strings.Contains(sent[0], "You lead this crew now") {
+		t.Fatalf("new lead got %q", sent)
+	}
+}
+
+func TestLeaseBlocksStagedCommit(t *testing.T) {
+	h := newHarness(t)
+	h.crew()
+	h.git("init", "-q")
+	os.MkdirAll(filepath.Join(h.dir, "src/ui"), 0o755)
+	os.WriteFile(filepath.Join(h.dir, "src/ui/cart.tsx"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(h.dir, "README.md"), []byte("x"), 0o644)
+	h.git("add", ".")
+
+	h.env["HC_TERMINAL_ID"] = "t2"
+	h.ok("lease", "src/ui/**", "--ttl", "2h")
+	if _, _, code := h.run("lease", "check", "--staged"); code != 0 {
+		t.Fatal("the holder was blocked")
+	}
+	h.env["HC_TERMINAL_ID"] = "t1"
+	_, errs, code := h.run("lease", "check", "--staged")
+	if code != 1 || !strings.Contains(errs, "src/ui/cart.tsx  (engineer holds src/ui/** until") || strings.Contains(errs, "README.md") {
+		t.Fatalf("pm check: %d %s", code, errs)
+	}
+	// A terminal outside the crew, or no herdr at all, is never blocked.
+	h.env["HC_TERMINAL_ID"] = "t9"
+	if _, _, code := h.run("lease", "check", "--staged"); code != 0 {
+		t.Fatal("blocked a terminal outside the crew")
+	}
+	delete(h.env, "HC_TERMINAL_ID")
+	if _, _, code := h.run("lease", "check", "--staged"); code != 0 {
+		t.Fatal("blocked a commit outside herdr")
+	}
+	h.env["HC_TERMINAL_ID"] = "t2"
+	if out := h.ok("unlease"); out != "Dropped 1 lease(s).\n" {
+		t.Fatalf("unlease said %q", out)
+	}
+	h.env["HC_TERMINAL_ID"] = "t1"
+	if _, _, code := h.run("lease", "check", "--staged"); code != 0 {
+		t.Fatal("blocked after the lease was dropped")
+	}
+}
+
+func TestHookInstallKeepsExistingHook(t *testing.T) {
+	h := newHarness(t)
+	h.git("init", "-q")
+	hooks := filepath.Join(h.dir, ".git", "hooks")
+	os.MkdirAll(hooks, 0o755)
+	mine := "#!/bin/sh\necho mine\n"
+	os.WriteFile(filepath.Join(hooks, "pre-commit"), []byte(mine), 0o755)
+
+	out := h.ok("hook", "install")
+	if !strings.Contains(out, "Kept your pre-commit hook") {
+		t.Fatalf("install said %q", out)
+	}
+	script, _ := os.ReadFile(filepath.Join(hooks, "pre-commit"))
+	if !strings.Contains(string(script), "baton='/opt/maestro/bin/baton'") || !strings.Contains(string(script), "pre-commit.maestro-prev") {
+		t.Fatalf("hook = %s", script)
+	}
+	if info, _ := os.Stat(filepath.Join(hooks, "pre-commit")); info.Mode()&0o100 == 0 {
+		t.Fatal("hook is not executable")
+	}
+	if out := h.ok("hook", "install"); strings.Contains(out, "Kept") {
+		t.Fatal("reinstall moved its own hook aside")
+	}
+	h.ok("hook", "uninstall")
+	if got, _ := os.ReadFile(filepath.Join(hooks, "pre-commit")); string(got) != mine {
+		t.Fatalf("restored hook = %q", got)
+	}
+}
+
+func TestHookRunsTheCheckAndChains(t *testing.T) {
+	h := newHarness(t)
+	h.git("init", "-q")
+	hooks := filepath.Join(h.dir, ".git", "hooks")
+	os.MkdirAll(hooks, 0o755)
+	log := filepath.Join(h.dir, "ran")
+	os.WriteFile(filepath.Join(hooks, "pre-commit"), []byte("#!/bin/sh\necho prev >> "+log+"\n"), 0o755)
+	// A stand-in baton that records how the hook called it.
+	fake := filepath.Join(h.dir, "baton")
+	os.WriteFile(fake, []byte("#!/bin/sh\necho \"baton $*\" >> "+log+"\nexit 1\n"), 0o755)
+	h.ok("hook", "install")
+	script := filepath.Join(hooks, "pre-commit")
+	b, _ := os.ReadFile(script)
+	os.WriteFile(script, []byte(strings.Replace(string(b), "'/opt/maestro/bin/baton'", shellQuote(fake), 1)), 0o755)
+
+	err := exec.Command(script).Run()
+	got, _ := os.ReadFile(log)
+	if err == nil || string(got) != "prev\nbaton lease check --staged\n" {
+		t.Fatalf("hook err = %v, ran:\n%s", err, got)
+	}
+}
+
+func TestHookRespectsHooksPath(t *testing.T) {
+	h := newHarness(t)
+	h.git("init", "-q")
+	h.git("config", "core.hooksPath", ".husky")
+	out := h.ok("hook", "install")
+	if !strings.Contains(out, ".husky") || !strings.Contains(out, "'/opt/maestro/bin/baton' lease check --staged || exit 1") {
+		t.Fatalf("install said %q", out)
+	}
+	if _, err := os.Stat(filepath.Join(h.dir, ".git", "hooks", "pre-commit")); err == nil {
+		t.Fatal("wrote a hook git will not run")
+	}
+}
+
+func TestUnknownCommandAndHelp(t *testing.T) {
+	h := newHarness(t)
+	if _, _, code := h.run("frobnicate"); code != 2 {
+		t.Fatal("unknown command did not exit 2")
+	}
+	if out := h.ok("help"); !strings.Contains(out, "baton cue") {
+		t.Fatal("help lacks commands")
+	}
+	if _, errs, code := h.run("status"); code != 1 || !strings.Contains(errs, "no crew is open") {
+		t.Fatalf("status without a crew: %d %s", code, errs)
+	}
+}
