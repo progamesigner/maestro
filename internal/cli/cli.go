@@ -63,8 +63,8 @@ const usage = `baton leads a Maestro crew of coding agents in herdr.
   baton pass NAME              hand the lead to NAME (or you)
   baton lease GLOB [--ttl 1h]  reserve paths in a shared checkout
   baton unlease [GLOB]         drop one lease, or all of yours
-  baton lease check --staged   used by the pre-commit hook
-  baton hook install|uninstall
+  baton lease check --staged|--push|--tool   used by the git and Claude Code hooks
+  baton hook install|uninstall [--claude]   git hooks, or with --claude the Claude Code hook
 
 Every command takes --crew ID; otherwise MAESTRO_CREW, then the crew this terminal belongs to,
 then the only open crew. MAESTRO_HUB sends everything to the core on that machine.
