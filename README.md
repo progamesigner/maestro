@@ -62,7 +62,7 @@ Claude Code's own agent teams fix the lead when the team starts and do not allow
 
 Each member works in one of three modes:
 
-- `shared`: everyone edits the same checkout. Before changing files, a member takes a lease on them: `baton lease 'src/ui/**' --ttl 1h`.
+- `shared`: everyone edits the same checkout. Before changing files, a member takes a lease on them: `baton lease 'src/ui/**' --ttl 1h`. Paths are relative to the repository root. `**` stands for any number of folders, none included, so `src/ui/**` covers `src/ui` itself and everything under it; `*`, `?` and `[...]` stay within one folder name. A path without wildcards, such as `src/ui`, covers that file or everything under that folder. A path outside the repository is never covered.
 - `worktree`: each member gets its own `git worktree` at `<repo>/.worktrees/maestro-<crew>-<member>`, on branch `maestro/<crew>/<member>`. `baton` refuses unless git ignores `.worktrees/` in that repository.
 - `readonly`: for review and QA; the member is told not to edit.
 

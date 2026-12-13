@@ -191,6 +191,26 @@ func TestMatchAgreesWithReference(t *testing.T) {
 	}
 }
 
+// TestMatchFollowsTheReadme pins the examples the README gives for lease patterns.
+func TestMatchFollowsTheReadme(t *testing.T) {
+	for _, c := range []struct {
+		glob, name string
+		want       bool
+	}{
+		{"src/ui/**", "src/ui", true},
+		{"src/ui/**", "src/ui/a/b.tsx", true},
+		{"src/ui/**", "src/uix", false},
+		{"src/*.go", "src/a/b.go", false},
+		{"src/ui", "src/ui/cart.tsx", true},
+		{"src/ui", "src/uix", false},
+		{"src/ui/**", "../src/ui/a", false},
+	} {
+		if got := Match(c.glob, c.name); got != c.want {
+			t.Errorf("Match(%q, %q) = %v, the README says %v", c.glob, c.name, got, c.want)
+		}
+	}
+}
+
 func FuzzMatch(f *testing.F) {
 	for _, s := range matchSeeds {
 		f.Add(s.glob, s.name)
