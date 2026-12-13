@@ -65,7 +65,7 @@ func TestCueQueuedWhileWorkingThenDelivered(t *testing.T) {
 	c, pm, eng := crew(t, "--no-courier") // only the later cue may deliver the queued post
 	eng.Set("working")
 	out := c.Do(pm.Addr, "cue", "@engineer second note")
-	mustContain(t, "cue", out, "Posted #1.", "Waiting: engineer (working).")
+	mustContain(t, "cue", out, "Posted #1.", "Queued until idle: engineer (working).")
 	if s := c.Screen(eng.Addr); strings.Contains(s, "second note") {
 		t.Fatalf("a working agent was typed into:\n%s", s)
 	}

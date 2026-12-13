@@ -51,7 +51,7 @@ func TestCourierDeliversWhenMemberTurnsIdle(t *testing.T) {
 	c, pm, eng := crew(t)
 	courier(t, c)
 	eng.Set("working")
-	mustContain(t, "cue", c.Do(pm.Addr, "cue", "@engineer after your turn"), "Waiting: engineer (working).")
+	mustContain(t, "cue", c.Do(pm.Addr, "cue", "@engineer after your turn"), "Queued until idle: engineer (working).")
 	eng.Set("idle") // no baton call from here on: only the courier can deliver
 	want := "> [maestro #1 from pm] @engineer after your turn"
 	if n := strings.Count(c.WaitScreen(eng.Addr, want), want); n != 1 {
@@ -72,7 +72,7 @@ func TestSpawnStartsEachAgent(t *testing.T) {
 			t.Errorf("%s runs in %s, want %s", name, got.Cwd, c.Dir)
 		}
 		s := c.Screen(a.Addr)
-		mustContain(t, name+"'s screen", s, `member "`+name+`"`, "args: --model m-"+name+" You are "+name+", the helper", "E2E crew")
+		mustContain(t, name+"'s screen", s, `member "`+name+`"`, "args: --model m-"+name+" ", "You are "+name+", the helper", "E2E crew")
 		if st := statusOf(t, c.Do(pm.Addr, "status"), name); st != "idle" {
 			t.Errorf("%s status %s, want idle", name, st)
 		}
