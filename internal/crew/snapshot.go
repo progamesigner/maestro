@@ -261,7 +261,7 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 	answered := map[string]int{}
 	all := 0
 	for _, p := range posts {
-		if p.From != You {
+		if p.From != You || p.Notice {
 			continue
 		}
 		for _, to := range p.To {

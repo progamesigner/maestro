@@ -30,6 +30,8 @@ type Post struct {
 	Size int       `json:"size,omitempty"`
 	At   time.Time `json:"at"`
 	Op   string    `json:"op,omitempty"` // member#n for a post that came from a remote outbox
+	// Notice marks a post baton wrote for a command, such as a task notice, so it never answers a question.
+	Notice bool `json:"notice,omitempty"`
 }
 
 type segment struct {
@@ -91,16 +93,21 @@ func (c *Crew) CheckPost(from, text string) ([]string, error) {
 
 // Post appends a message to the crew's log. Its leading @names are the recipients.
 func (s *Store) Post(ctx context.Context, c *Crew, from, text string) (Post, error) {
-	return s.post(ctx, c, from, text, "")
+	return s.post(ctx, c, from, text, "", false)
 }
 
-func (s *Store) post(ctx context.Context, c *Crew, from, text, op string) (Post, error) {
+// Notice posts text from from like Post, marked as a notice that answers no one.
+func (s *Store) Notice(ctx context.Context, c *Crew, from, text string) (Post, error) {
+	return s.post(ctx, c, from, text, "", true)
+}
+
+func (s *Store) post(ctx context.Context, c *Crew, from, text, op string, notice bool) (Post, error) {
 	text = strings.TrimSpace(text)
 	to, err := c.CheckPost(from, text)
 	if err != nil {
 		return Post{}, err
 	}
-	p := Post{From: from, To: to, Text: text, At: s.now(), Op: op}
+	p := Post{From: from, To: to, Text: text, At: s.now(), Op: op, Notice: notice}
 	if len(text) > InlineLimit {
 		// The body is written first, under a fresh key, so a reader never sees a post whose body is missing.
 		key := randomHex(8)

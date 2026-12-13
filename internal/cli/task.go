@@ -119,10 +119,10 @@ func (r *runner) task(args []string) error {
 	return nil
 }
 
-// tell posts a message and delivers it now where it can. The task change already happened, so a failed post
+// tell posts a notice and delivers it now where it can. The task change already happened, so a failed post
 // is reported but does not fail the command.
 func (r *runner) tell(c *crew.Crew, from, text string) {
-	p, err := r.st.Post(r.ctx, c, from, text)
+	p, err := r.st.Notice(r.ctx, c, from, text)
 	if err != nil {
 		fmt.Fprintln(r.Stderr, "baton: could not post:", err)
 		return

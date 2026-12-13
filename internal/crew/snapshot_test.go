@@ -123,6 +123,10 @@ func TestSnapshotNeedsYou(t *testing.T) {
 			s.Post(ctx, c, "pm", "@you first?")
 			s.Post(ctx, c, You, "@qa ask @pm about it")
 		}, "post:1"},
+		{"a notice from you answers no one", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
+			s.Post(ctx, c, "pm", "@you may I merge?")
+			s.Notice(ctx, c, You, "@engineer @pm task #4 reopened: totals are off")
+		}, "post:1"},
 		{"posts to all or others are not for you", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
 			s.Post(ctx, c, "pm", "@all standup")
 			s.Post(ctx, c, "pm", "@engineer go")

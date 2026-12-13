@@ -1,8 +1,11 @@
 package cli
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/progamesigner/maestro/internal/crew"
 )
 
 func TestTaskGiveAndReopen(t *testing.T) {
@@ -69,5 +72,25 @@ func TestTaskGiveQueuedFromARemoteMember(t *testing.T) {
 	}
 	if _, errs, code := h.run("task", "reopen", "1"); code != 1 || !strings.Contains(errs, "not done") {
 		t.Fatalf("reopen of a claimed task: %d %s", code, errs)
+	}
+}
+
+// A task notice posted for you is not a reply: the lead's question stays under Needs you.
+func TestTaskNoticeDoesNotAnswerTheLead(t *testing.T) {
+	h := newHarness(t)
+	h.crew()
+	h.ok("cue", "@you may I merge the cart?")
+	h.ok("task", "add", "Fix totals", "--to", "engineer")
+	h.env["HC_TERMINAL_ID"] = "t2"
+	h.ok("task", "done", "1")
+	delete(h.env, "HC_TERMINAL_ID")
+	h.ok("task", "reopen", "1", "--note", "totals are off")
+	h.ok("task", "give", "1", "pm")
+	var snap crew.Snapshot
+	if err := json.Unmarshal([]byte(h.ok("snapshot", "--json")), &snap); err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.NeedsYou) != 1 || snap.NeedsYou[0].Seq != 1 {
+		t.Fatalf("needs_you = %+v, want the lead's question #1", snap.NeedsYou)
 	}
 }
