@@ -232,7 +232,10 @@ func (ix index) open() []string {
 			ids = append(ids, id)
 		}
 	}
-	sort.Slice(ids, func(i, j int) bool { return ix.Crews[ids[i]].Created.After(ix.Crews[ids[j]].Created) })
+	sort.Slice(ids, func(i, j int) bool {
+		a, b := ix.Crews[ids[i]].Created, ix.Crews[ids[j]].Created
+		return a.After(b) || a.Equal(b) && ids[i] < ids[j]
+	})
 	return ids
 }
 
