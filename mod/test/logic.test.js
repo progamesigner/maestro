@@ -197,6 +197,13 @@ test("via is shown as 'via t7' only when baton sent one", () => {
   assert.equal(L.viaText({}), "");
 });
 
+test("doctor is asked about each new failure, never about a missing baton", () => {
+  assert.equal(L.doctorFailure(null, "x"), null, "no failure");
+  assert.equal(L.doctorFailure({ missing: true }, "baton is not installed"), null, "no baton to ask");
+  assert.equal(L.doctorFailure({ code: 1 }, "cannot reach herdr-core"), "cannot reach herdr-core");
+  assert.notEqual(L.doctorFailure({ code: 1 }, "no crew 9f9f9f"), L.doctorFailure({ code: 1 }, "cannot reach herdr-core"), "a new failure asks again");
+});
+
 test("doctor --json gives its failures first, cleaned, and nothing for other output", () => {
   const out = JSON.stringify({ checks: [
     { name: "hc", state: "ok", detail: "hc 0.4", fix: "" },

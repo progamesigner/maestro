@@ -193,25 +193,28 @@ export default class MaestroPanel extends View {
     if (gen !== this.gen) return !err;
     this.err = err ? L.explainFailure(err) : null;
     // Once per failure, ask baton doctor what is wrong; a missing baton has no doctor to ask.
-    if (!err) {
+    const failure = L.doctorFailure(err, this.err?.text);
+    if (failure === null) {
       this.doctorFor = null;
       this.doctor = null;
-    } else if (!err.missing && !this.doctorFor) {
-      this.doctorFor = this.err.text;
-      cx.spawn(async (cx) => this.runDoctor(cx));
+    } else if (this.doctorFor !== failure) {
+      this.doctorFor = failure;
+      this.doctor = null; // what doctor said about another failure
+      cx.spawn(async (cx) => this.runDoctor(cx, this.doctorFor));
     }
     if (!err) this.apply(next);
     cx.notify();
     return !err;
   }
 
-  async runDoctor(cx) {
+  async runDoctor(cx, failure) {
     let problems = null;
     try {
       const r = await this.baton(["doctor", "--json"], 60000);
       problems = L.doctorProblems(r.stdout);
     } catch {}
-    if (this.doctorFor && problems?.length) this.doctor = problems;
+    // Keep the answer only while the failure it was asked about is still on screen.
+    if (this.doctorFor === failure && problems?.length) this.doctor = problems;
     cx.notify();
   }
 

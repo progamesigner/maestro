@@ -323,6 +323,11 @@ export function viaText(p) {
   return typeof p?.via === "string" && p.via ? `via ${p.via}` : "";
 }
 
+// The failure to ask baton doctor about: the error's text, or null when there is none or baton is missing.
+export function doctorFailure(err, text) {
+  return err && !err.missing && text ? text : null;
+}
+
 // The checks of `baton doctor --json` worth showing beside an error: failures first, then warnings.
 // Returns null when the output is not doctor's {checks:[…]}.
 export function doctorProblems(out) {
