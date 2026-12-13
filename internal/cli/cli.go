@@ -65,9 +65,11 @@ const usage = `baton leads a Maestro crew of coding agents in herdr.
   baton unlease [GLOB]         drop one lease, or all of yours
   baton lease check --staged   used by the pre-commit hook
   baton hook install|uninstall
+  baton outbox wait --crew ID --member NAME --after N [--timeout 25s]   the hub collects a remote outbox
 
 Every command takes --crew ID; otherwise MAESTRO_CREW, then the crew this terminal belongs to,
 then the only open crew. MAESTRO_HUB sends everything to the core on that machine.
+MAESTRO_OUTBOX=1 queues writes in this member's outbox for the hub to collect.
 `
 
 type runner struct {
@@ -125,6 +127,9 @@ func (r *runner) report(err error) int {
 	}
 	if errors.Is(err, flag.ErrHelp) {
 		return 0
+	}
+	if code, ok := errors.AsType[exitCode](err); ok {
+		return int(code)
 	}
 	fmt.Fprintln(r.Stderr, "baton:", err)
 	return 1

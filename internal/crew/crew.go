@@ -99,6 +99,8 @@ type IndexEntry struct {
 type Store struct {
 	Core hc.Core
 	Now  func() time.Time
+	// RemoteBaton is baton's path on other machines, for `baton outbox wait`; "baton" when empty.
+	RemoteBaton string
 }
 
 func (s *Store) now() time.Time {
