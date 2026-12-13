@@ -66,6 +66,7 @@ const usage = `baton leads a Maestro crew of coding agents in herdr.
   baton lease check --staged   used by the pre-commit hook
   baton hook install|uninstall
   baton task add "title" [--to NAME] | claim N | done N [--note T] | drop N | list [--json]
+  baton close [--cleanup]      close the crew; --cleanup stops its courier
 
 Every command takes --crew ID; otherwise MAESTRO_CREW, then the crew this terminal belongs to,
 then the only open crew. MAESTRO_HUB sends everything to the core on that machine.
