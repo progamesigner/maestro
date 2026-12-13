@@ -16,13 +16,15 @@ type AgentStatus struct {
 
 // Terminal is what herdr-core knows about one terminal.
 type Terminal struct {
-	Address string            `json:"address"`
-	Name    string            `json:"name,omitempty"`
-	State   string            `json:"state"` // live, lost, finished…
-	Status  *AgentStatus      `json:"status,omitempty"`
-	Labels  map[string]string `json:"labels,omitempty"`
-	Cwd     string            `json:"cwd,omitempty"`
-	Turn    uint64            `json:"turn"`
+	Address string       `json:"address"`
+	Name    string       `json:"name,omitempty"`
+	State   string       `json:"state"` // live, lost, finished…
+	Status  *AgentStatus `json:"status,omitempty"`
+	// StatusMS is when the status last changed, in Unix milliseconds; zero when unknown.
+	StatusMS int64             `json:"status_ms,omitempty"`
+	Labels   map[string]string `json:"labels,omitempty"`
+	Cwd      string            `json:"cwd,omitempty"`
+	Turn     uint64            `json:"turn"`
 }
 
 // StatusWord returns the agent status, or "" when the program reports none.
@@ -149,6 +151,18 @@ func (e Event) DocName() string {
 	}
 	json.Unmarshal(e.Data, &d)
 	return d.Name
+}
+
+// StatusWord returns the agent status a status event reports, or "".
+func (e Event) StatusWord() string {
+	var d struct {
+		Status *AgentStatus `json:"status"`
+	}
+	json.Unmarshal(e.Data, &d)
+	if d.Status == nil {
+		return ""
+	}
+	return d.Status.State
 }
 
 // Watch selects events: documents by name (a trailing * is a prefix) and terminals carrying all Labels.

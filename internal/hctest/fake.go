@@ -36,10 +36,13 @@ type Core struct {
 
 	machines map[string]*Core
 
-	terms map[string]*hc.Terminal
-	subs  []*sub
-	seq   uint64
-	next  int
+	terms    map[string]*hc.Terminal
+	reports  map[string]hc.AgentStatus
+	statusMS map[string]int64
+	subs     []*sub
+	seq      uint64
+	next     int
+	muted    bool
 }
 
 func New() *Core {

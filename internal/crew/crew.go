@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	mrand "math/rand/v2"
 	"regexp"
 	"slices"
 	"sort"
@@ -46,6 +47,8 @@ type Crew struct {
 	Lead     string             `json:"lead"`
 	Members  map[string]*Member `json:"members"`
 	Leases   []Lease            `json:"leases,omitempty"`
+	Tasks    []Task             `json:"tasks,omitempty"`
+	NextTask int                `json:"next_task,omitempty"`
 	Segments int                `json:"segments"`
 	Created  time.Time          `json:"created"`
 	Closed   bool               `json:"closed,omitempty"`
@@ -59,6 +62,11 @@ type Member struct {
 	Mode     string    `json:"mode"`
 	Terminal string    `json:"terminal,omitempty"`
 	Joined   time.Time `json:"joined"`
+	// Set when baton started the agent: where and how, so revive can start it again.
+	Cwd   string `json:"cwd,omitempty"`
+	On    string `json:"on,omitempty"`
+	Model string `json:"model,omitempty"`
+	Base  string `json:"base,omitempty"` // the commit a worktree member branched from
 }
 
 // MemberNames returns the member names in order.
@@ -116,7 +124,16 @@ var errStop = errors.New("stop")
 // fn returning errStop ends the update without writing.
 func update[T any](ctx context.Context, core hc.Core, name string, fn func(v *T, exists bool) error) (T, error) {
 	var zero T
-	for range 16 {
+	for attempt := range 64 {
+		if attempt > 0 {
+			// Writers that collided back off for a random while so they stop colliding.
+			backoff := time.Duration(mrand.Int64N(int64(time.Millisecond) << min(attempt, 6)))
+			select {
+			case <-time.After(backoff):
+			case <-ctx.Done():
+				return zero, ctx.Err()
+			}
+		}
 		d, err := core.DocGet(ctx, name)
 		if err != nil {
 			return zero, err
@@ -152,7 +169,8 @@ func get[T any](ctx context.Context, core hc.Core, name string) (T, bool, error)
 	return v, true, nil
 }
 
-func randomHex(n int) string {
+// randomHex makes crew ids and attachment keys. Tests replace it to get stable output.
+var randomHex = func(n int) string {
 	b := make([]byte, n)
 	rand.Read(b)
 	return hex.EncodeToString(b)[:n]

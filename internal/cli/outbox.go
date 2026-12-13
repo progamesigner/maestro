@@ -11,11 +11,6 @@ import (
 	"github.com/progamesigner/maestro/internal/crew"
 )
 
-// exitCode ends baton with that code and no message.
-type exitCode int
-
-func (e exitCode) Error() string { return fmt.Sprintf("exit %d", int(e)) }
-
 // queued replaces the write commands when MAESTRO_OUTBOX=1: the crew documents on this core are then a mirror
 // of the hub's, so writes go to the member's outbox and the hub applies them. Run consults it before dispatch.
 var queued = map[string]func(r *runner, args []string) error{
@@ -164,7 +159,7 @@ func (r *runner) outbox(args []string) error {
 	defer cancel()
 	ops, err := r.st.OutboxWait(ctx, *id, *member, *after)
 	if errors.Is(err, context.DeadlineExceeded) {
-		return exitCode(3)
+		return errTimeout
 	}
 	if err != nil {
 		return err
