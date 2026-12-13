@@ -33,9 +33,13 @@ func (r *runner) peek(args []string) error {
 	}
 	t, err := r.core.Get(r.ctx, addr)
 	var he *hc.Error
-	notFound := errors.As(err, &he) && he.Kind == "not_found"
+	kind := ""
+	if errors.As(err, &he) {
+		kind = he.Kind
+	}
+	notFound := kind == "not_found"
 	switch {
-	case notFound && !owner:
+	case kind == "machine_unknown" || kind == "unavailable" || notFound && !owner:
 		return fmt.Errorf("cannot reach %s at %s from this machine: %v; peek from the hub", m.Name, addr, err)
 	case notFound || (err == nil && t.State != "live"):
 		if m.Cwd == "" {

@@ -66,9 +66,8 @@ func (c *Core) Get(_ context.Context, terminal string) (hc.Terminal, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.init()
-	_, known := c.terms[terminal]
-	if _, st := c.Statuses[terminal]; !known && !st {
-		return hc.Terminal{}, &hc.Error{Message: "no such terminal " + terminal, Kind: "not_found"}
+	if !c.knownLocked(terminal) {
+		return hc.Terminal{}, c.missingLocked(terminal)
 	}
 	return c.termLocked(terminal), nil
 }
@@ -107,7 +106,7 @@ func (c *Core) Run(_ context.Context, spec hc.RunSpec) (hc.Terminal, error) {
 	for a, t := range c.terms {
 		if spec.Name != "" && t.Name == spec.Name && t.State == "live" && machineOf(a) == spec.On {
 			c.mu.Unlock()
-			return hc.Terminal{}, &hc.Error{Message: "a live terminal is already named " + spec.Name, Kind: "invalid"}
+			return hc.Terminal{}, &hc.Error{Message: "a live terminal is already named " + spec.Name, Kind: "name_taken"}
 		}
 	}
 	c.next++
@@ -132,8 +131,9 @@ func (c *Core) Kill(_ context.Context, terminal string) error {
 	c.init()
 	t, ok := c.terms[terminal]
 	if !ok {
+		err := c.missingLocked(terminal)
 		c.mu.Unlock()
-		return &hc.Error{Message: "no such terminal " + terminal, Kind: "not_found"}
+		return err
 	}
 	t.State = "finished"
 	labels := t.Labels
@@ -148,8 +148,9 @@ func (c *Core) Label(_ context.Context, terminal string, labels map[string]strin
 	c.init()
 	t, ok := c.terms[terminal]
 	if !ok {
+		err := c.missingLocked(terminal)
 		c.mu.Unlock()
-		return &hc.Error{Message: "no such terminal " + terminal, Kind: "not_found"}
+		return err
 	}
 	if t.Labels == nil {
 		t.Labels = map[string]string{}
@@ -173,6 +174,9 @@ func (c *Core) Read(_ context.Context, terminal string, lines int) (string, erro
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if _, screen := c.Screens[terminal]; !screen && !c.knownLocked(terminal) {
+		return "", c.missingLocked(terminal)
+	}
 	var out []string
 	for _, s := range c.Sent {
 		if s.Terminal == terminal {

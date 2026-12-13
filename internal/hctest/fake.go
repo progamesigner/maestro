@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -58,6 +59,9 @@ func New() *Core {
 }
 
 func (c *Core) DocGet(_ context.Context, name string) (hc.Doc, error) {
+	if err := checkDocName(name); err != nil {
+		return hc.Doc{}, err
+	}
 	if hook := c.BeforeGet; hook != nil {
 		hook(name)
 	}
@@ -67,6 +71,9 @@ func (c *Core) DocGet(_ context.Context, name string) (hc.Doc, error) {
 }
 
 func (c *Core) DocSet(_ context.Context, name string, value any, version uint64) (uint64, error) {
+	if err := checkDocName(name); err != nil {
+		return 0, err
+	}
 	if hook := c.BeforeSet; hook != nil {
 		hook(name)
 	}
@@ -85,7 +92,7 @@ func (c *Core) DocSet(_ context.Context, name string, value any, version uint64)
 		return 0, err
 	}
 	if len(b) > 1<<20 {
-		return 0, &hc.Error{Message: "document larger than 1 MiB", Kind: "invalid"}
+		return 0, &hc.Error{Code: -32602, Message: "document larger than 1 MiB", Kind: "invalid_params"}
 	}
 	c.docs[name] = b
 	c.versions[name]++
@@ -97,22 +104,22 @@ func (c *Core) DocSet(_ context.Context, name string, value any, version uint64)
 	return v, nil
 }
 
-// Status fails with kind finished for a finished terminal, as hc.Client.Status does.
+// Status answers as hc.Client.Status does on the real core: "" for a live terminal that never reported,
+// kind finished for a finished one.
 func (c *Core) Status(_ context.Context, terminal string) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.finishedLocked(terminal) {
 		return "", &hc.Error{Message: "terminal " + terminal + " has finished", Kind: "finished"}
 	}
-	s, ok := c.Statuses[terminal]
-	if !ok {
-		return "", &hc.Error{Message: "no such terminal " + terminal, Kind: "not_found"}
+	if !c.knownLocked(terminal) {
+		return "", c.missingLocked(terminal)
 	}
-	return s, nil
+	return c.Statuses[terminal], nil
 }
 
 // Send answers as the real core does: invalid_params for an if other than idle or working, kind finished
-// for an ended terminal, status_mismatch for another status.
+// for an ended terminal, status_mismatch for another status, blocked for a blocked agent without an if.
 func (c *Core) Send(_ context.Context, terminal, text, ifStatus string) error {
 	if hook := c.BeforeSend; hook != nil {
 		hook(terminal, text)
@@ -125,14 +132,42 @@ func (c *Core) Send(_ context.Context, terminal, text, ifStatus string) error {
 	if c.finishedLocked(terminal) {
 		return &hc.Error{Message: terminal + " has finished", Kind: "finished", Hint: "hc read " + terminal}
 	}
-	s, ok := c.Statuses[terminal]
-	if !ok {
-		return &hc.Error{Message: "no such terminal " + terminal, Kind: "not_found"}
+	if !c.knownLocked(terminal) {
+		return c.missingLocked(terminal)
+	}
+	s := c.Statuses[terminal]
+	if ifStatus == "" && s == "blocked" {
+		return &hc.Error{Message: terminal + " is waiting for its user", Kind: "blocked"}
 	}
 	if ifStatus != "" && s != ifStatus {
 		return &hc.Error{Message: fmt.Sprintf("%s is %s, not %s", terminal, s, ifStatus), Kind: "status_mismatch"}
 	}
 	c.Sent = append(c.Sent, Sent{terminal, text})
+	return nil
+}
+
+// knownLocked reports whether the core has a terminal at address, reported or not.
+func (c *Core) knownLocked(address string) bool {
+	_, t := c.terms[address]
+	_, s := c.Statuses[address]
+	return t || s
+}
+
+// missingLocked is the real core's answer for an address with no terminal behind it.
+func (c *Core) missingLocked(address string) error {
+	if m := machineOf(address); m != "" && c.machines[m] == nil {
+		return &hc.Error{Message: "no machine named " + m, Kind: "machine_unknown"}
+	}
+	return &hc.Error{Message: "no such terminal " + address, Kind: "not_found"}
+}
+
+// docName holds the real core's rule for document names, the same as for terminal names.
+var docName = regexp.MustCompile(`^[a-z0-9._-]{1,32}$`)
+
+func checkDocName(name string) error {
+	if !docName.MatchString(name) {
+		return &hc.Error{Code: -32602, Message: fmt.Sprintf("invalid document name %q", name), Kind: "invalid_params"}
+	}
 	return nil
 }
 
