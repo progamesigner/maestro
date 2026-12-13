@@ -130,10 +130,10 @@ The panel loop: snapshot, then `wait --changed <token>`, then snapshot again. Wh
     }
   ],
   "needs_you": [
-    { "type": "blocked", "member": "qa", "kind": "permission", "msg": "run npm test" },
-    { "type": "post", "seq": 12, "from": "pm", "text": "@you ship the cart behind a flag?" },
-    { "type": "idle", "member": "design", "since": "2026-12-13T10:30:00Z" },
-    { "type": "error", "member": "engineer", "msg": "terminal ended" }
+    { "type": "blocked", "member": "qa", "kind": "permission", "msg": "run npm test", "since_ms": 1797158580000 },
+    { "type": "post", "seq": 12, "from": "pm", "text": "@you ship the cart behind a flag?", "since_ms": 1797158640000 },
+    { "type": "idle", "member": "design", "since": "2026-12-13T10:30:00Z", "since_ms": 1797157800000 },
+    { "type": "error", "member": "engineer", "msg": "terminal ended", "since_ms": 0 }
   ],
   "posts": [
     { "seq": 12, "from": "pm", "to": ["you"], "text": "@you ship the cart behind a flag?", "att": "", "size": 0, "at": "2026-12-13T10:44:00Z" }
@@ -153,10 +153,11 @@ Rules:
 - `kind`, `msg` and `progress` come from the agent's OSC 7501 report and may be empty or null.
 - `undelivered` counts posts addressed to that member after its delivery cursor.
 - `needs_you` is already sorted: blocked, then posts to `you` that you have not answered, then members idle or done for over 5 minutes with no claimed task and nothing undelivered, then gone or error members.
+- Every `needs_you` entry carries `since_ms`: when it began to wait, in Unix milliseconds, so the panel can show "waiting 12m". It is the time of the member's last status change for blocked, idle and error entries, the post's time for a post, and 0 when unknown, as for a terminal that ended. `since` on idle entries is the same moment in RFC 3339.
 - A post to `you` is answered once `you` post to its sender, or to `@all`, after it. Only the leading mentions count as recipients (the post's `to`), so `@qa ask @pm` answers qa and not pm. Answering one member leaves the other members' questions under "Needs you". There is no reply-to field: a post answers everything its recipients sent you before it.
 - `posts` holds the newest `--posts` posts (default 100), oldest first; long posts keep their summary and `att` key, and `baton read N` returns the body.
 - Post `text` keeps its leading mentions (`@you …`), as stored; `to` lists the recipients separately.
 - `tasks` lists every task in id order. `state` is `open`, `claimed` or `done`; `owner` is `""` while a task is open. `note` is what came of it, given with `baton task done N --note TEXT`, or after `baton task reopen N --note TEXT` what is still wrong, and `""` when there is none.
 - `token` changes whenever the index, the crew document, the log, the delivery cursors or any member's status record (word, kind, msg, progress) changes.
-- Times are RFC 3339 in UTC.
+- Times are RFC 3339 in UTC, except `since_ms`.
 - Posts may carry `op` and tasks `op` and `last_op`: internal keys that let the hub recognize a retried op from a remote member's outbox. The panel ignores them.

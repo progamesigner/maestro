@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/progamesigner/maestro/internal/crew"
+	"github.com/progamesigner/maestro/internal/hc"
 )
 
 func TestSnapshotCommand(t *testing.T) {
@@ -45,5 +47,19 @@ func TestStatusListsWhatNeedsYou(t *testing.T) {
 	out := h.ok("status")
 	if !strings.Contains(out, "Needs you (1):\n  @ #2 from engineer: @you which flag?") || strings.Contains(out, "#1 from pm") {
 		t.Fatalf("status should list only engineer's unanswered post:\n%s", out)
+	}
+}
+
+func TestNeedsSayHowLongTheyWaited(t *testing.T) {
+	h := newHarness(t)
+	h.crew()
+	now := h.with(nil, nil).Now()
+	h.core.Report("t2", hc.AgentStatus{State: "blocked", Kind: "permission", Msg: "run npm test"}, now.Add(-12*time.Minute))
+	h.core.Report("t1", hc.AgentStatus{State: "idle"}, now.Add(-125*time.Minute))
+	out := h.ok("status")
+	for _, want := range []string{"! engineer is waiting for you: permission run npm test (12m)", "○ pm has been idle for 2h05m"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("status lacks %q:\n%s", want, out)
+		}
 	}
 }
