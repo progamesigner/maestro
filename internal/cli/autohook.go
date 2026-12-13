@@ -18,14 +18,19 @@ func (r *runner) ensureHooks(dir string, claude bool, w io.Writer) {
 	in.Git = func(ctx context.Context, args ...string) (string, error) {
 		return git(ctx, append([]string{"-C", dir}, args...)...)
 	}
-	common, err := in.Git(r.ctx, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	// --git-path follows core.hooksPath, so this is the folder git runs hooks from.
+	hooks, err := in.Git(r.ctx, "rev-parse", "--path-format=absolute", "--git-path", "hooks")
 	if err != nil {
 		fmt.Fprintf(w, "%s is not in a git repository, so no lease hooks were installed; leases stay advisory.\n", dir)
 		return
 	}
-	hooks := filepath.Join(strings.TrimSpace(common), "hooks")
+	hooks = strings.TrimSpace(hooks)
 	hooksPath, _ := in.Git(r.ctx, "config", "--get", "core.hooksPath")
-	if strings.TrimSpace(hooksPath) != "" || !hasFile(filepath.Join(hooks, "pre-commit"), hookMarker) || !hasFile(filepath.Join(hooks, "pre-push"), hookMarker) {
+	switch hooksPath = strings.TrimSpace(hooksPath); {
+	case hasFile(filepath.Join(hooks, "pre-commit"), "lease check") && hasFile(filepath.Join(hooks, "pre-push"), "lease check"):
+	case hooksPath != "":
+		fmt.Fprintf(w, "This repository runs hooks from %s (core.hooksPath), so leases stay advisory until you add the lines `baton hook install` prints.\n", hooksPath)
+	default:
 		fmt.Fprintln(w, "Installing the lease hooks in this repository (skip with --no-hooks):")
 		if err := in.hook([]string{"install"}); err != nil {
 			fmt.Fprintln(r.Stderr, "baton: could not install the lease hooks:", err)

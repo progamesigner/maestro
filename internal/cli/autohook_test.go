@@ -99,3 +99,22 @@ func TestSpawnNoHooks(t *testing.T) {
 		t.Fatalf("--no-hooks installed git %v, claude %v", git, claude)
 	}
 }
+
+// Under core.hooksPath baton installs no git hooks: it says so in one line, and nothing once the checks are there.
+func TestShapeUnderHooksPath(t *testing.T) {
+	h := newHarness(t)
+	h.getwd = h.dir
+	h.repo(false)
+	h.git("config", "core.hooksPath", ".husky")
+	out := h.ok("init", "--shape", "pair", "--title", "Checkout", "--goal", "Ship the cart")
+	if strings.Contains(out, "Installing") || strings.Contains(out, "Add these lines") || !strings.Contains(out, "runs hooks from .husky") {
+		t.Fatalf("init under core.hooksPath said:\n%s", out)
+	}
+	os.Mkdir(filepath.Join(h.dir, ".husky"), 0o755)
+	for _, name := range []string{"pre-commit", "pre-push"} {
+		os.WriteFile(filepath.Join(h.dir, ".husky", name), []byte("#!/bin/sh\nbaton lease check --x || exit 1\n"), 0o755)
+	}
+	if out = h.ok("init", "--shape", "pair", "--title", "Again", "--goal", "Ship it again"); strings.Contains(out, "hook") {
+		t.Errorf("the checks are in .husky already, yet:\n%s", out)
+	}
+}
