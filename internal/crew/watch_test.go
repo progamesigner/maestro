@@ -167,6 +167,55 @@ func TestWaitChanged(t *testing.T) {
 	}
 }
 
+// TestChattyTerminalEventsWakeNothing: a real agent sends title and turn events all the time. The panel's
+// wait must not return for them, and the courier must not deliver for them.
+func TestChattyTerminalEventsWakeNothing(t *testing.T) {
+	s, core, c := newCrew(t)
+	labeled(t, core, c)
+	ctx := context.Background()
+	k := startCourier(s, core, c.ID, time.Hour)
+	defer k.stop()
+	listening(t, core, 1)
+	s.Post(ctx, c, "pm", "@engineer one")
+	// The courier tries every member after the post; wait until it has reported them all and gone quiet.
+	settled := -1
+	eventually(t, "the courier settles after its delivery", func() bool {
+		time.Sleep(20 * time.Millisecond)
+		k.mu.Lock()
+		defer k.mu.Unlock()
+		n, prev := len(k.log), settled
+		settled = n
+		return n == prev && len(core.SentTo("t2")) == 1
+	})
+	tok, _ := s.Token(ctx, c)
+	done := make(chan string, 1)
+	wctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		got, _ := s.WaitChanged(wctx, core, CrewWatch(c.ID), tok, s.CrewToken(c.ID))
+		done <- got
+	}()
+	listening(t, core, 2)
+	before := len(core.Sent)
+	k.mu.Lock()
+	attempts := len(k.log)
+	k.mu.Unlock()
+	for range 20 {
+		core.Emit("t2", "title", map[string]any{"title": "thinking"})
+		core.Emit("t2", "turn", map[string]any{"state": nil, "turn": 1})
+	}
+	select {
+	case got := <-done:
+		t.Fatalf("the panel woke for title and turn events, token %q", got)
+	case <-time.After(30 * time.Millisecond):
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if len(core.Sent) != before || len(k.log) != attempts {
+		t.Fatalf("the courier acted on title and turn events: %d sends, %d attempts after %d", len(core.Sent), len(k.log), attempts)
+	}
+}
+
 // courier runs Store.Courier and collects what it reports.
 type courier struct {
 	mu   sync.Mutex

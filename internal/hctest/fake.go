@@ -97,10 +97,8 @@ func (c *Core) DocSet(_ context.Context, name string, value any, version uint64)
 	c.docs[name] = b
 	c.versions[name]++
 	v := c.versions[name]
-	c.mu.Unlock()
 	data, _ := json.Marshal(map[string]any{"name": name, "version": v})
-	c.emit(hc.Event{Type: "doc", Data: data}, nil)
-	c.mu.Lock() // the deferred Unlock still runs
+	c.emitLocked(hc.Event{Type: "doc", Data: data}, nil)
 	return v, nil
 }
 

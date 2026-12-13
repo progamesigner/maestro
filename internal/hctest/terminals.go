@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/progamesigner/maestro/internal/hc"
 )
@@ -37,11 +38,16 @@ func (c *Core) AddTerminal(address string, labels map[string]string) {
 // SetStatus changes a terminal's agent status and emits a status event.
 func (c *Core) SetStatus(address, state string) {
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.Statuses[address] = state
+	c.emitStatusLocked(address)
+}
+
+// emitStatusLocked emits a status event shaped as the real core's: the record, or null once it is gone.
+func (c *Core) emitStatusLocked(address string) {
 	t := c.termLocked(address)
-	c.mu.Unlock()
-	data, _ := json.Marshal(hc.AgentStatus{State: state})
-	c.emit(hc.Event{Type: "status", Terminal: address, Data: data}, t.Labels)
+	data, _ := json.Marshal(map[string]any{"records": map[string]any{}, "reported": true, "status": t.Status, "status_ms": t.StatusMS})
+	c.emitLocked(hc.Event{Type: "status", Terminal: address, Data: data}, t.Labels)
 }
 
 func (c *Core) termLocked(address string) hc.Terminal {
@@ -121,8 +127,8 @@ func (c *Core) Run(_ context.Context, spec hc.RunSpec) (hc.Terminal, error) {
 	c.terms[addr] = &hc.Terminal{Address: addr, Name: spec.Name, State: "live", Labels: labels, Cwd: spec.Cwd}
 	c.Runs = append(c.Runs, Started{Spec: spec, Address: addr})
 	t := c.termLocked(addr)
+	c.emitLocked(hc.Event{Type: "created", Terminal: addr}, labels)
 	c.mu.Unlock()
-	c.emit(hc.Event{Type: "created", Terminal: addr}, labels)
 	return t, nil
 }
 
@@ -136,10 +142,12 @@ func (c *Core) Kill(_ context.Context, terminal string) error {
 		return err
 	}
 	t.State = "finished"
-	labels := t.Labels
 	delete(c.Statuses, terminal)
+	// As on the real core: the status record goes, then the terminal ends.
+	c.emitStatusLocked(terminal)
+	data, _ := json.Marshal(map[string]any{"exit_code": nil, "finished_ms": time.Now().UnixMilli(), "reason": "killed", "signal": 1})
+	c.emitLocked(hc.Event{Type: "finished", Terminal: terminal, Data: data}, t.Labels)
 	c.mu.Unlock()
-	c.emit(hc.Event{Type: "finished", Terminal: terminal}, labels)
 	return nil
 }
 
@@ -162,9 +170,9 @@ func (c *Core) Label(_ context.Context, terminal string, labels map[string]strin
 			t.Labels[k] = v
 		}
 	}
-	all := t.Labels
+	data, _ := json.Marshal(map[string]any{"labels": t.Labels})
+	c.emitLocked(hc.Event{Type: "labels", Terminal: terminal, Data: data}, t.Labels)
 	c.mu.Unlock()
-	c.emit(hc.Event{Type: "labels", Terminal: terminal}, all)
 	return nil
 }
 
@@ -200,10 +208,10 @@ func (c *Core) Exec(ctx context.Context, spec hc.ExecSpec) (hc.ExecResult, error
 // Subscribe follows DocSet, status, labels, created and finished changes made through the fake.
 func (c *Core) Subscribe(ctx context.Context, w hc.Watch) (<-chan hc.Event, error) {
 	s := &sub{w: w, ch: make(chan hc.Event, 256)}
+	s.ch <- hc.Event{Type: "subscribed"} // ahead of any event, as the subscribe answer is on the real core
 	c.mu.Lock()
 	c.subs = append(c.subs, s)
 	c.mu.Unlock()
-	s.ch <- hc.Event{Type: "subscribed"}
 	go func() {
 		<-ctx.Done()
 		c.mu.Lock()
@@ -219,9 +227,16 @@ func (c *Core) Subscribe(ctx context.Context, w hc.Watch) (<-chan hc.Event, erro
 	return s.ch, nil
 }
 
-func (c *Core) emit(e hc.Event, labels map[string]string) {
+// Emit sends a terminal event of any type, such as title or turn, to the watches that match its labels.
+func (c *Core) Emit(address, typ string, data any) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	b, _ := json.Marshal(data)
+	c.emitLocked(hc.Event{Type: typ, Terminal: address, Data: b}, c.termLocked(address).Labels)
+}
+
+// emitLocked queues an event under c.mu, so events reach subscribers in the order of the changes.
+func (c *Core) emitLocked(e hc.Event, labels map[string]string) {
 	if c.muted {
 		return
 	}
