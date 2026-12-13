@@ -162,8 +162,9 @@ func terminalName(ctx context.Context, t hc.Terminals, crewID string, m *Member)
 }
 
 // Start runs a member's agent in a new terminal with brief as its first message, and sets m.Terminal.
-// A non-empty hub is passed on as MAESTRO_HUB; a member on another machine also gets MAESTRO_OUTBOX=1.
-func Start(ctx context.Context, t hc.Terminals, crewID string, m *Member, hub, brief string) error {
+// The agent runs on the hub or, with m.On, on a machine the hub added, so it gets no MAESTRO_HUB; a member on
+// another machine gets MAESTRO_OUTBOX=1.
+func Start(ctx context.Context, t hc.Terminals, crewID string, m *Member, brief string) error {
 	argv, err := AgentArgv(m.Agent, m.Model, brief)
 	if err != nil {
 		return err
@@ -173,9 +174,6 @@ func Start(ctx context.Context, t hc.Terminals, crewID string, m *Member, hub, b
 		return err
 	}
 	env := map[string]string{"MAESTRO_CREW": crewID, "MAESTRO_MEMBER": m.Name}
-	if hub != "" {
-		env["MAESTRO_HUB"] = hub
-	}
 	if m.On != "" {
 		env["MAESTRO_OUTBOX"] = "1" // a remote member's writes go to an outbox that the hub drains
 	}

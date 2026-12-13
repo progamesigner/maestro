@@ -31,6 +31,14 @@ type Env struct {
 	Now        func() time.Time
 }
 
+// hubConn is how a connection dialed with MAESTRO_HUB reaches the hub's terminals.
+func hubConn(f hc.Full, on string) hc.Full {
+	if on == "" {
+		return f
+	}
+	return hc.OnHub(f, on)
+}
+
 // System returns the Env of a real run.
 func System(getenv func(string) string, stdout, stderr io.Writer, executable string) Env {
 	return Env{
@@ -41,7 +49,7 @@ func System(getenv func(string) string, stdout, stderr io.Writer, executable str
 			if err != nil {
 				return nil, nil, err
 			}
-			return hc.Conn{Client: c, Subscriber: hc.Subscriber{Bin: bin}}, func() { c.Close() }, nil
+			return hubConn(hc.Conn{Client: c, Subscriber: hc.Subscriber{Bin: bin}}, on), func() { c.Close() }, nil
 		},
 		Git: func(ctx context.Context, args ...string) (string, error) {
 			out, err := exec.CommandContext(ctx, "git", args...).Output()
@@ -175,7 +183,16 @@ func (r *runner) flags(name string) (*flag.FlagSet, *string) {
 }
 
 func (r *runner) crew(id string) (*crew.Crew, error) {
-	return r.st.Resolve(r.ctx, id, r.Getenv("HC_TERMINAL_ID"))
+	return r.st.Resolve(r.ctx, id, r.terminalID())
+}
+
+// terminalID is this terminal's address as the crew's documents name it. Under MAESTRO_HUB they name the
+// hub's terminals, so a local HC_TERMINAL_ID means nothing there; MAESTRO_MEMBER says who is calling.
+func (r *runner) terminalID() string {
+	if r.Getenv("MAESTRO_HUB") != "" {
+		return ""
+	}
+	return r.Getenv("HC_TERMINAL_ID")
 }
 
 // me is the member running baton: MAESTRO_MEMBER, else the member at this terminal, else you.
@@ -183,7 +200,7 @@ func (r *runner) me(c *crew.Crew) string {
 	if m := r.Getenv("MAESTRO_MEMBER"); m != "" {
 		return m
 	}
-	if m := c.MemberAt(r.Getenv("HC_TERMINAL_ID")); m != nil {
+	if m := c.MemberAt(r.terminalID()); m != nil {
 		return m.Name
 	}
 	return crew.You
@@ -205,6 +222,9 @@ func (r *runner) init(args []string) error {
 	lead := crew.You
 	var first *crew.Member
 	if *self {
+		if r.Getenv("MAESTRO_HUB") != "" {
+			return errors.New("--lead-self records this terminal, which the hub cannot reach by that name; run it on the hub")
+		}
 		t := r.Getenv("HC_TERMINAL_ID")
 		if t == "" {
 			return errors.New("--lead-self needs a herdr terminal (HC_TERMINAL_ID is not set)")

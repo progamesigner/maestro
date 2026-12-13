@@ -18,7 +18,7 @@ func (r *runner) snapshot(args []string) error {
 		return err
 	}
 	snap, err := r.st.Snapshot(r.ctx, r.core, crew.SnapshotOptions{
-		Crew: *id, Terminal: r.Getenv("HC_TERMINAL_ID"), Member: r.Getenv("MAESTRO_MEMBER"), Posts: *posts,
+		Crew: *id, Terminal: r.terminalID(), Member: r.Getenv("MAESTRO_MEMBER"), Posts: *posts,
 	})
 	if err != nil {
 		return err

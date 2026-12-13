@@ -47,7 +47,6 @@ func TestSpawnStartsTheAgent(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
 	id := h.crew()
-	h.env["MAESTRO_HUB"] = "hub"
 	out := h.ok("add", "reviewer", "--agent", "claude", "--role", "review", "--spawn", "--model", "opus-5")
 	if len(h.core.Runs) != 1 {
 		t.Fatalf("runs = %+v", h.core.Runs)
@@ -57,7 +56,7 @@ func TestSpawnStartsTheAgent(t *testing.T) {
 	if len(s.Argv) != 4 || strings.Join(s.Argv[:3], " ") != "claude --model opus-5" || !strings.HasPrefix(s.Argv[3], "You are reviewer, the review in") {
 		t.Errorf("argv = %q", s.Argv)
 	}
-	wantEnv := map[string]string{"MAESTRO_CREW": id, "MAESTRO_MEMBER": "reviewer", "MAESTRO_HUB": "hub"}
+	wantEnv := map[string]string{"MAESTRO_CREW": id, "MAESTRO_MEMBER": "reviewer"}
 	wantLabels := map[string]string{"maestro.crew": id, "maestro.member": "reviewer", "maestro.role": "review"}
 	if !mapsEqual(s.Env, wantEnv) || !mapsEqual(s.Labels, wantLabels) {
 		t.Errorf("env = %v, labels = %v", s.Env, s.Labels)

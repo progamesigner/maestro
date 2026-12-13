@@ -105,7 +105,7 @@ func (r *runner) leaseCheck(args []string) int {
 		fmt.Fprintln(r.Stderr, "baton: usage: baton lease check --staged")
 		return 2
 	}
-	if *id == "" && r.Getenv("MAESTRO_MEMBER") == "" && r.Getenv("HC_TERMINAL_ID") == "" {
+	if *id == "" && r.Getenv("MAESTRO_MEMBER") == "" && r.terminalID() == "" {
 		return 0
 	}
 	core, closeCore, err := r.Dial(r.ctx, r.Getenv("MAESTRO_HUB"))

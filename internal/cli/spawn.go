@@ -53,7 +53,7 @@ func (r *runner) spawn(c *crew.Crew, m crew.Member, cwd string) error {
 			brief += fmt.Sprintf("On this machine baton is %s: run that wherever these notes say baton.\n", r.st.RemoteBaton)
 		}
 	}
-	if err := crew.Start(r.ctx, r.core, c.ID, &m, r.Getenv("MAESTRO_HUB"), brief); err != nil {
+	if err := crew.Start(r.ctx, r.core, c.ID, &m, brief); err != nil {
 		if m.Mode == crew.Worktree {
 			return fmt.Errorf("%w (its worktree stays at %s)", err, m.Cwd)
 		}
@@ -152,7 +152,7 @@ func (r *runner) revive(args []string) error {
 		return fmt.Errorf("%s was not started by baton; start its agent yourself, then baton remove and baton add --terminal", m.Name)
 	}
 	old := m.Terminal
-	if err := crew.Start(r.ctx, r.core, c.ID, m, r.Getenv("MAESTRO_HUB"), crew.RestartBrief(c, m)); err != nil {
+	if err := crew.Start(r.ctx, r.core, c.ID, m, crew.RestartBrief(c, m)); err != nil {
 		return err
 	}
 	if _, err := r.st.SetTerminal(r.ctx, c.ID, m.Name, old, m.Terminal); err != nil {

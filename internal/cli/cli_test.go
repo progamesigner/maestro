@@ -42,8 +42,10 @@ func (h *harness) with(stdout, stderr io.Writer) Env {
 	return Env{
 		Getenv: func(k string) string { return h.env[k] },
 		Stdout: stdout, Stderr: stderr, Executable: "/opt/maestro/bin/baton",
-		Now:  func() time.Time { return time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC) },
-		Dial: func(context.Context, string) (hc.Full, func(), error) { return h.core, func() {}, nil },
+		Now: func() time.Time { return time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC) },
+		Dial: func(_ context.Context, on string) (hc.Full, func(), error) {
+			return hubConn(h.core, on), func() {}, nil
+		},
 		Getwd: func() (string, error) {
 			if h.getwd == "" {
 				return "", errors.New("no current folder in this test")
