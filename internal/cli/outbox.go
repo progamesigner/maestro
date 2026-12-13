@@ -66,6 +66,9 @@ func (r *runner) queueCue(args []string, prefix string) error {
 }
 
 func (r *runner) queueLease(args []string) error {
+	if len(args) > 0 && args[0] == "break" {
+		return errors.New("lease break is not queued for the hub; ask the person or a lead on the hub's machine")
+	}
 	fs, id := r.flags("lease")
 	ttl := fs.Duration("ttl", time.Hour, "how long to hold it")
 	pos, err := parse(fs, args)

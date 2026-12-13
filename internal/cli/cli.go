@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -29,12 +30,26 @@ type Env struct {
 	Getwd      func() (string, error)
 	Executable string
 	Now        func() time.Time
+	// Confirm asks the person a yes/no question; errNoPrompt when nobody can answer it here.
+	Confirm func(question string) (bool, error)
 }
+
+// errNoPrompt means baton cannot ask: standard input is not a terminal.
+var errNoPrompt = errors.New("no terminal to ask on")
 
 // System returns the Env of a real run.
 func System(getenv func(string) string, stdout, stderr io.Writer, executable string) Env {
 	return Env{
 		Getenv: getenv, Stdout: stdout, Stderr: stderr, Executable: executable, Now: time.Now, Getwd: os.Getwd,
+		Confirm: func(question string) (bool, error) {
+			if fi, err := os.Stdin.Stat(); err != nil || fi.Mode()&os.ModeCharDevice == 0 {
+				return false, errNoPrompt
+			}
+			fmt.Fprint(stderr, question+" [y/N] ")
+			line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+			answer := strings.ToLower(strings.TrimSpace(line))
+			return answer == "y" || answer == "yes", nil
+		},
 		Dial: func(ctx context.Context, on string) (hc.Full, func(), error) {
 			bin := getenv("BATON_HC")
 			c, err := hc.Dial(ctx, bin, on)
@@ -72,11 +87,13 @@ const usage = `baton leads a Maestro crew of coding agents in herdr.
   baton pass NAME              hand the lead to NAME (or you)
   baton lease GLOB [--ttl 1h]  reserve paths in a shared checkout
   baton unlease [GLOB]         drop one lease, or all of yours
+  baton lease break GLOB|NAME  release another member's lease and tell it (the lead or you)
   baton lease check --staged|--push|--tool   used by the git and Claude Code hooks
   baton hook install|uninstall [--claude]   git hooks, or with --claude the Claude Code hook
   baton task add "title" [--to NAME] | claim N | done N [--note T] | drop N | list [--json]
   baton snapshot [--json] [--posts 100]   what the panel shows
-  baton close [--cleanup]      close the crew; --cleanup stops its courier
+  baton close [--cleanup] [--stop [--yes]]   close the crew; --cleanup stops its courier,
+                               --stop also ends the agents baton started (it asks first)
   baton wait [--since N] [--me] [--timeout 10m]   block until new posts arrive; exit 3 on timeout
   baton wait --changed TOKEN [--timeout 25s]      block until the snapshot token moves
   baton courier                delivers posts as members become idle; baton init starts one
@@ -525,6 +542,9 @@ func (r *runner) pass(args []string) error {
 }
 
 func (r *runner) lease(args []string) error {
+	if len(args) > 0 && args[0] == "break" {
+		return r.leaseBreak(args[1:])
+	}
 	fs, id := r.flags("lease")
 	ttl := fs.Duration("ttl", time.Hour, "how long to hold it")
 	pos, err := parse(fs, args)
