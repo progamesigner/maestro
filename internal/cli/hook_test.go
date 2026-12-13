@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -8,6 +10,10 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/progamesigner/maestro/internal/hc"
+	"github.com/progamesigner/maestro/internal/hctest"
 )
 
 // runIn runs baton with the given standard input.
@@ -205,6 +211,7 @@ func TestLeaseBlocksClaudeEdit(t *testing.T) {
 	h.crew()
 	h.repo()
 	h.write("src/ui/cart.tsx", "x")
+	h.env["CLAUDE_PROJECT_DIR"] = h.dir
 	h.env["HC_TERMINAL_ID"] = "t2"
 	h.ok("lease", "src/ui/**", "--ttl", "2h")
 	cart := filepath.Join(h.dir, "src/ui/cart.tsx")
@@ -230,7 +237,13 @@ func TestLeaseBlocksClaudeEdit(t *testing.T) {
 			t.Errorf("%s: exit %d %s", c.name, code, errs)
 		}
 	}
+	other := filepath.Join(t.TempDir(), "other")
+	os.MkdirAll(filepath.Join(other, "src/ui"), 0o755)
+	if b, err := exec.Command("git", "init", "-q", other).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, b)
+	}
 	allowed := map[string]string{
+		"another repository":  toolInput("Edit", "file_path", filepath.Join(other, "src/ui/cart.tsx"), h.dir),
 		"unleased file":       toolInput("Edit", "file_path", filepath.Join(h.dir, "README.md"), h.dir),
 		"outside the repo":    toolInput("Write", "file_path", filepath.Join(t.TempDir(), "src/ui/cart.tsx"), "/"),
 		"no path":             `{"tool_name":"Edit","tool_input":{}}`,
@@ -260,7 +273,7 @@ func TestClaudeHookMergesSettings(t *testing.T) {
 	h := newHarness(t)
 	h.git("init", "-q")
 	mine := `{
-  "permissions": {"allow": ["Bash(go test:*)"]},
+  "permissions": {"allow": ["Bash(go test:*)", "Bash(make && make test)", "Bash(echo <x> > y)"]},
   "hooks": {
     "PreToolUse": [
       {"matcher": "Bash", "hooks": [{"type": "command", "command": "check-bash"}]},
@@ -287,6 +300,9 @@ func TestClaudeHookMergesSettings(t *testing.T) {
 		!strings.Contains(got, `"matcher": "Edit|Write|MultiEdit|NotebookEdit"`) {
 		t.Fatalf("settings after two installs:\n%s", got)
 	}
+	if !strings.Contains(got, `"Bash(make && make test)"`) || !strings.Contains(got, `"Bash(echo <x> > y)"`) {
+		t.Fatalf("escaped the user's strings:\n%s", got)
+	}
 	if p, m := strings.Index(got, `"permissions"`), strings.Index(got, `"model"`); p < 0 || m < p {
 		t.Fatalf("keys moved:\n%s", got)
 	}
@@ -312,11 +328,12 @@ func TestClaudeHookMergesSettings(t *testing.T) {
 func TestClaudeHookCreatesAndRemovesItsFile(t *testing.T) {
 	h := newHarness(t)
 	h.git("init", "-q")
+	h.git("config", "core.excludesFile", "/dev/null") // the global one may already ignore the file
 	h.ok("hook", "install", "--claude")
 	file := filepath.Join(h.dir, ".claude/settings.local.json")
 	want := map[string]any{"hooks": map[string]any{"PreToolUse": []any{map[string]any{
 		"matcher": "Edit|Write|MultiEdit|NotebookEdit",
-		"hooks":   []any{map[string]any{"type": "command", "command": "'/opt/maestro/bin/baton' lease check --tool"}},
+		"hooks":   []any{map[string]any{"type": "command", "command": "'/opt/maestro/bin/baton' lease check --tool", "timeout": float64(10)}},
 	}}}}
 	if got := readJSON(t, file); !reflect.DeepEqual(got, any(want)) {
 		t.Fatalf("settings = %v", got)
@@ -324,12 +341,135 @@ func TestClaudeHookCreatesAndRemovesItsFile(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(h.dir, ".git/hooks/pre-commit")); err == nil {
 		t.Fatal("--claude also installed the git hooks")
 	}
+	if st := h.gitOut("status", "--porcelain", "--untracked-files=all"); st != "" {
+		t.Fatalf("git sees the settings file: %q", st)
+	}
+	h.ok("hook", "install", "--claude")
+	if b, _ := os.ReadFile(filepath.Join(h.dir, ".git/info/exclude")); strings.Count(string(b), "/.claude/settings.local.json") != 1 {
+		t.Fatalf("exclude = %q", b)
+	}
 	h.ok("hook", "uninstall", "--claude")
-	if _, err := os.Stat(file); err == nil {
-		t.Fatal("left an empty settings file")
+	if b, _ := os.ReadFile(file); string(b) != "{}\n" {
+		t.Fatalf("after uninstall the file holds %q", b)
 	}
 	h.write(".claude/settings.local.json", "[1]")
 	if _, errs, code := h.run("hook", "install", "--claude"); code != 1 || !strings.Contains(errs, "not a JSON object") {
 		t.Fatalf("broken settings: %d %s", code, errs)
+	}
+}
+
+// hungCore answers nothing until the caller gives up, like a wedged core or an SSH hub that never replies.
+type hungCore struct{ *hctest.Core }
+
+func (hungCore) DocGet(ctx context.Context, _ string) (hc.Doc, error) {
+	<-ctx.Done()
+	return hc.Doc{}, ctx.Err()
+}
+
+func TestLeaseCheckGivesUpOnAHungCore(t *testing.T) {
+	h := newHarness(t)
+	h.repo()
+	h.write("src/ui/cart.tsx", "x")
+	h.git("add", ".")
+	h.env["HC_TERMINAL_ID"] = "t1"
+	old := leaseTimeout
+	leaseTimeout = 50 * time.Millisecond
+	defer func() { leaseTimeout = old }()
+	dials := map[string]func(ctx context.Context, on string) (hc.Full, func(), error){
+		"dial hangs": func(ctx context.Context, _ string) (hc.Full, func(), error) {
+			<-ctx.Done()
+			return nil, nil, ctx.Err()
+		},
+		"dial never returns": func(context.Context, string) (hc.Full, func(), error) {
+			select {}
+		},
+		"reads hang": func(context.Context, string) (hc.Full, func(), error) {
+			return hungCore{h.core}, func() {}, nil
+		},
+	}
+	for name, dial := range dials {
+		var out, errb bytes.Buffer
+		e := Env{
+			Getenv: func(k string) string { return h.env[k] }, Stdout: &out, Stderr: &errb,
+			Executable: "/opt/maestro/bin/baton", Now: time.Now, Dial: dial,
+			Git: func(ctx context.Context, args ...string) (string, error) {
+				cmd := exec.CommandContext(ctx, "git", args...)
+				cmd.Dir = h.dir
+				b, err := cmd.Output()
+				return string(b), err
+			},
+		}
+		start := time.Now()
+		code := Run(context.Background(), e, []string{"lease", "check", "--staged"})
+		if code != 0 || !strings.Contains(errb.String(), "did not answer within 50ms") || time.Since(start) > 5*time.Second {
+			t.Errorf("%s: exit %d after %s: %s", name, code, time.Since(start), errb.String())
+		}
+	}
+}
+
+func TestHookUninstallUnderHooksPath(t *testing.T) {
+	h := newHarness(t)
+	h.git("init", "-q")
+	h.ok("hook", "install")
+	h.git("config", "core.hooksPath", ".husky")
+	out := h.ok("hook", "uninstall")
+	if !strings.Contains(out, "Removed the Maestro pre-commit hook") || !strings.Contains(out, "lines from the hooks in .husky") {
+		t.Fatalf("uninstall said %q", out)
+	}
+	for _, name := range []string{"pre-commit", "pre-push"} {
+		if _, err := os.Stat(filepath.Join(h.dir, ".git/hooks", name)); err == nil {
+			t.Errorf("%s is still installed", name)
+		}
+	}
+}
+
+func TestPreCommitChainKeepsStdinEmpty(t *testing.T) {
+	h := newHarness(t)
+	h.git("init", "-q")
+	hooks := filepath.Join(h.dir, ".git", "hooks")
+	os.MkdirAll(hooks, 0o755)
+	log := filepath.Join(h.dir, "ran")
+	os.WriteFile(filepath.Join(hooks, "pre-commit"), []byte("#!/bin/sh\nwc -c > "+log+"\n"), 0o755)
+	h.ok("hook", "install")
+	script := filepath.Join(hooks, "pre-commit")
+	b, _ := os.ReadFile(script)
+	os.WriteFile(script, []byte(strings.Replace(string(b), "'/opt/maestro/bin/baton'", "/bin/true", 1)), 0o755)
+	cmd := exec.Command(script)
+	cmd.Stdin = strings.NewReader("")
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(log); strings.TrimSpace(string(got)) != "0" {
+		t.Fatalf("the previous hook read %q bytes", got)
+	}
+}
+
+func TestClaudeHookWritesThroughSymlinkAndKeepsMode(t *testing.T) {
+	h := newHarness(t)
+	h.git("init", "-q")
+	shared := filepath.Join(t.TempDir(), "shared.json")
+	os.WriteFile(shared, []byte("{}\n"), 0o600)
+	os.MkdirAll(filepath.Join(h.dir, ".claude"), 0o755)
+	file := filepath.Join(h.dir, ".claude/settings.local.json")
+	os.Symlink(shared, file)
+
+	if out := h.ok("hook", "install", "--claude"); strings.Contains(out, "exclude") {
+		t.Fatalf("touched the excludes for a file baton did not create: %q", out)
+	}
+	if info, err := os.Lstat(file); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("replaced the symlink")
+	}
+	if info, _ := os.Stat(shared); info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode = %v", info.Mode())
+	}
+	if b, _ := os.ReadFile(shared); !strings.Contains(string(b), "lease check --tool") {
+		t.Fatalf("target = %s", b)
+	}
+	h.ok("hook", "uninstall", "--claude")
+	if b, err := os.ReadFile(shared); err != nil || string(b) != "{}\n" {
+		t.Fatalf("after uninstall: %q %v", b, err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(shared), ".settings.local.json.*")); len(left) > 0 {
+		t.Fatalf("left temp files %v", left)
 	}
 }

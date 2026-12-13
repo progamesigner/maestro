@@ -16,6 +16,8 @@ const claudeTools = "Edit|Write|MultiEdit|NotebookEdit"
 
 const toolCheck = " lease check --tool"
 
+const localSettings = ".claude/settings.local.json"
+
 // claudeHook adds or removes baton's PreToolUse hook in the repository's .claude/settings.local.json.
 // It never writes settings.json, which a team usually commits.
 func (r *runner) claudeHook(install bool) error {
@@ -23,7 +25,7 @@ func (r *runner) claudeHook(install bool) error {
 	if err != nil {
 		return err
 	}
-	file := filepath.Join(strings.TrimSpace(top), ".claude", "settings.local.json")
+	file := filepath.Join(strings.TrimSpace(top), filepath.FromSlash(localSettings))
 	old, err := os.ReadFile(file)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -47,29 +49,101 @@ func (r *runner) claudeHook(install bool) error {
 		fmt.Fprintln(r.Stdout, "No Maestro Claude Code hook is installed.")
 		return nil
 	}
-	if !install && len(settings) == 0 {
-		if err := os.Remove(file); err != nil {
-			return err
-		}
-		fmt.Fprintf(r.Stdout, "Removed the Maestro hook and %s, which held nothing else.\n", file)
-		return nil
-	}
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(settings); err != nil {
 		return err
 	}
-	b, err := json.MarshalIndent(settings, "", "  ")
+	if err := writeAtomic(file, b.Bytes()); err != nil {
+		return err
+	}
+	if !install {
+		fmt.Fprintf(r.Stdout, "Removed the Maestro hook from %s.\n", file)
+		return nil
+	}
+	fmt.Fprintf(r.Stdout, "Claude Code now checks leases before %s; the hook is in %s.\n", strings.ReplaceAll(claudeTools, "|", ", "), file)
+	if len(old) == 0 {
+		if err := r.excludeSettings(strings.TrimSpace(top)); err != nil {
+			fmt.Fprintf(r.Stdout, "Could not keep it out of git (%v); do not commit it, it holds the path to baton.\n", err)
+		}
+	}
+	return nil
+}
+
+// excludeSettings keeps a settings.local.json that baton created out of git, as Claude Code does for its own.
+func (r *runner) excludeSettings(top string) error {
+	if _, err := r.Git(r.ctx, "-C", top, "check-ignore", "-q", localSettings); err == nil {
+		return nil
+	}
+	p, err := r.Git(r.ctx, "-C", top, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(file, append(b, '\n'), 0o644); err != nil {
+	exclude := strings.TrimSpace(p)
+	line := "/" + localSettings + "\n"
+	if old, err := os.ReadFile(exclude); err == nil && len(old) > 0 && !bytes.HasSuffix(old, []byte("\n")) {
+		line = "\n" + line
+	}
+	if err := os.MkdirAll(filepath.Dir(exclude), 0o755); err != nil {
 		return err
 	}
-	if install {
-		fmt.Fprintf(r.Stdout, "Claude Code now checks leases before %s; the hook is in %s.\n", strings.ReplaceAll(claudeTools, "|", ", "), file)
-	} else {
-		fmt.Fprintf(r.Stdout, "Removed the Maestro hook from %s.\n", file)
+	f, err := os.OpenFile(exclude, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
 	}
-	return nil
+	_, err = f.WriteString(line)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		fmt.Fprintf(r.Stdout, "Added /%s to %s so git ignores it.\n", localSettings, exclude)
+	}
+	return err
+}
+
+// writeAtomic replaces a file, or the file a symlink points at, by renaming a finished copy over it.
+func writeAtomic(file string, data []byte) error {
+	mode := os.FileMode(0o644)
+	if real, err := filepath.EvalSymlinks(file); err == nil {
+		file = real
+		if info, err := os.Stat(file); err == nil {
+			mode = info.Mode().Perm()
+		}
+	}
+	dir := filepath.Dir(file)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".settings.local.json.*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(mode); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), file)
+}
+
+// marshal encodes JSON without escaping <, > and &, so the user's own strings come back as they wrote them.
+func marshal(v any) ([]byte, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
 }
 
 type hookGroup struct {
@@ -80,7 +154,11 @@ type hookGroup struct {
 type hookCmd struct {
 	Type    string `json:"type"`
 	Command string `json:"command"`
+	Timeout int    `json:"timeout"`
 }
+
+// claudeHookTimeout, in seconds, outlasts leaseTimeout so baton can say why it let the edit through.
+const claudeHookTimeout = 10
 
 // addToolHook puts one baton entry under hooks.PreToolUse, replacing an earlier one so reinstalling stays idempotent.
 func addToolHook(settings *object, command string) (bool, error) {
@@ -95,7 +173,7 @@ func addToolHook(settings *object, command string) (bool, error) {
 	if err := hooks.get("PreToolUse", &pre); err != nil {
 		return false, err
 	}
-	g, err := json.Marshal(hookGroup{Matcher: claudeTools, Hooks: []hookCmd{{Type: "command", Command: command}}})
+	g, err := marshal(hookGroup{Matcher: claudeTools, Hooks: []hookCmd{{Type: "command", Command: command, Timeout: claudeHookTimeout}}})
 	if err != nil {
 		return false, err
 	}
@@ -141,7 +219,7 @@ func removeToolHook(settings *object) (bool, error) {
 			if err := g.set("hooks", left); err != nil {
 				return false, err
 			}
-			b, err := json.Marshal(g)
+			b, err := marshal(g)
 			if err != nil {
 				return false, err
 			}
@@ -209,11 +287,39 @@ func (r *runner) toolPaths(in io.Reader) ([]string, error) {
 	if err != nil {
 		return nil, nil // not in a git repository, so no lease applies
 	}
+	// Lease globs name paths in this project's repository, so a file in any other repository is not checked.
+	project := r.Getenv("CLAUDE_PROJECT_DIR")
+	if project == "" {
+		project = input.Cwd
+	}
+	if project == "" {
+		project = "."
+	}
+	if !r.sameRepo(real, project) {
+		return nil, nil
+	}
 	rel, err := filepath.Rel(strings.TrimSpace(top), filepath.Join(real, rest))
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return nil, nil
 	}
 	return []string{filepath.ToSlash(rel)}, nil
+}
+
+// sameRepo reports whether two folders belong to one repository, counting its worktrees as the same.
+func (r *runner) sameRepo(a, b string) bool {
+	common := func(dir string) string {
+		out, err := r.Git(r.ctx, "-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+		if err != nil {
+			return ""
+		}
+		p := strings.TrimSpace(out)
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			p = real
+		}
+		return p
+	}
+	ca := common(a)
+	return ca != "" && ca == common(b)
 }
 
 // object is a JSON object that keeps its keys in order, so a merged settings file changes only what baton touched.
@@ -236,7 +342,7 @@ func (o *object) get(key string, v any) error {
 }
 
 func (o *object) set(key string, v any) error {
-	b, err := json.Marshal(v)
+	b, err := marshal(v)
 	if err != nil {
 		return err
 	}
@@ -291,7 +397,7 @@ func (o object) MarshalJSON() ([]byte, error) {
 		if i > 0 {
 			b.WriteByte(',')
 		}
-		k, err := json.Marshal(f.Key)
+		k, err := marshal(f.Key)
 		if err != nil {
 			return nil, err
 		}

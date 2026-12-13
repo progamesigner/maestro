@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/progamesigner/maestro/internal/crew"
 )
@@ -25,18 +27,24 @@ var gitHooks = []struct{ name, check string }{
 var stdin io.Reader = os.Stdin
 
 // hookScript chains to the hook it replaced, then checks leases. It never blocks when baton is missing.
-// Both hooks get git's standard input, which pre-push needs, so the script keeps a copy.
+// pre-push reads the pushed refs on stdin, and both the old hook and baton need them, so that script keeps a copy.
 func hookScript(name, check, baton string) string {
+	prev, run := `"$hooks/`+name+`.maestro-prev" "$@"`, `exec "$baton" lease check `+check
+	keep := ""
+	if name == "pre-push" {
+		keep = "input=$(cat)\n"
+		prev = `printf '%s\n' "$input" | ` + prev
+		run = `printf '%s\n' "$input" | "$baton" lease check ` + check
+	}
 	return `#!/bin/sh
 ` + hookMarker + `: checks Maestro leases before a ` + strings.TrimPrefix(name, "pre-") + `. Remove it with: baton hook uninstall
 hooks=$(dirname "$0")
-input=$(cat)
-if [ -x "$hooks/` + name + `.maestro-prev" ]; then
-	printf '%s\n' "$input" | "$hooks/` + name + `.maestro-prev" "$@" || exit $?
+` + keep + `if [ -x "$hooks/` + name + `.maestro-prev" ]; then
+	` + prev + ` || exit $?
 fi
 baton=` + shellQuote(baton) + `
 [ -x "$baton" ] || baton=$(command -v baton) || { echo "maestro: baton not found; leases not checked" >&2; exit 0; }
-printf '%s\n' "$input" | "$baton" lease check ` + check + `
+` + run + `
 `
 }
 
@@ -55,8 +63,10 @@ func (r *runner) hook(args []string) error {
 	if *claude {
 		return r.claudeHook(args[0] == "install")
 	}
-	if p, _ := r.Git(r.ctx, "config", "--get", "core.hooksPath"); strings.TrimSpace(p) != "" {
-		fmt.Fprintf(r.Stdout, "This repository runs hooks from %s (core.hooksPath), which baton leaves alone.\n", strings.TrimSpace(p))
+	hooksPath, _ := r.Git(r.ctx, "config", "--get", "core.hooksPath")
+	hooksPath = strings.TrimSpace(hooksPath)
+	if hooksPath != "" && args[0] == "install" {
+		fmt.Fprintf(r.Stdout, "This repository runs hooks from %s (core.hooksPath), which baton leaves alone.\n", hooksPath)
 		fmt.Fprintln(r.Stdout, "Add these lines to its hooks instead:")
 		for _, h := range gitHooks {
 			fmt.Fprintf(r.Stdout, "\n  %s:  %s lease check %s || exit 1\n", h.name, shellQuote(r.Executable), h.check)
@@ -74,6 +84,9 @@ func (r *runner) hook(args []string) error {
 			if err := uninstallHook(r, dir, h.name); err != nil {
 				return err
 			}
+		}
+		if hooksPath != "" {
+			fmt.Fprintf(r.Stdout, "Remove the baton lease check lines from the hooks in %s (core.hooksPath) yourself.\n", hooksPath)
 		}
 		return nil
 	}
@@ -144,33 +157,11 @@ func (r *runner) leaseCheck(args []string) int {
 		fmt.Fprintln(r.Stderr, "baton: usage: baton lease check --staged|--push|--tool")
 		return 2
 	}
-	blocked := 1
-	if *tool {
-		blocked = 2 // Claude Code blocks a tool call only on exit 2
-	}
 	if *id == "" && r.Getenv("MAESTRO_MEMBER") == "" && r.Getenv("HC_TERMINAL_ID") == "" {
 		return 0
 	}
-	core, closeCore, err := r.Dial(r.ctx, r.Getenv("MAESTRO_HUB"))
-	if err != nil {
-		fmt.Fprintln(r.Stderr, "maestro: cannot reach herdr-core; leases not checked:", err)
-		return 0
-	}
-	defer closeCore()
-	r.core = core
-	r.st = &crew.Store{Core: core, Now: r.Now}
-	c, err := r.crew(*id)
-	if err != nil {
-		if *id != "" {
-			fmt.Fprintln(r.Stderr, "maestro: leases not checked:", err)
-		}
-		return 0
-	}
-	me := r.me(c)
-	if me == crew.You && *id == "" {
-		return 0 // a terminal that is not in the crew
-	}
 	var paths []string
+	var err error
 	switch {
 	case *staged:
 		paths, err = r.gitPaths("diff", "--cached", "--name-only", "-z")
@@ -183,18 +174,44 @@ func (r *runner) leaseCheck(args []string) int {
 		fmt.Fprintln(r.Stderr, "maestro: leases not checked:", err)
 		return 0
 	}
-	conflicts := c.Check(me, paths, r.now())
-	if len(conflicts) == 0 {
+	if len(paths) == 0 {
 		return 0
 	}
-	verb := map[bool]string{true: "push commits that change", false: "commit"}[*push]
-	if *tool {
+	// A hung core must not hang a commit, a push or an edit, so give up after leaseTimeout and let it through.
+	ctx, cancel := context.WithTimeout(r.ctx, leaseTimeout)
+	defer cancel()
+	done := make(chan leaseResult, 1)
+	go func() { done <- r.conflicts(ctx, *id, paths) }()
+	var res leaseResult
+	select {
+	case res = <-done:
+	case <-ctx.Done():
+		res.err = ctx.Err()
+	}
+	if errors.Is(res.err, context.DeadlineExceeded) {
+		fmt.Fprintf(r.Stderr, "maestro: herdr-core did not answer within %s; leases not checked\n", leaseTimeout)
+		return 0
+	}
+	if res.err != nil {
+		if res.dialErr || *id != "" {
+			fmt.Fprintln(r.Stderr, "maestro: leases not checked:", res.err)
+		}
+		return 0
+	}
+	if len(res.conflicts) == 0 {
+		return 0
+	}
+	verb := "commit"
+	switch {
+	case *push:
+		verb = "push commits that change"
+	case *tool:
 		verb = "edit"
 	}
-	fmt.Fprintf(r.Stderr, "maestro: %s cannot %s files that other members hold:\n", me, verb)
+	fmt.Fprintf(r.Stderr, "maestro: %s cannot %s files that other members hold:\n", res.me, verb)
 	holders := map[string]bool{}
 	var at []string
-	for _, cf := range conflicts {
+	for _, cf := range res.conflicts {
 		fmt.Fprintf(r.Stderr, "  %s  (%s holds %s until %s)\n", cf.Path, cf.Lease.Member, cf.Lease.Glob, cf.Lease.Expires.Local().Format("15:04"))
 		if !holders[cf.Lease.Member] {
 			holders[cf.Lease.Member] = true
@@ -205,12 +222,45 @@ func (r *runner) leaseCheck(args []string) int {
 	switch {
 	case *staged:
 		fmt.Fprintf(r.Stderr, "Unstage them with git restore --staged <path>, or ask: %s\n", ask)
+		return 1
 	case *push:
 		fmt.Fprintf(r.Stderr, "Wait until the lease ends or is dropped, or ask: %s\n", ask)
-	default:
-		fmt.Fprintf(r.Stderr, "Leave the file alone and work on something else, or ask: %s\n", ask)
+		return 1
 	}
-	return blocked
+	fmt.Fprintf(r.Stderr, "Leave the file alone and work on something else, or ask: %s\n", ask)
+	return 2 // Claude Code blocks a tool call only on exit 2
+}
+
+// leaseTimeout bounds how long a hook waits for herdr-core.
+var leaseTimeout = 5 * time.Second
+
+type leaseResult struct {
+	me        string
+	conflicts []crew.Conflict
+	err       error
+	dialErr   bool
+}
+
+// conflicts asks the core which paths another member holds. It writes nothing, so it can be abandoned on timeout.
+func (r *runner) conflicts(ctx context.Context, id string, paths []string) leaseResult {
+	core, closeCore, err := r.Dial(ctx, r.Getenv("MAESTRO_HUB"))
+	if err != nil {
+		return leaseResult{err: fmt.Errorf("cannot reach herdr-core: %w", err), dialErr: true}
+	}
+	defer closeCore()
+	st := &crew.Store{Core: core, Now: r.Now}
+	c, err := st.Resolve(ctx, id, r.Getenv("HC_TERMINAL_ID"))
+	if err != nil {
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
+		return leaseResult{err: err}
+	}
+	me := r.me(c)
+	if me == crew.You && id == "" {
+		return leaseResult{} // a terminal that is not in the crew
+	}
+	return leaseResult{me: me, conflicts: c.Check(me, paths, r.now())}
 }
 
 func btoi(b bool) int {
