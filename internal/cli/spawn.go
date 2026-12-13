@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 
 	"github.com/progamesigner/maestro/internal/crew"
 )
@@ -102,7 +103,7 @@ func (r *runner) member(fs *flag.FlagSet, id *string, args []string) (*crew.Crew
 	}
 	m := c.Members[pos[0]]
 	if m == nil {
-		return nil, nil, fmt.Errorf("%s is not in the crew", pos[0])
+		return nil, nil, fmt.Errorf("%s is not in the crew; members: %s", pos[0], strings.Join(c.MemberNames(), ", "))
 	}
 	return c, m, nil
 }
@@ -199,6 +200,13 @@ func (r *runner) diff(args []string) error {
 	out, err := crew.Diff(r.ctx, r.core, m, *stat)
 	if err != nil {
 		return err
+	}
+	if m.Mode != crew.Worktree {
+		fmt.Fprintf(r.Stderr, "%s works in a %s checkout, so this is everyone's uncommitted change in %s, not only %[1]s's.\n", m.Name, m.Mode, m.Cwd)
+	}
+	if out == "" {
+		fmt.Fprintf(r.Stdout, "No uncommitted changes in %s.\n", m.Cwd)
+		return nil
 	}
 	fmt.Fprint(r.Stdout, out)
 	return nil
