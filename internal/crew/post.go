@@ -180,38 +180,64 @@ func (s *Store) bumpSegments(ctx context.Context, id string, n int) {
 	})
 }
 
-// Posts returns the posts after seq since, oldest first.
+// Posts returns the posts after seq since, oldest first. It starts at the segment that holds since+1.
 func (s *Store) Posts(ctx context.Context, c *Crew, since int) ([]Post, error) {
+	since = max(since, 0)
+	n, g, ok, err := s.segmentOf(ctx, c, since+1)
+	if err != nil || !ok {
+		return nil, err
+	}
 	var out []Post
-	for n := 1; ; n++ {
-		g, ok, err := get[segment](ctx, s.Core, segmentDoc(c.ID, n))
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			return out, nil // segments are created in order, each only after the one before is full
-		}
-		if last := g.First + len(g.Posts) - 1; last <= since {
-			continue
-		}
+	for {
 		for _, p := range g.Posts {
 			if p.Seq > since {
 				out = append(out, p)
 			}
 		}
+		n++
+		if g, ok, err = get[segment](ctx, s.Core, segmentDoc(c.ID, n)); err != nil {
+			return nil, err
+		}
+		if !ok {
+			return out, nil // segments are created in order, each only after the one before is full
+		}
+	}
+}
+
+// segmentOf finds the segment that holds post seq, and reports false when there is no such post yet.
+// No segment holds more than SegmentMaxPosts posts, so counting that many per segment never lands past seq's
+// segment; only segments cut short by SegmentMaxBytes make it read more than one.
+func (s *Store) segmentOf(ctx context.Context, c *Crew, seq int) (int, segment, bool, error) {
+	n := (seq-1)/SegmentMaxPosts + 1
+	for {
+		g, ok, err := get[segment](ctx, s.Core, segmentDoc(c.ID, n))
+		if err != nil || !ok {
+			return n, g, false, err
+		}
+		end := g.First + len(g.Posts)
+		if seq < g.First {
+			return n, g, false, fmt.Errorf("log segment %d starts at #%d, after #%d", n, g.First, seq)
+		}
+		if seq < end {
+			return n, g, true, nil
+		}
+		n += 1 + (seq-end)/SegmentMaxPosts
 	}
 }
 
 // Read returns one post and its full text.
 func (s *Store) Read(ctx context.Context, c *Crew, seq int) (Post, string, error) {
-	posts, err := s.Posts(ctx, c, seq-1)
+	if seq < 1 {
+		return Post{}, "", fmt.Errorf("no post #%d", seq)
+	}
+	_, g, ok, err := s.segmentOf(ctx, c, seq)
 	if err != nil {
 		return Post{}, "", err
 	}
-	if len(posts) == 0 || posts[0].Seq != seq {
+	if !ok {
 		return Post{}, "", fmt.Errorf("no post #%d", seq)
 	}
-	p := posts[0]
+	p := g.Posts[seq-g.First]
 	if p.Att == "" {
 		return p, p.Text, nil
 	}
