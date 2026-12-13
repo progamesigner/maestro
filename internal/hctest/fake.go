@@ -46,6 +46,8 @@ type Core struct {
 	ExecFunc func(ctx context.Context, spec hc.ExecSpec) (hc.ExecResult, error)
 	// FailSet, when it returns an error for a name, makes DocSet fail before writing, as a crash would.
 	FailSet func(name string) error
+	// FailKill, when it returns an error for a terminal, makes Kill fail without ending it.
+	FailKill func(terminal string) error
 	// FailLabel, when it returns an error for a terminal, makes Label fail before changing anything.
 	FailLabel func(terminal string) error
 

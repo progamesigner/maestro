@@ -152,9 +152,16 @@ func TestCloseCleanupStopsACourierThatQuitOnTheClose(t *testing.T) {
 			h.core.Kill(context.Background(), "t7")
 		}
 	}
-	out := h.ok("close", "--cleanup")
-	if !strings.Contains(out, "Stopped courier t7.") {
-		t.Fatalf("close --cleanup lost the courier that quit on the close:\n%s", out)
+	// The core may refuse to kill a terminal that has already ended; that courier still counts as stopped.
+	h.core.FailKill = func(term string) error {
+		if got, _ := h.core.Get(context.Background(), term); got.State == "finished" {
+			return &hc.Error{Message: "terminal " + term + " has finished", Kind: "finished"}
+		}
+		return nil
+	}
+	out, errs, code := h.run("close", "--cleanup")
+	if code != 0 || !strings.Contains(out, "Stopped courier t7.") || errs != "" {
+		t.Fatalf("close --cleanup lost the courier that quit on the close: %d\n%s\n%s", code, out, errs)
 	}
 }
 
