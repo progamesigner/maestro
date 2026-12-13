@@ -39,13 +39,42 @@ func courier(t *testing.T, c *Core) string {
 // statusOf returns the status column of a member's line in baton status.
 func statusOf(t *testing.T, status, member string) string {
 	t.Helper()
+	return statusRow(t, status, member)["STATUS"]
+}
+
+// statusRow reads a member's line in baton status by the header's column offsets, since cells hold spaces.
+func statusRow(t *testing.T, status, member string) map[string]string {
+	t.Helper()
+	var heads []string
+	var starts []int
 	for _, line := range strings.Split(status, "\n") {
-		if f := strings.Fields(line); len(f) == 6 && f[0] == member {
-			return f[5]
+		if f := strings.Fields(line); len(f) > 0 && f[0] == "NAME" {
+			heads, starts = f, nil
+			at := 0
+			for _, h := range f {
+				i := strings.Index(line[at:], h) + at
+				starts = append(starts, i)
+				at = i + len(h)
+			}
+			continue
 		}
+		if heads == nil || len(line) <= starts[0] || !strings.HasPrefix(line[starts[0]:], member+" ") {
+			continue
+		}
+		row := map[string]string{}
+		for i, h := range heads {
+			end := len(line)
+			if i+1 < len(starts) {
+				end = min(starts[i+1], end)
+			}
+			if starts[i] < end {
+				row[h] = strings.TrimSpace(line[starts[i]:end])
+			}
+		}
+		return row
 	}
 	t.Fatalf("no line for %s in:\n%s", member, status)
-	return ""
+	return nil
 }
 
 func TestCourierDeliversWhenMemberTurnsIdle(t *testing.T) {
