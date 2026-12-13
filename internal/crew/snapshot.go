@@ -1,0 +1,306 @@
+package crew
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/progamesigner/maestro/internal/hc"
+)
+
+// IdleAfter is how long a member may sit idle or done with nothing to do before it needs you.
+const IdleAfter = 5 * time.Minute
+
+// DefaultSnapshotPosts is how many posts a snapshot carries unless asked otherwise.
+const DefaultSnapshotPosts = 100
+
+// Snapshot is everything the panel draws, in the format of docs/panel.md ("Snapshot format", version 1).
+type Snapshot struct {
+	V        int          `json:"v"`
+	Token    string       `json:"token"`
+	Me       string       `json:"me"`
+	Crews    []CrewRef    `json:"crews"`
+	Crew     *CrewInfo    `json:"crew"`
+	Members  []MemberView `json:"members"`
+	NeedsYou []Need       `json:"needs_you"`
+	Posts    []PostView   `json:"posts"`
+	LastSeq  int          `json:"last_seq"`
+	Tasks    []Task       `json:"tasks"`
+	Leases   []Lease      `json:"leases"`
+}
+
+// CrewRef names one open crew, for the panel's switcher.
+type CrewRef struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
+// CrewInfo is the selected crew's header.
+type CrewInfo struct {
+	ID      string    `json:"id"`
+	Title   string    `json:"title"`
+	Goal    string    `json:"goal"`
+	Lead    string    `json:"lead"`
+	Created time.Time `json:"created"`
+}
+
+// MemberView is one member with the status herdr-core reports for its terminal.
+type MemberView struct {
+	Name        string `json:"name"`
+	Agent       string `json:"agent"`
+	Role        string `json:"role"`
+	Mode        string `json:"mode"`
+	Terminal    string `json:"terminal"`
+	Status      string `json:"status"`
+	Kind        string `json:"kind"`
+	Msg         string `json:"msg"`
+	Progress    *int   `json:"progress"`
+	Lead        bool   `json:"lead"`
+	Task        *int   `json:"task"`
+	Undelivered int    `json:"undelivered"`
+	Leases      int    `json:"leases"`
+}
+
+// PostView is a post with every field present, so the panel never meets a missing key.
+type PostView struct {
+	Seq  int       `json:"seq"`
+	From string    `json:"from"`
+	To   []string  `json:"to"`
+	Text string    `json:"text"`
+	Att  string    `json:"att"`
+	Size int       `json:"size"`
+	At   time.Time `json:"at"`
+}
+
+// Need types, in the order the panel lists them.
+const (
+	NeedBlocked = "blocked"
+	NeedPost    = "post"
+	NeedIdle    = "idle"
+	NeedError   = "error"
+)
+
+// Need is one item under "Needs you". Which fields it carries depends on Type.
+type Need struct {
+	Type   string
+	Member string
+	Kind   string
+	Msg    string
+	Seq    int
+	From   string
+	Text   string
+	Since  time.Time
+}
+
+// MarshalJSON writes exactly the keys docs/panel.md lists for each type.
+func (n Need) MarshalJSON() ([]byte, error) {
+	switch n.Type {
+	case NeedBlocked:
+		return json.Marshal(struct {
+			Type   string `json:"type"`
+			Member string `json:"member"`
+			Kind   string `json:"kind"`
+			Msg    string `json:"msg"`
+		}{n.Type, n.Member, n.Kind, n.Msg})
+	case NeedPost:
+		return json.Marshal(struct {
+			Type string `json:"type"`
+			Seq  int    `json:"seq"`
+			From string `json:"from"`
+			Text string `json:"text"`
+		}{n.Type, n.Seq, n.From, n.Text})
+	case NeedIdle:
+		return json.Marshal(struct {
+			Type   string    `json:"type"`
+			Member string    `json:"member"`
+			Since  time.Time `json:"since"`
+		}{n.Type, n.Member, n.Since})
+	case NeedError:
+		return json.Marshal(struct {
+			Type   string `json:"type"`
+			Member string `json:"member"`
+			Msg    string `json:"msg"`
+		}{n.Type, n.Member, n.Msg})
+	}
+	return nil, fmt.Errorf("unknown need type %q", n.Type)
+}
+
+// SnapshotOptions picks the crew and the viewer.
+type SnapshotOptions struct {
+	Crew     string // a crew id; empty picks the crew of Terminal, else the newest open crew
+	Terminal string // HC_TERMINAL_ID of the caller
+	Member   string // MAESTRO_MEMBER of the caller
+	Posts    int    // how many recent posts to include; zero means DefaultSnapshotPosts
+}
+
+// Snapshot assembles what the panel shows. With no open crew it returns crew null and empty lists.
+func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOptions) (*Snapshot, error) {
+	if o.Posts <= 0 {
+		o.Posts = DefaultSnapshotPosts
+	}
+	snap := &Snapshot{V: 1, Me: You, Crews: []CrewRef{}, Members: []MemberView{}, NeedsYou: []Need{}, Posts: []PostView{}, Tasks: []Task{}, Leases: []Lease{}}
+	ix, _, err := get[index](ctx, s.Core, indexDoc)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := s.Open(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		snap.Crews = append(snap.Crews, CrewRef{ID: id, Title: ix.Crews[id].Title})
+	}
+	c, err := s.pick(ctx, ids, o)
+	if err != nil {
+		return nil, err
+	}
+	if c == nil {
+		snap.Token, err = s.IndexToken(ctx)
+		return snap, err
+	}
+	if snap.Token, err = s.Token(ctx, c); err != nil {
+		return nil, err
+	}
+	if o.Member != "" {
+		snap.Me = o.Member
+	} else if m := c.MemberAt(o.Terminal); m != nil {
+		snap.Me = m.Name
+	}
+	snap.Crew = &CrewInfo{ID: c.ID, Title: c.Title, Goal: c.Goal, Lead: c.Lead, Created: c.Created}
+
+	posts, err := s.Posts(ctx, c, 0)
+	if err != nil {
+		return nil, err
+	}
+	cur, _, err := get[cursors](ctx, s.Core, cursorDoc(c.ID))
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	live := c.Live(now)
+	if live != nil {
+		snap.Leases = live
+	}
+	snap.Tasks = append(snap.Tasks, c.Tasks...)
+
+	var blocked, idle, broken []Need
+	for _, name := range c.MemberNames() {
+		m := c.Members[name]
+		v := MemberView{Name: name, Agent: m.Agent, Role: m.Role, Mode: m.Mode, Terminal: m.Terminal, Lead: name == c.Lead}
+		var since time.Time
+		if m.Terminal != "" {
+			t, err := terms.Get(ctx, m.Terminal)
+			var he *hc.Error
+			switch {
+			case errors.As(err, &he) && he.Kind == "not_found":
+				v.Status = "gone"
+			case err != nil:
+				return nil, fmt.Errorf("terminal %s of %s: %w", m.Terminal, name, err)
+			case t.State == "finished":
+				v.Status = "gone"
+			case t.Status != nil:
+				v.Status, v.Kind, v.Msg, v.Progress = t.Status.State, t.Status.Kind, t.Status.Msg, t.Status.Progress
+				if t.StatusMS > 0 {
+					since = time.UnixMilli(t.StatusMS).UTC()
+				}
+			}
+		}
+		if t := c.TaskOf(name); t != nil {
+			v.Task = &t.ID
+		}
+		for _, p := range posts {
+			if p.Seq > cur[name] && p.Addressed(name) {
+				v.Undelivered++
+			}
+		}
+		for _, l := range live {
+			if l.Member == name {
+				v.Leases++
+			}
+		}
+		snap.Members = append(snap.Members, v)
+
+		switch v.Status {
+		case "blocked":
+			blocked = append(blocked, Need{Type: NeedBlocked, Member: name, Kind: v.Kind, Msg: v.Msg})
+		case "idle", "done":
+			if !since.IsZero() && now.Sub(since) > IdleAfter && v.Task == nil && v.Undelivered == 0 {
+				idle = append(idle, Need{Type: NeedIdle, Member: name, Since: since})
+			}
+		case "gone":
+			broken = append(broken, Need{Type: NeedError, Member: name, Msg: "terminal ended"})
+		case "error":
+			msg := v.Msg
+			if msg == "" {
+				msg = "the agent reported an error"
+			}
+			broken = append(broken, Need{Type: NeedError, Member: name, Msg: msg})
+		}
+	}
+
+	// A post to you counts until you post anything yourself: replying answers everything before it.
+	answered := 0
+	for _, p := range posts {
+		if p.From == You {
+			answered = p.Seq
+		}
+	}
+	var toYou []Need
+	for _, p := range posts {
+		if p.Seq > answered && p.From != You && slices.Contains(p.To, You) {
+			toYou = append(toYou, Need{Type: NeedPost, Seq: p.Seq, From: p.From, Text: p.Text})
+		}
+	}
+	for _, group := range [][]Need{blocked, toYou, idle, broken} {
+		snap.NeedsYou = append(snap.NeedsYou, group...)
+	}
+
+	if len(posts) > 0 {
+		snap.LastSeq = posts[len(posts)-1].Seq
+	}
+	for _, p := range posts[max(0, len(posts)-o.Posts):] {
+		to := p.To
+		if to == nil {
+			to = []string{}
+		}
+		snap.Posts = append(snap.Posts, PostView{Seq: p.Seq, From: p.From, To: to, Text: p.Text, Att: p.Att, Size: p.Size, At: p.At.UTC()})
+	}
+	return snap, nil
+}
+
+// pick chooses the crew a snapshot shows, or nil when none is open.
+func (s *Store) pick(ctx context.Context, open []string, o SnapshotOptions) (*Crew, error) {
+	if o.Crew != "" {
+		return s.Load(ctx, o.Crew)
+	}
+	var newest *Crew
+	for _, id := range open {
+		c, err := s.Load(ctx, id)
+		if err != nil {
+			continue
+		}
+		if c.MemberAt(o.Terminal) != nil {
+			return c, nil
+		}
+		if newest == nil {
+			newest = c
+		}
+	}
+	return newest, nil
+}
+
+// IndexToken is the change token when no crew is open: it moves when maestro-index does, so a waiting panel
+// learns that a crew has started.
+func (s *Store) IndexToken(ctx context.Context) (string, error) {
+	d, err := s.Core.DocGet(ctx, indexDoc)
+	if err != nil {
+		return "", err
+	}
+	h := sha256.Sum256(fmt.Appendf(nil, "%s=%d;", indexDoc, d.Version))
+	return hex.EncodeToString(h[:])[:16], nil
+}
