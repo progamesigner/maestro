@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -18,10 +19,11 @@ import (
 )
 
 type harness struct {
-	t    *testing.T
-	core *hctest.Core
-	env  map[string]string
-	dir  string
+	t     *testing.T
+	core  *hctest.Core
+	env   map[string]string
+	dir   string
+	getwd string // what Getwd returns; empty fails
 }
 
 func newHarness(t *testing.T) *harness {
@@ -42,6 +44,12 @@ func (h *harness) with(stdout, stderr io.Writer) Env {
 		Stdout: stdout, Stderr: stderr, Executable: "/opt/maestro/bin/baton",
 		Now:  func() time.Time { return time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC) },
 		Dial: func(context.Context, string) (hc.Full, func(), error) { return h.core, func() {}, nil },
+		Getwd: func() (string, error) {
+			if h.getwd == "" {
+				return "", errors.New("no current folder in this test")
+			}
+			return h.getwd, nil
+		},
 		Git: func(ctx context.Context, args ...string) (string, error) {
 			cmd := exec.CommandContext(ctx, "git", args...)
 			cmd.Dir = h.dir
@@ -74,7 +82,7 @@ func (h *harness) git(args ...string) {
 func (h *harness) crew() string {
 	h.env["HC_TERMINAL_ID"] = "t1"
 	h.core.AddTerminal("t1", nil)
-	out := h.ok("init", "--title", "Checkout", "--lead-self", "--name", "pm", "--agent", "claude")
+	out := h.ok("init", "--title", "Checkout", "--lead-self", "--name", "pm", "--agent", "claude", "--no-courier")
 	id := regexp.MustCompile(`Crew ([a-z0-9]{6})`).FindStringSubmatch(out)
 	if id == nil {
 		h.t.Fatalf("init said %q", out)

@@ -9,15 +9,16 @@ import (
 	"github.com/progamesigner/maestro/internal/hc"
 )
 
-// LabelRole marks a crew terminal that is not a member, such as the courier.
-const LabelRole = "maestro.role"
+// LabelKind marks a crew terminal that is not a member, such as the courier. Members carry LabelRole instead,
+// so a member whose role is "courier" is never mistaken for one.
+const LabelKind = "maestro.kind"
 
 // CourierName is the terminal name of a crew's courier.
 func CourierName(id string) string { return "maestro-" + id + "-courier" }
 
 // Couriers lists the live courier terminals of a crew.
 func Couriers(ctx context.Context, t hc.Terminals, id string) ([]hc.Terminal, error) {
-	all, err := t.List(ctx, map[string]string{LabelCrew: id, LabelRole: "courier"})
+	all, err := t.List(ctx, map[string]string{LabelCrew: id, LabelKind: "courier"})
 	if err != nil {
 		return nil, err
 	}

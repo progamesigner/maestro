@@ -124,7 +124,7 @@ func orName(member string) string {
 func (r *runner) startCourier(id string) (hc.Terminal, error) {
 	spec := hc.RunSpec{
 		Argv:          []string{r.Executable, "courier", "--crew", id},
-		Labels:        map[string]string{crew.LabelCrew: id, crew.LabelRole: "courier"},
+		Labels:        map[string]string{crew.LabelCrew: id, crew.LabelKind: "courier"},
 		Name:          crew.CourierName(id),
 		OutliveParent: true,
 	}
@@ -137,7 +137,7 @@ func (r *runner) startCourier(id string) (hc.Terminal, error) {
 // courierCommand is how a person starts a crew's courier by hand.
 func (r *runner) courierCommand(id string) string {
 	return strings.Join([]string{"hc run --bg --outlive-parent --name", crew.CourierName(id),
-		"--label", crew.LabelCrew + "=" + id, "--label", crew.LabelRole + "=courier",
+		"--label", crew.LabelCrew + "=" + id, "--label", crew.LabelKind + "=courier",
 		shellQuote(r.Executable), "courier --crew", id}, " ")
 }
 

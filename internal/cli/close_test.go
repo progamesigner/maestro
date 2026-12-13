@@ -23,9 +23,9 @@ func TestCloseCleanup(t *testing.T) {
 	h.git("worktree", "add", "-q", "-b", "shared", filepath.Join(h.dir, "shared"))
 	helper, _ := h.core.Run(t.Context(), hc.RunSpec{Argv: []string{"pi"}, Cwd: filepath.Join(h.dir, "shared")})
 	h.ok("add", "helper", "--agent", "pi", "--terminal", helper.Address)
-	h.core.AddTerminal("t7", map[string]string{"maestro.crew": id, "maestro.role": "courier"})
+	h.core.AddTerminal("t7", map[string]string{"maestro.crew": id, "maestro.kind": "courier"})
 	// A member terminal that somehow carries the courier label is still never killed.
-	h.core.Label(t.Context(), "t2", map[string]string{"maestro.role": "courier"})
+	h.core.Label(t.Context(), "t2", map[string]string{"maestro.kind": "courier"})
 
 	h.env["HC_TERMINAL_ID"] = "t2"
 	if _, errs, code := h.run("close"); code != 1 || !strings.Contains(errs, "only the lead") {

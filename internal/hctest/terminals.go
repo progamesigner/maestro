@@ -99,6 +99,12 @@ func hasLabels(have, want map[string]string) bool {
 func (c *Core) Run(_ context.Context, spec hc.RunSpec) (hc.Terminal, error) {
 	c.mu.Lock()
 	c.init()
+	for a, t := range c.terms {
+		if spec.Name != "" && t.Name == spec.Name && t.State == "live" && machineOf(a) == spec.On {
+			c.mu.Unlock()
+			return hc.Terminal{}, &hc.Error{Message: "a live terminal is already named " + spec.Name, Kind: "invalid"}
+		}
+	}
 	c.next++
 	addr := fmt.Sprintf("t%d", 100+c.next)
 	if spec.On != "" {
@@ -235,4 +241,11 @@ func matchDoc(patterns []string, name string) bool {
 		}
 	}
 	return false
+}
+
+func machineOf(address string) string {
+	if i := strings.LastIndex(address, "/"); i >= 0 {
+		return address[:i]
+	}
+	return ""
 }

@@ -62,6 +62,11 @@ type Member struct {
 	Mode     string    `json:"mode"`
 	Terminal string    `json:"terminal,omitempty"`
 	Joined   time.Time `json:"joined"`
+	// Set when baton started the agent: where and how, so revive can start it again.
+	Cwd   string `json:"cwd,omitempty"`
+	On    string `json:"on,omitempty"`
+	Model string `json:"model,omitempty"`
+	Base  string `json:"base,omitempty"` // the commit a worktree member branched from
 }
 
 // MemberNames returns the member names in order.

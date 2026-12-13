@@ -113,14 +113,17 @@ func TestWaitChangedPrintsTheNewToken(t *testing.T) {
 
 func TestInitStartsACourier(t *testing.T) {
 	h := newHarness(t)
-	id := h.crew()
+	h.env["HC_TERMINAL_ID"] = "t1"
+	h.core.AddTerminal("t1", nil)
+	out := h.ok("init", "--title", "Checkout", "--lead-self", "--name", "pm", "--agent", "claude")
+	id := strings.Fields(out)[1]
 	if len(h.core.Runs) != 1 {
 		t.Fatalf("runs = %+v", h.core.Runs)
 	}
 	run := h.core.Runs[0]
 	spec := run.Spec
 	if strings.Join(spec.Argv, " ") != "/opt/maestro/bin/baton courier --crew "+id || spec.Name != "maestro-"+id+"-courier" ||
-		!spec.OutliveParent || spec.Labels["maestro.crew"] != id || spec.Labels["maestro.role"] != "courier" {
+		!spec.OutliveParent || spec.Labels["maestro.crew"] != id || spec.Labels["maestro.kind"] != "courier" {
 		t.Fatalf("courier spec = %+v", spec)
 	}
 	if doc := h.core.Doc("maestro-" + id); strings.Contains(doc, run.Address) {
@@ -131,7 +134,7 @@ func TestInitStartsACourier(t *testing.T) {
 	}
 	h.core.Kill(context.Background(), run.Address)
 	st := h.ok("status")
-	if !strings.Contains(st, "Courier: not running") || !strings.Contains(st, "--label maestro.role=courier '/opt/maestro/bin/baton' courier --crew "+id) {
+	if !strings.Contains(st, "Courier: not running") || !strings.Contains(st, "--label maestro.kind=courier '/opt/maestro/bin/baton' courier --crew "+id) {
 		t.Fatalf("status:\n%s", st)
 	}
 
