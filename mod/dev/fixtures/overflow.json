@@ -211,23 +211,25 @@
       "member": "db",
       "kind": "permission",
       "msg": "run migrations on staging",
-      "since": "2026-12-13T10:30:00Z"
+      "since_ms": 1797157800000
     },
     {
       "type": "idle",
       "member": "web",
-      "since": "2026-12-13T10:05:00Z"
+      "since": "2026-12-13T10:05:00Z",
+      "since_ms": 1797156300000
     },
     {
       "type": "idle",
       "member": "auth",
-      "since": "2026-12-13T10:09:00Z"
+      "since": "2026-12-13T10:09:00Z",
+      "since_ms": 1797156540000
     },
     {
       "type": "error",
       "member": "docs",
       "msg": "terminal ended",
-      "since": "2026-12-13T10:51:00Z"
+      "since_ms": 1797159060000
     }
   ],
   "posts": [
