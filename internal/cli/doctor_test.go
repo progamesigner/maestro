@@ -35,7 +35,8 @@ func installedBaton(t *testing.T, mod, says string) {
 	write(t, filepath.Join(mod, "bin", "baton"), "#!/bin/sh\necho '"+says+"'\n", 0o755)
 }
 
-// healthy adds to the crew a courier, a member on another machine with a working baton, and both hooks.
+// healthy adds to the crew a courier, a member on another machine with a working baton, and the hooks
+// that baton hook install writes.
 func healthy(t *testing.T, h *harness, id string) {
 	h.repo(false) // first: it sets ExecFunc to run locally
 	h.core.AddTerminal("t50", map[string]string{crew.LabelCrew: id, crew.LabelKind: "courier"})
@@ -50,10 +51,7 @@ func healthy(t *testing.T, h *harness, id string) {
 		}
 		return hc.ExecResult{Code: 127, Stderr: []byte("not found")}, nil
 	}
-	hooks := filepath.Join(h.dir, ".git", "hooks")
-	for _, n := range []string{"pre-commit", "pre-push"} {
-		write(t, filepath.Join(hooks, n), "#!/bin/sh\n"+hookMarker+"\n", 0o755)
-	}
+	h.ok("hook", "install")
 }
 
 // doctor runs baton doctor --json and returns its checks by name, in order, and the exit code.

@@ -351,9 +351,6 @@ func (r *runner) checkRemote(machine string) check {
 	return c
 }
 
-// maestroHooks are the hooks baton hook install writes, and the check each one runs.
-var maestroHooks = []struct{ name, check string }{{"pre-commit", "--staged"}, {"pre-push", "--push"}}
-
 // checkHooks looks for the lease hooks in the current repository, which a shared checkout needs.
 func (r *runner) checkHooks() []check {
 	common, err := r.Git(r.ctx, "rev-parse", "--path-format=absolute", "--git-common-dir")
@@ -371,7 +368,7 @@ func (r *runner) checkHooks() []check {
 		}
 	}
 	var out []check
-	for _, h := range maestroHooks {
+	for _, h := range gitHooks {
 		c := check{Name: "hook " + h.name, Fix: "baton hook install"}
 		b, err := os.ReadFile(filepath.Join(dir, h.name))
 		switch {
