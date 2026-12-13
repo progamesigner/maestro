@@ -411,10 +411,7 @@ func (s *Store) applyTask(ctx context.Context, c *Crew, member string, a TaskArg
 			return 0, err
 		}
 	case "done":
-		if t := c.Task(a.N); t != nil && t.State == Done && t.Owner == member {
-			return 0, nil // a replay: it was done already
-		}
-		t, c2, err := s.FinishTask(ctx, c.ID, a.N, member, a.Note)
+		t, c2, err := s.finishTask(ctx, c.ID, a.N, member, a.Note, key)
 		if err != nil {
 			return 0, err
 		}
@@ -422,10 +419,7 @@ func (s *Store) applyTask(ctx context.Context, c *Crew, member string, a TaskArg
 			text = fmt.Sprintf("@%s task #%d done: %s", c.Lead, t.ID, cmp.Or(t.Note, t.Title))
 		}
 	case "drop":
-		if t := c.Task(a.N); t != nil && t.State == Open {
-			return 0, nil
-		}
-		if _, err := s.DropTask(ctx, c.ID, a.N, member); err != nil {
+		if _, err := s.dropTask(ctx, c.ID, a.N, member, key); err != nil {
 			return 0, err
 		}
 	default:

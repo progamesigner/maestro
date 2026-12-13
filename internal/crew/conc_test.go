@@ -281,3 +281,43 @@ func TestMirrorThroughOneStoreWaitsForTheLast(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A remote lead finishing someone else's task replays quietly; a first drop of an open task is refused.
+func TestTaskOpReplaysAreToldApartFromFirstTries(t *testing.T) {
+	s, _, c, _ := remoteCrew(t)
+	ctx := context.Background()
+	if _, err := s.Pass(ctx, c.ID, "pm", "lap"); err != nil {
+		t.Fatal(err)
+	}
+	for _, title := range []string{"engineer's", "nobody's"} {
+		if _, err := s.AddTask(ctx, c.ID, "pm", title, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.ClaimTask(ctx, c.ID, 1, "engineer"); err != nil {
+		t.Fatal(err)
+	}
+	done := Op{N: 1, Op: OpTask, Args: json.RawMessage(`{"sub":"done","n":1,"note":"merged"}`)}
+	for i := range 2 {
+		cur, _ := s.Load(ctx, c.ID)
+		if _, err := s.apply(ctx, cur, "lap", done, 0); err != nil {
+			t.Fatalf("done, try %d: %v", i+1, err)
+		}
+	}
+	drop := Op{N: 2, Op: OpTask, Args: json.RawMessage(`{"sub":"drop","n":2}`)}
+	cur, _ := s.Load(ctx, c.ID)
+	if _, err := s.apply(ctx, cur, "lap", drop, 0); err == nil || !strings.Contains(err.Error(), "is open, not claimed") {
+		t.Fatalf("drop of an open task: %v", err)
+	}
+	// A drop that went through replays without an error, though the task is open again.
+	if _, err := s.ClaimTask(ctx, c.ID, 2, "lap"); err != nil {
+		t.Fatal(err)
+	}
+	drop.N = 3
+	for i := range 2 {
+		cur, _ := s.Load(ctx, c.ID)
+		if _, err := s.apply(ctx, cur, "lap", drop, 0); err != nil {
+			t.Fatalf("drop, try %d: %v", i+1, err)
+		}
+	}
+}

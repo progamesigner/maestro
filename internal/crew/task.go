@@ -25,7 +25,8 @@ type Task struct {
 	Note    string    `json:"note"`
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
-	Op      string    `json:"op,omitempty"` // the queued op that added it, so a replay adds it once
+	Op      string    `json:"op,omitempty"`      // the queued op that added it, so a replay adds it once
+	Changed string    `json:"changed,omitempty"` // the queued op that last finished or dropped it, likewise
 }
 
 // Task returns the task with id n.
@@ -146,7 +147,15 @@ func (s *Store) ClaimTask(ctx context.Context, id string, n int, who string) (Ta
 // FinishTask marks a task done. Only its owner, the lead or You may finish a claimed task.
 // It returns the crew as written, so the caller can tell the lead.
 func (s *Store) FinishTask(ctx context.Context, id string, n int, who, note string) (Task, *Crew, error) {
-	return s.changeTask(ctx, id, n, func(c *Crew, t *Task) error {
+	return s.finishTask(ctx, id, n, who, note, "")
+}
+
+// finishTask is FinishTask for queued op op: a replay of op finds the task as op left it and changes nothing.
+func (s *Store) finishTask(ctx context.Context, id string, n int, who, note, op string) (Task, *Crew, error) {
+	t, c, err := s.changeTask(ctx, id, n, func(c *Crew, t *Task) error {
+		if op != "" && t.Changed == op {
+			return errStop
+		}
 		if t.State == Done {
 			return refuse(fmt.Errorf("task #%d is already done", n))
 		}
@@ -156,22 +165,37 @@ func (s *Store) FinishTask(ctx context.Context, id string, n int, who, note stri
 		if t.Owner == "" {
 			t.Owner = who
 		}
-		t.State, t.Note = Done, strings.TrimSpace(note)
+		t.State, t.Note, t.Changed = Done, strings.TrimSpace(note), op
 		return nil
 	})
+	if errors.Is(err, errStop) {
+		err = nil
+	}
+	return t, c, err
 }
 
 // DropTask puts a claimed task back on the open list. Only its owner, the lead or You may drop it.
 func (s *Store) DropTask(ctx context.Context, id string, n int, who string) (Task, error) {
+	return s.dropTask(ctx, id, n, who, "")
+}
+
+// dropTask is DropTask for queued op op, which a replay applies once.
+func (s *Store) dropTask(ctx context.Context, id string, n int, who, op string) (Task, error) {
 	t, _, err := s.changeTask(ctx, id, n, func(c *Crew, t *Task) error {
+		if op != "" && t.Changed == op {
+			return errStop
+		}
 		if t.State != Claimed {
 			return refuse(fmt.Errorf("task #%d is %s, not claimed", n, t.State))
 		}
 		if err := mayRelease(c, t, who); err != nil {
 			return err
 		}
-		t.Owner, t.State = "", Open
+		t.Owner, t.State, t.Changed = "", Open, op
 		return nil
 	})
+	if errors.Is(err, errStop) {
+		err = nil
+	}
 	return t, err
 }
