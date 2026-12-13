@@ -301,14 +301,19 @@ func TestTwoCouriersNeverDoubleDeliver(t *testing.T) {
 			}
 		}
 	}
+	// A courier reports after its last commit and release, which can trail the send under -race.
 	delivered := 0
-	for _, k := range ks {
-		k.mu.Lock()
-		for _, d := range k.log {
-			delivered += d.Posts
+	eventually(t, "couriers report every delivery", func() bool {
+		delivered = 0
+		for _, k := range ks {
+			k.mu.Lock()
+			for _, d := range k.log {
+				delivered += d.Posts
+			}
+			k.mu.Unlock()
 		}
-		k.mu.Unlock()
-	}
+		return delivered >= 2*n
+	})
 	if delivered != 2*n {
 		t.Errorf("couriers report %d deliveries, want %d", delivered, 2*n)
 	}
