@@ -71,8 +71,8 @@ const usage = `baton leads a Maestro crew of coding agents in herdr.
   baton pass NAME              hand the lead to NAME (or you)
   baton lease GLOB [--ttl 1h]  reserve paths in a shared checkout
   baton unlease [GLOB]         drop one lease, or all of yours
-  baton lease check --staged   used by the pre-commit hook
-  baton hook install|uninstall
+  baton lease check --staged|--push|--tool   used by the git and Claude Code hooks
+  baton hook install|uninstall [--claude]   git hooks, or with --claude the Claude Code hook
   baton task add "title" [--to NAME] | claim N | done N [--note T] | drop N | list [--json]
   baton snapshot [--json] [--posts 100]   what the panel shows
   baton close [--cleanup]      close the crew; --cleanup stops its courier
