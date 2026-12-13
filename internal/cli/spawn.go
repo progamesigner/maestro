@@ -48,10 +48,8 @@ func (r *runner) spawn(c *crew.Crew, m crew.Member, cwd string) error {
 	}
 	brief := crew.Brief(c, &m)
 	if m.On != "" {
-		r.st.RemoteBaton = crew.BatonOn(r.ctx, r.core, m.On, r.st.RemoteBaton)
-		if r.st.RemoteBaton != "baton" {
-			brief += fmt.Sprintf("On this machine baton is %s: run that wherever these notes say baton.\n", r.st.RemoteBaton)
-		}
+		m.Baton = r.batonOn(m.On, r.st.RemoteBaton)
+		brief += crew.BatonNote(m.Baton)
 	}
 	if err := crew.Start(r.ctx, r.core, c.ID, &m, brief); err != nil {
 		if m.Mode == crew.Worktree {
@@ -72,11 +70,25 @@ func (r *runner) spawn(c *crew.Crew, m crew.Member, cwd string) error {
 	fmt.Fprintf(r.Stdout, "%s joined crew %s: %s runs in %s, %s mode in %s.\n", m.Name, c.ID, m.Agent, m.Terminal, m.Mode, m.Cwd)
 	if m.On != "" {
 		// Its first baton read uses its own core: copy the crew there now, not when the courier gets to it.
+		// The courier may copy at the same time; Mirror's versioned writes keep the newer copy either way.
 		if _, err := r.st.Mirror(r.ctx, joined, m.On); err != nil {
 			fmt.Fprintf(r.Stderr, "baton: could not copy the crew to %s yet: %v; the courier retries\n", m.On, err)
 		}
 	}
 	return nil
+}
+
+// batonOn is baton's path on machine to record on a member: want, else the copy installed there. It is
+// empty for plain "baton" and when the machine does not answer, which leaves the courier to look again.
+func (r *runner) batonOn(machine, want string) string {
+	p, err := crew.BatonOn(r.ctx, r.core, machine, want)
+	if err != nil {
+		fmt.Fprintf(r.Stderr, "baton: %v; the agent there is told to run baton\n", err)
+	}
+	if p == "baton" {
+		return ""
+	}
+	return p
 }
 
 // abs resolves dir against the current folder; an empty dir is the current folder.
@@ -152,7 +164,11 @@ func (r *runner) revive(args []string) error {
 		return fmt.Errorf("%s was not started by baton; start its agent yourself, then baton remove and baton add --terminal", m.Name)
 	}
 	old := m.Terminal
-	if err := crew.Start(r.ctx, r.core, c.ID, m, crew.RestartBrief(c, m)); err != nil {
+	brief := crew.RestartBrief(c, m)
+	if m.On != "" {
+		brief += crew.BatonNote(r.batonOn(m.On, m.Baton))
+	}
+	if err := crew.Start(r.ctx, r.core, c.ID, m, brief); err != nil {
 		return err
 	}
 	if _, err := r.st.SetTerminal(r.ctx, c.ID, m.Name, old, m.Terminal); err != nil {

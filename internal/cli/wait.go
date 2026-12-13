@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -157,7 +158,7 @@ func (r *runner) courier(args []string) error {
 		default:
 			delete(failed, d.Member)
 		}
-	}, r.puller(*remote, logf))
+	}, r.loops(*remote, logf))
 	if err != nil {
 		return err
 	}
@@ -167,22 +168,69 @@ func (r *runner) courier(args []string) error {
 	return nil
 }
 
-// puller drains each remote member on its own hc connection: an outbox wait holds a connection for up to
-// crew.RemoteWait, which would stall every delivery on the shared one.
-func (r *runner) puller(remote string, logf func(string, ...any)) crew.Puller {
-	return func(ctx context.Context, c *crew.Crew, machine, member string) {
-		core, closeCore, err := r.Dial(ctx, r.Getenv("MAESTRO_HUB"))
-		if err != nil {
-			logf("%s: cannot reach the core to collect its outbox: %v", member, err)
-			return
+// loops runs each remote loop on its own hc connection: an outbox wait holds one for up to crew.RemoteWait,
+// which would stall the mirror and every delivery on a shared one.
+func (r *runner) loops(remote string, logf func(string, ...any)) crew.Loops {
+	return crew.Loops{
+		Drain: func(ctx context.Context, c *crew.Crew, m crew.Member) {
+			machine := crew.MachineOf(m.Terminal)
+			r.ownStore(ctx, logf, m.Name+"'s outbox", func(core hc.Full, st *crew.Store) {
+				want := cmp.Or(m.Baton, remote)
+				if !retry(ctx, logf, m.Name, func() (err error) {
+					st.RemoteBaton, err = crew.BatonOn(ctx, core, machine, want)
+					return err
+				}) {
+					return
+				}
+				logf("collecting %s's outbox on %s with %s", m.Name, machine, st.RemoteBaton)
+				st.DrainLoop(ctx, c, machine, m.Name)
+				if r.ctx.Err() == nil {
+					logf("stopped collecting %s's outbox on %s", m.Name, machine)
+				}
+			})
+		},
+		Mirror: func(ctx context.Context, c *crew.Crew, machine string) {
+			r.ownStore(ctx, logf, "the copy on "+machine, func(_ hc.Full, st *crew.Store) { st.MirrorLoop(ctx, c, machine) })
+		},
+	}
+}
+
+// ownStore dials a connection of its own for what, retrying until it works or ctx ends, and runs f on it.
+func (r *runner) ownStore(ctx context.Context, logf func(string, ...any), what string, f func(hc.Full, *crew.Store)) {
+	var core hc.Full
+	var closeCore func()
+	if !retry(ctx, logf, what, func() (err error) {
+		core, closeCore, err = r.Dial(ctx, r.Getenv("MAESTRO_HUB"))
+		return err
+	}) {
+		return
+	}
+	defer closeCore()
+	f(core, &crew.Store{Core: core, Now: r.Now, Poll: r.st.Poll})
+}
+
+// loopBackoff is the first wait before a remote loop tries again; it doubles up to 30 s.
+var loopBackoff = time.Second
+
+// retry runs try until it succeeds, waiting longer each time and logging each new error once. It reports
+// false when ctx ends first.
+func retry(ctx context.Context, logf func(string, ...any), who string, try func() error) bool {
+	backoff, last := loopBackoff, ""
+	for {
+		err := try()
+		if err == nil {
+			return true
 		}
-		defer closeCore()
-		st := &crew.Store{Core: core, Now: r.Now, Poll: r.st.Poll, RemoteBaton: crew.BatonOn(ctx, core, machine, remote)}
-		logf("collecting %s's outbox on %s with %s", member, machine, st.RemoteBaton)
-		st.PullLoop(ctx, c, machine, member)
-		if r.ctx.Err() == nil {
-			logf("stopped collecting %s's outbox on %s", member, machine)
+		if msg := err.Error(); msg != last && ctx.Err() == nil {
+			last = msg
+			logf("%s: %s; trying again", who, msg)
 		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(backoff):
+		}
+		backoff = min(2*backoff, 30*time.Second)
 	}
 }
 

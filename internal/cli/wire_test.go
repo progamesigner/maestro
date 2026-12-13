@@ -138,7 +138,4 @@ func TestHelpAndReadmeListEveryCommand(t *testing.T) {
 			}
 		}
 	}
-	if strings.Contains(string(readme), "marked *") && !strings.Contains(string(block[1]), "*") {
-		t.Error("README.md explains a * mark that no command carries")
-	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/progamesigner/maestro/internal/hc"
@@ -16,8 +17,12 @@ const LabelKind = "maestro.kind"
 // CourierName is the terminal name of a crew's courier.
 func CourierName(id string) string { return "maestro-" + id + "-courier" }
 
-// Puller keeps one remote member's outbox drained and its machine's mirror current until ctx ends.
-type Puller func(ctx context.Context, c *Crew, machine, member string)
+// Loops keep the hub's side of remote members going until their ctx ends: Drain collects one member's outbox,
+// Mirror keeps one machine's copy of the crew current. A nil one runs the Store's DrainLoop or MirrorLoop.
+type Loops struct {
+	Drain  func(ctx context.Context, c *Crew, m Member)
+	Mirror func(ctx context.Context, c *Crew, machine string)
+}
 
 // Couriers lists the live courier terminals of a crew.
 func Couriers(ctx context.Context, t hc.Terminals, id string) ([]hc.Terminal, error) {
@@ -39,10 +44,9 @@ func Couriers(ctx context.Context, t hc.Terminals, id string) ([]hc.Terminal, er
 // after missed events. Each attempt is passed to report, including those that delivered nothing. Couriers may
 // run side by side: Deliver moves each cursor with a versioned write, so no post goes in twice.
 //
-// On the hub it also runs pull for each member on another machine, which drains its outbox and keeps that
-// machine's mirror current, and starts and stops these loops as members join, leave or move. A nil pull runs
-// Store.PullLoop.
-func (s *Store) Courier(ctx context.Context, ev hc.Events, id string, sweep time.Duration, report func(Delivery), pull Puller) error {
+// On the hub it also runs loops.Drain for each member on another machine and loops.Mirror for each such
+// machine, starts and stops them as members join, leave or move, and returns only once they have stopped.
+func (s *Store) Courier(ctx context.Context, ev hc.Events, id string, sweep time.Duration, report func(Delivery), loops Loops) error {
 	c, err := s.Load(ctx, id)
 	if err != nil {
 		return err
@@ -50,25 +54,34 @@ func (s *Store) Courier(ctx context.Context, ev hc.Events, id string, sweep time
 	if c.Closed {
 		return nil
 	}
-	if pull == nil {
-		pull = s.PullLoop
+	if loops.Drain == nil {
+		loops.Drain = func(ctx context.Context, c *Crew, m Member) { s.DrainLoop(ctx, c, MachineOf(m.Terminal), m.Name) }
 	}
-	pulls := map[string]context.CancelFunc{} // member@machine → stops its loop
+	if loops.Mirror == nil {
+		loops.Mirror = s.MirrorLoop
+	}
+	var wg sync.WaitGroup
+	pulls := map[string]context.CancelFunc{} // "drain member@machine baton" or "mirror machine" → stops it
 	defer func() {
 		for _, stop := range pulls {
 			stop()
 		}
+		wg.Wait()
 	}()
+	start := func(key string, want map[string]bool, run func(context.Context)) {
+		want[key] = true
+		if pulls[key] == nil {
+			pctx, stop := context.WithCancel(ctx)
+			pulls[key] = stop
+			wg.Go(func() { run(pctx) })
+		}
+	}
 	syncPulls := func() {
-		want := map[string]bool{}
+		want, c := map[string]bool{}, c // a loop keeps the crew it started with; reload replaces c
 		for _, m := range s.RemoteMembers(c) {
-			key, machine := m.Name+"@"+MachineOf(m.Terminal), MachineOf(m.Terminal)
-			want[key] = true
-			if pulls[key] == nil {
-				pctx, stop := context.WithCancel(ctx)
-				pulls[key] = stop
-				go pull(pctx, c, machine, m.Name)
-			}
+			machine := MachineOf(m.Terminal)
+			start("drain "+m.Name+"@"+machine+" "+m.Baton, want, func(ctx context.Context) { loops.Drain(ctx, c, *m) })
+			start("mirror "+machine, want, func(ctx context.Context) { loops.Mirror(ctx, c, machine) })
 		}
 		for key, stop := range pulls {
 			if !want[key] {

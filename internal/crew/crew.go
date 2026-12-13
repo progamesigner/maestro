@@ -66,7 +66,8 @@ type Member struct {
 	Cwd   string `json:"cwd,omitempty"`
 	On    string `json:"on,omitempty"`
 	Model string `json:"model,omitempty"`
-	Base  string `json:"base,omitempty"` // the commit a worktree member branched from
+	Base  string `json:"base,omitempty"`  // the commit a worktree member branched from
+	Baton string `json:"baton,omitempty"` // baton's path on machine On, when it is not "baton"
 }
 
 // MemberNames returns the member names in order.

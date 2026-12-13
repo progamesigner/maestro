@@ -96,9 +96,9 @@ A crew lives on one core, its hub: the machine where it was created. Members can
 ## Command line
 
 ```text
-baton init --title T [--goal G] [--lead-self --name N --agent A]
+baton init --title T [--goal G] [--lead-self --name N --agent A] [--no-courier]
 baton add NAME --agent A [--role R] [--mode shared|worktree|readonly] [--terminal T]
-baton add NAME --agent A --spawn [--cwd DIR] [--on MACHINE] [--model M]
+baton add NAME --agent A --spawn [--cwd DIR] [--on MACHINE [--remote-baton PATH]] [--model M]
 baton cue "@a @b text"        baton tutti "text"
 baton read [N] [--me] [--since N] [--json]
 baton status                  baton pass NAME

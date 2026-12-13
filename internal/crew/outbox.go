@@ -188,6 +188,16 @@ func (s *Store) Drain(ctx context.Context, c *Crew, machine, member string) (int
 	n := 0
 	var stopped error
 	for _, op := range opsAfter(ops, last.Op) {
+		// Another drainer may have applied this op since the wait began; the crew may have moved on since.
+		now, _, err := get[applied](ctx, s.Core, appliedDoc(c.ID))
+		if err != nil {
+			stopped = err
+			break
+		}
+		if m := now.Members[member]; m != nil && m.Op >= op.N {
+			last = *m
+			continue
+		}
 		cur, err := s.Load(ctx, c.ID)
 		if err != nil {
 			stopped = err
@@ -442,10 +452,9 @@ func (s *Store) tell(ctx context.Context, c *Crew, member, text string) {
 	}
 }
 
-// PullLoop keeps a remote member's outbox drained until ctx ends, and keeps the machine's mirror current
-// when the crew changes on the hub. It backs off while the machine cannot be reached.
-func (s *Store) PullLoop(ctx context.Context, c *Crew, machine, member string) {
-	go s.mirrorLoop(ctx, c, machine)
+// DrainLoop keeps a remote member's outbox drained until ctx ends. It backs off while the machine cannot be
+// reached.
+func (s *Store) DrainLoop(ctx context.Context, c *Crew, machine, member string) {
 	backoff := time.Second
 	for ctx.Err() == nil {
 		if _, err := s.Drain(ctx, c, machine, member); err != nil {
@@ -459,9 +468,9 @@ func (s *Store) PullLoop(ctx context.Context, c *Crew, machine, member string) {
 	}
 }
 
-// mirrorLoop copies the crew to machine whenever it changes on the hub. It subscribes again when the event
+// MirrorLoop copies the crew to machine whenever it changes on the hub. It subscribes again when the event
 // stream ends and retries a failed copy, each with backoff, until ctx ends.
-func (s *Store) mirrorLoop(ctx context.Context, c *Crew, machine string) {
+func (s *Store) MirrorLoop(ctx context.Context, c *Crew, machine string) {
 	ev, ok := s.Core.(hc.Events)
 	if !ok {
 		return

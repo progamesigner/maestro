@@ -183,7 +183,7 @@ func startCourier(s *Store, core *hctest.Core, id string, sweep time.Duration) *
 			k.mu.Lock()
 			k.log = append(k.log, d)
 			k.mu.Unlock()
-		}, nil)
+		}, Loops{})
 	}()
 	return k
 }

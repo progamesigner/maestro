@@ -123,6 +123,16 @@ func summarize(text string) string {
 
 func (s *Store) appendPost(ctx context.Context, c *Crew, p Post) (Post, error) {
 	n := max(c.Segments, 1)
+	if p.Op != "" && n > 1 {
+		// The op's post may have filled the segment before; that one is final, so one read settles it.
+		g, _, err := get[segment](ctx, s.Core, segmentDoc(c.ID, n-1))
+		if err != nil {
+			return Post{}, err
+		}
+		if i := slices.IndexFunc(g.Posts, func(o Post) bool { return o.Op == p.Op }); i >= 0 {
+			return g.Posts[i], nil
+		}
+	}
 	for range 64 {
 		var lastSeq int
 		var full bool

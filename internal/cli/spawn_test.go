@@ -134,7 +134,7 @@ func TestSpawnRemote(t *testing.T) {
 	var ons []string
 	h.core.ExecFunc = func(ctx context.Context, s hc.ExecSpec) (hc.ExecResult, error) {
 		ons = append(ons, s.On)
-		return hctest.LocalExec(ctx, s)
+		return hc.ExecResult{Code: 1}, nil // the probe finds no installed baton on box
 	}
 	h.ok("add", "qa", "--agent", "codex", "--spawn", "--on", "box", "--mode", "readonly", "--cwd", "/srv/shop")
 	r := h.core.Runs[0]
@@ -144,9 +144,15 @@ func TestSpawnRemote(t *testing.T) {
 	if e := r.Spec.Env; e["MAESTRO_OUTBOX"] != "1" || e["MAESTRO_MEMBER"] != "qa" || e["MAESTRO_CREW"] == "" {
 		t.Errorf("remote env = %v", e)
 	}
+	if !slices.Equal(ons, []string{"box"}) {
+		t.Errorf("probed on %q", ons)
+	}
 	h.repo(true)
 	h.core.ExecFunc = func(ctx context.Context, s hc.ExecSpec) (hc.ExecResult, error) {
 		ons = append(ons, s.On)
+		if s.Argv[0] != "git" {
+			return hc.ExecResult{Code: 1}, nil
+		}
 		return hctest.LocalExec(ctx, s)
 	}
 	h.ok("add", "dev", "--agent", "codex", "--spawn", "--on", "box", "--mode", "worktree", "--cwd", h.dir)

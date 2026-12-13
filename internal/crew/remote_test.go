@@ -342,13 +342,14 @@ func TestOutboxWaitWakesOnQueueAndTimesOut(t *testing.T) {
 	}
 }
 
-func TestPullLoopDrainsUntilCancelled(t *testing.T) {
+func TestDrainLoopDrainsUntilCancelled(t *testing.T) {
 	s, hub, c, lap := remoteCrew(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	fakeRemoteWait(t, hub, lap, 20*time.Millisecond)
 	done := make(chan struct{})
-	go func() { s.PullLoop(ctx, c, "lap", "lap"); close(done) }()
+	go func() { s.DrainLoop(ctx, c, "lap", "lap"); close(done) }()
+	go s.MirrorLoop(ctx, c, "lap")
 	(&Store{Core: lap}).Queue(ctx, c.ID, "lap", OpCue, CueArgs{"@pm from afar"})
 	deadline := time.Now().Add(2 * time.Second)
 	for {
@@ -487,7 +488,7 @@ func TestMirrorLoopSurvivesALostStreamAndAFailedCopy(t *testing.T) {
 		return hc.ExecResult{}, ctx.Err()
 	}
 	done := make(chan struct{})
-	go func() { s.PullLoop(ctx, c, "lap", "lap"); close(done) }()
+	go func() { s.MirrorLoop(ctx, c, "lap"); close(done) }()
 	onLap := func(want int) {
 		t.Helper()
 		deadline := time.Now().Add(3 * time.Second)
@@ -569,7 +570,7 @@ func TestMirrorLoopResubscribesQuicklyEveryTime(t *testing.T) {
 		return hc.ExecResult{}, ctx.Err()
 	}
 	done := make(chan struct{})
-	go func() { s.PullLoop(ctx, c, "lap", "lap"); close(done) }()
+	go func() { s.MirrorLoop(ctx, c, "lap"); close(done) }()
 	for i := range 6 {
 		hub.EndSubscriptions()
 		s.Post(ctx, c, "pm", fmt.Sprintf("@lap #%d", i+1))

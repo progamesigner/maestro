@@ -24,6 +24,9 @@ type harness struct {
 	env   map[string]string
 	dir   string
 	getwd string // what Getwd returns; empty fails
+	// conn wraps each connection Dial makes; dialErr, when set, may fail a dial instead.
+	conn    func(hc.Full) hc.Full
+	dialErr func() error
 }
 
 func newHarness(t *testing.T) *harness {
@@ -44,7 +47,16 @@ func (h *harness) with(stdout, stderr io.Writer) Env {
 		Stdout: stdout, Stderr: stderr, Executable: "/opt/maestro/bin/baton",
 		Now: func() time.Time { return time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC) },
 		Dial: func(_ context.Context, on string) (hc.Full, func(), error) {
-			return hubConn(h.core, on), func() {}, nil
+			if h.dialErr != nil {
+				if err := h.dialErr(); err != nil {
+					return nil, nil, err
+				}
+			}
+			var f hc.Full = h.core
+			if h.conn != nil {
+				f = h.conn(f)
+			}
+			return hubConn(f, on), func() {}, nil
 		},
 		Getwd: func() (string, error) {
 			if h.getwd == "" {
