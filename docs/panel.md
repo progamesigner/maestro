@@ -1,0 +1,157 @@
+# The Maestro panel
+
+This is the design for the herdr-app mod, and the contract between the panel and `baton`.
+
+## What the panel is for
+
+A crew runs without you most of the time. The agents post to each other, take leases and finish tasks. You are needed in four situations, and they are not equally urgent:
+
+1. **An agent is blocked on you**: a permission prompt, a question or a login. Until you answer, that agent produces nothing, and anyone waiting on it stalls too. Every minute costs the whole crew.
+2. **A post is addressed to you** (`@you`): the lead or a member needs a decision.
+3. **An agent is idle or done with nothing queued**: paid capacity doing nothing. Not urgent, but it adds up.
+4. **Something went wrong**: an agent exited, errored, or a commit was refused over a lease.
+
+Everything else, such as who is working on what and what was said, is for awareness. You look at it when you choose to, not when it changes.
+
+So the scarce resource is your attention, and the panel spends it in this order. It is not a dashboard of everything. It is an inbox of what needs you, with the crew's state underneath for when you want it.
+
+Three rules follow:
+
+- **What needs you comes first and is sorted by cost**: blocked, then posts to you, then idle, then errors. Each item carries the one action that resolves it.
+- **Every action is one step from where you look.** Selecting a member pre-fills the composer with `@name`. Jumping to a blocked agent's terminal is one click or Enter. You never type a crew id or a member's terminal address.
+- **Nothing moves under your cursor.** New posts append at the bottom of the board and do not scroll it while you are reading older ones; the "Needs you" list changes in place without reordering the item you are hovering.
+
+## Flows, fastest path first
+
+| You want to | Path |
+| --- | --- |
+| Unblock an agent | "Needs you" card → Enter (opens its terminal) |
+| Answer the lead | "Needs you" post → `r` (composer gets `@pm `) → type → Enter |
+| Give an idle agent work | Click it in the roster → composer has `@name ` → type → Enter; or "Assign task" on its row |
+| Tell everyone something | `/` → `@all …` → Enter |
+| See what an agent is doing | Click it → the inspector shows its terminal preview, task, leases and diff |
+| Start a crew | Empty panel → "Start a crew": title, goal, who leads (you, or a new agent) → members |
+| Add a member | "+" in the roster → agent, role, workspace mode; the name is suggested from the role |
+| Hand over the lead | Member menu → "Pass the baton" |
+
+## Layout
+
+The mod places itself as a sidebar. It works at two widths.
+
+**Narrow (under 640 px)**, one column:
+
+```text
+┌ Checkout revamp · pm leads ───────── ⋯ ┐
+│ NEEDS YOU (2)                           │
+│ ! qa wants permission: run npm test  ⏎  │
+│ @ pm: ship the cart behind a flag?   r  │
+├ CREW ─────────────────────────────── + ┤
+│ ◉ pm        claude  planning tasks      │
+│ ◐ engineer  codex   cart reducer   40%  │
+│ ! qa        agy     waiting for you     │
+│ ○ design    pi      idle 12m            │
+├ BOARD ── All · To me · Tasks ───────────┤
+│ 10:41 pm → engineer  the cart is yours  │
+│ 10:44 engineer → pm  reducer done, #12… │
+├─────────────────────────────────────────┤
+│ @engineer ▏                    send ⏎   │
+└─────────────────────────────────────────┘
+```
+
+**Wide (640 px and up)**, three columns: needs you and the crew on the left, the board in the middle, and the inspector for the selected member on the right (terminal preview, current task, leases, `git diff --stat`, and actions: open terminal, pass the baton, kill, revive).
+
+### Status at a glance
+
+Each member shows a symbol, a color and a word, so color is never the only signal:
+
+| Status | Symbol | Meaning |
+| --- | --- | --- |
+| working | ◐ (spinning) | busy; the line shows its message and progress |
+| blocked | ! (amber, pulsing) | waiting for you; also listed under "Needs you" |
+| done | ✓ | finished a turn; undelivered posts go in now |
+| idle | ○ | free; after 5 minutes idle with nothing queued it appears under "Needs you" |
+| error | ✕ (red) | the agent reported an error |
+| gone | ⌀ (grey) | its terminal ended; "Revive" restarts it |
+
+The lead has a baton mark next to its name. A member with undelivered posts shows a small count.
+
+### Keyboard
+
+`/` focuses the composer. `j`/`k` move through "Needs you" and the roster. Enter opens the selected item's terminal. `r` replies to the selected post's author. `Esc` returns focus to the board. `?` lists these.
+
+### Empty and error states
+
+- No crew: a short explanation, "Start a crew", and two starting shapes: "Pair" (a lead and an implementer) and "Trio" (lead, implementer, reviewer).
+- Several crews: a switcher in the header.
+- `baton` missing or the core unreachable: one line saying which, with the command that fixes it. The panel never shows a stack trace.
+
+## The contract with baton
+
+The panel never writes documents. It reads one snapshot, waits for it to change, and runs `baton` for every action.
+
+```text
+baton snapshot --json [--crew ID] [--posts 100]
+baton wait --changed TOKEN [--crew ID] [--timeout 25s]   prints the new token; exit 3 on timeout
+baton cue / tutti / pass / task / add / kill / revive …  every action
+```
+
+The panel loop: snapshot, then `wait --changed <token>`, then snapshot again. Actions run `baton` and then take a fresh snapshot at once.
+
+### Snapshot format (version 1)
+
+```json
+{
+  "v": 1,
+  "token": "9f2c1a0b7d3e4f51",
+  "me": "you",
+  "crews": [{ "id": "6e6ceb", "title": "Checkout revamp" }],
+  "crew": {
+    "id": "6e6ceb",
+    "title": "Checkout revamp",
+    "goal": "Ship the new cart behind a flag",
+    "lead": "pm",
+    "created": "2026-12-13T10:00:00Z"
+  },
+  "members": [
+    {
+      "name": "qa",
+      "agent": "agy",
+      "role": "qa",
+      "mode": "readonly",
+      "terminal": "t3",
+      "status": "blocked",
+      "kind": "permission",
+      "msg": "run npm test",
+      "progress": null,
+      "lead": false,
+      "task": 4,
+      "undelivered": 1,
+      "leases": 0
+    }
+  ],
+  "needs_you": [
+    { "type": "blocked", "member": "qa", "kind": "permission", "msg": "run npm test" },
+    { "type": "post", "seq": 12, "from": "pm", "text": "ship the cart behind a flag?" },
+    { "type": "idle", "member": "design", "since": "2026-12-13T10:30:00Z" },
+    { "type": "error", "member": "engineer", "msg": "terminal ended" }
+  ],
+  "posts": [
+    { "seq": 12, "from": "pm", "to": ["you"], "text": "ship the cart behind a flag?", "att": "", "size": 0, "at": "2026-12-13T10:44:00Z" }
+  ],
+  "last_seq": 12,
+  "tasks": [
+    { "id": 4, "title": "Test the cart", "owner": "qa", "state": "claimed", "created": "2026-12-13T10:20:00Z", "updated": "2026-12-13T10:25:00Z" }
+  ],
+  "leases": [{ "glob": "src/ui/**", "member": "engineer", "expires": "2026-12-13T11:00:00Z" }]
+}
+```
+
+Rules:
+
+- `crew` is null and `members`, `posts`, `tasks`, `leases`, `needs_you` are empty arrays when no crew is open. Arrays are never null.
+- `status` is `idle`, `working`, `done`, `blocked`, `error`, `gone` (terminal not found or finished) or `""` (no terminal, or it reports nothing).
+- `kind`, `msg` and `progress` come from the agent's OSC 7501 report and may be empty or null.
+- `undelivered` counts posts addressed to that member after its delivery cursor.
+- `needs_you` is already sorted: blocked, then posts to `you` that are newer than the newest post from `you`, then members idle or done for over 5 minutes with no claimed task and nothing undelivered, then gone or error members.
+- `posts` holds the newest `--posts` posts (default 100), oldest first; long posts keep their summary and `att` key, and `baton read N` returns the body.
+- Times are RFC 3339 in UTC.
