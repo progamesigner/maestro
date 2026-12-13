@@ -26,6 +26,10 @@ var queued = map[string]func(r *runner, args []string) error{
 	},
 }
 
+// onCopy lists the commands that also run as they are when MAESTRO_OUTBOX=1: they only read the crew. Run
+// refuses every other command that queued does not replace. diff is refused: the hub names its folders.
+var onCopy = map[string]bool{"read": true, "status": true, "snapshot": true, "wait": true, "outbox": true, "log": true, "peek": true, "install-remote": true}
+
 func init() { commands["outbox"] = (*runner).outbox }
 
 func (r *runner) outboxMember(c *crew.Crew) (string, error) {
@@ -66,6 +70,9 @@ func (r *runner) queueCue(args []string, prefix string) error {
 }
 
 func (r *runner) queueLease(args []string) error {
+	if len(args) > 0 && args[0] == "break" {
+		return errors.New("lease break is not queued for the hub; ask the person or a lead on the hub's machine")
+	}
 	fs, id := r.flags("lease")
 	ttl := fs.Duration("ttl", time.Hour, "how long to hold it")
 	pos, err := parse(fs, args)

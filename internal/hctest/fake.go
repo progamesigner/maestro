@@ -25,6 +25,8 @@ type Core struct {
 	Sent     []Sent
 	// BeforeSet runs before each DocSet, outside the lock, so a test can write in between.
 	BeforeSet func(name string)
+	// BeforeSend runs before each Send, outside the lock, so a test can change a status in between.
+	BeforeSend func(terminal string)
 	// Runs lists the programs started with Run, in order.
 	Runs []Started
 	// Screens is what Read returns for a terminal, before the texts sent to it.
@@ -101,6 +103,9 @@ func (c *Core) Status(_ context.Context, terminal string) (string, error) {
 }
 
 func (c *Core) Send(_ context.Context, terminal, text, ifStatus string) error {
+	if hook := c.BeforeSend; hook != nil {
+		hook(terminal)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s, ok := c.Statuses[terminal]

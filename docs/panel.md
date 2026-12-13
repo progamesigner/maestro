@@ -27,12 +27,14 @@ Three rules follow:
 | --- | --- |
 | Unblock an agent | "Needs you" card → Enter (opens its terminal) |
 | Answer the lead | "Needs you" post → `r` (composer gets `@pm `) → type → Enter |
-| Give an idle agent work | Click it in the roster → composer has `@name ` → type → Enter; or "Assign task" on its row |
+| Give an idle agent work | Its "Needs you" row → Enter: "Give #N" hands it the oldest open task (`baton task give N NAME`); with none open, the task field opens → type → Enter |
 | Tell everyone something | `/` → `@all …` → Enter |
 | See what an agent is doing | Click it → the inspector shows its terminal preview, task, leases and diff |
 | Start a crew | Empty panel → "Start a crew": title, goal, who leads (you, or a new agent) → members |
 | Add a member | "+" in the roster → agent, role, workspace mode; the name is suggested from the role |
 | Hand over the lead | Member menu → "Pass the baton" |
+| Answer a post while away | The system notification for a post to you → click → the composer has `@sender ` |
+| Close a crew | ⋯ → "Close crew…" → confirm; runs `baton close --cleanup` and shows what it stopped and which worktrees to remove |
 
 ## Layout
 
@@ -83,13 +85,15 @@ The lead has a baton mark next to its name. A member with undelivered posts show
 
 - No crew: a short explanation, "Start a crew", and two starting shapes: "Pair" (a lead and an implementer) and "Trio" (lead, implementer, reviewer). When an agent leads, the panel runs one `baton init --shape pair|trio --title T --goal G --agent-lead A --agent-impl A [--agent-review A] --json`, which starts the agents and posts the goal to the lead; the goal is required then. When you lead, it runs `baton init` and then `baton add … --spawn` for each member, and the goal is optional.
 - Several crews: a switcher in the header.
-- `baton` missing or the core unreachable: one line saying which, with the command that fixes it. The panel never shows a stack trace.
+- `baton` missing or the core unreachable: one line saying which, with the command that fixes it. The panel never shows a stack trace. A missing `baton` fails to start. Any other failure exits 1 with `baton: …` on stderr, the core included; there is no separate exit code, so the panel shows that line and suggests `baton doctor`.
 
 ## The contract with baton
 
 The panel never writes documents. It reads one snapshot, waits for it to change, and runs `baton` for every action. Every action names the crew on screen with `--crew ID`, and text the user typed goes last, after `--`, so it never reads as a flag.
 
-Besides running `baton`, the panel asks herdr for terminals only: the inspector's preview reads the member's last rows with `terminalRows` when a pane shows its terminal, "Open terminal" focuses that pane (`pane.focus`), and the Peek button opens `terminal.peek`. When no pane shows the terminal, the preview comes from `baton peek NAME --lines 14 --json` instead, every 3 seconds while the inspector shows that member.
+While the window is in the background, each new post to you raises a system notification (`systemNotify`, tag `post-<crew>-<seq>`), withdrawn once the post no longer needs you; clicking one opens the composer to its sender. The app badge (`setBadge`, macOS) counts what needs you. Older herdr-app builds without these calls simply skip them.
+
+Besides running `baton` and those notifications, the panel asks herdr for terminals only: the inspector's preview reads the member's last rows with `terminalRows` when a pane shows its terminal, "Open terminal" focuses that pane (`pane.focus`), and the Peek button opens `terminal.peek`. When no pane shows the terminal, the preview comes from `baton peek NAME --lines 14 --json` instead, every 3 seconds while the inspector shows that member.
 
 Every string in a snapshot, in `baton read` and in a terminal preview comes from people or agents. The panel draws them as plain text, never markup, and strips escape sequences, control characters and bidi overrides first; only post text and the goal keep their line breaks.
 
@@ -100,6 +104,8 @@ baton cue / tutti / pass / task / add / kill / revive …  every action
 ```
 
 The panel loop: snapshot, then `wait --changed <token>`, then snapshot again. When `wait` times out (exit 3), the panel also takes a fresh snapshot rather than waiting again on the same token, because some changes come from time alone: an idle member passing 5 minutes, or a lease expiring. Actions run `baton` and then take a fresh snapshot at once.
+
+Without `--crew`, `snapshot` and `wait --changed` pick this terminal's crew, else the newest open crew, even when several are open. With no crew open, the token is the index token, so `wait --changed` wakes when a crew starts.
 
 ### Snapshot format (version 1)
 
@@ -134,10 +140,10 @@ The panel loop: snapshot, then `wait --changed <token>`, then snapshot again. Wh
     }
   ],
   "needs_you": [
-    { "type": "blocked", "member": "qa", "kind": "permission", "msg": "run npm test" },
-    { "type": "post", "seq": 12, "from": "pm", "text": "@you ship the cart behind a flag?" },
+    { "type": "blocked", "member": "qa", "kind": "permission", "msg": "run npm test", "since": "2026-12-13T10:41:00Z" },
+    { "type": "post", "seq": 12, "from": "pm", "text": "@you ship the cart behind a flag?", "since": "2026-12-13T10:44:00Z" },
     { "type": "idle", "member": "design", "since": "2026-12-13T10:30:00Z" },
-    { "type": "error", "member": "engineer", "msg": "terminal ended" }
+    { "type": "error", "member": "engineer", "msg": "terminal ended", "since": "2026-12-13T10:38:00Z" }
   ],
   "posts": [
     { "seq": 12, "from": "pm", "to": ["you"], "text": "@you ship the cart behind a flag?", "att": "", "size": 0, "at": "2026-12-13T10:44:00Z" }
@@ -153,10 +159,10 @@ The panel loop: snapshot, then `wait --changed <token>`, then snapshot again. Wh
 Rules:
 
 - `crew` is null and `members`, `posts`, `tasks`, `leases`, `needs_you` are empty arrays when no crew is open. Arrays are never null.
-- `status` is `idle`, `working`, `done`, `blocked`, `error`, `gone` (terminal not found or finished) or `""` (no terminal, or it reports nothing).
+- `status` is `idle`, `working`, `done`, `blocked`, `error`, `gone` (terminal not found or finished) or `""` (no terminal, it reports nothing, or it is on a machine this panel reaches only through the hub).
 - `kind`, `msg` and `progress` come from the agent's OSC 7501 report and may be empty or null.
 - `undelivered` counts posts addressed to that member after its delivery cursor.
-- `needs_you` is already sorted: blocked, then posts to `you` that are newer than the newest post from `you`, then members idle or done for over 5 minutes with no claimed task and nothing undelivered, then gone or error members.
+- `needs_you` is already sorted: blocked, then posts to `you` that are newer than the newest post from `you`, then members idle or done for over 5 minutes with no claimed task and nothing undelivered, then gone or error members. Each need's `since` is when that state began (for a post, when it was posted); the panel shows it as "waiting 12m".
 - `posts` holds the newest `--posts` posts (default 100), oldest first; long posts keep their summary and `att` key, and `baton read N` returns the body.
 - Post `text` keeps its leading mentions (`@you …`), as stored; `to` lists the recipients separately.
 - `tasks` lists every task in id order. `state` is `open`, `claimed` or `done`; `owner` is `""` while a task is open. `note` is what came of it, given with `baton task done N --note TEXT`, and `""` when there is none.

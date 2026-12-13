@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/progamesigner/maestro/internal/hc"
@@ -52,6 +53,7 @@ func (c *Core) termLocked(address string) hc.Terminal {
 		c.terms[address] = t
 	}
 	out := *t
+	out.Labels = maps.Clone(t.Labels) // a copy, as the real client returns, so callers never see later changes
 	if s, ok := c.Statuses[address]; ok && s != "" {
 		out.Status = &hc.AgentStatus{State: s}
 		if r, ok := c.reports[address]; ok && r.State == s {

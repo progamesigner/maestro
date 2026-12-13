@@ -28,7 +28,7 @@ func TestTaskCommands(t *testing.T) {
 	if out := h.ok("task", "done", "1", "--note", "reducer merged"); out != "Task #1 is done.\nPosted #2. Delivered to pm.\n" {
 		t.Fatalf("done said %q", out)
 	}
-	if sent := h.core.SentTo("t1"); len(sent) != 1 || sent[0] != "[maestro #2 from engineer] @pm task #1 is done: reducer merged" {
+	if sent := h.core.SentTo("t1"); len(sent) != 1 || sent[0] != "[maestro #2 from engineer] @pm task #1 is done: reducer merged." {
 		t.Fatalf("lead got %q", sent)
 	}
 

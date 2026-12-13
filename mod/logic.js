@@ -75,21 +75,35 @@ export function needKey(n) {
 }
 
 // The one action that resolves a "needs you" item, and its key hint.
-export function needAction(n, members) {
+// The open task an idle member would get next: the oldest one.
+export function nextOpenTask(tasks) {
+  return (tasks ?? []).filter((t) => t.state === "open").sort((a, b) => a.id - b.id)[0] ?? null;
+}
+
+export function needAction(n, members, tasks = []) {
   const m = members.find((x) => x.name === n.member);
   switch (n.type) {
     case "blocked":
       return { act: "open", hint: "⏎", label: "Open" };
     case "post":
       return { act: "reply", hint: "r", label: "Reply" };
-    case "idle":
-      return { act: "assign", hint: "⏎", label: "Give work" };
+    case "idle": {
+      const t = nextOpenTask(tasks);
+      return t ? { act: "give", task: t, hint: "⏎", label: `Give #${t.id}` } : { act: "assign", hint: "⏎", label: "Give work" };
+    }
     default:
       return m?.status === "gone" ? { act: "revive", hint: "⏎", label: "Revive" } : { act: "open", hint: "⏎", label: "Open" };
   }
 }
 
-export function needText(n, now = Date.now()) {
+// How long a need has waited, for the row: "waiting 12m". Idle rows say it in their own words.
+export function needWait(n, now = Date.now()) {
+  if (n.type === "idle" || !n.since) return "";
+  const a = ago(n.since, now);
+  return a ? `waiting ${a}` : "";
+}
+
+export function needText(n, now = Date.now(), tasks = []) {
   switch (n.type) {
     case "blocked": {
       const what = [n.kind && n.kind !== "permission" ? n.kind : "", n.msg].filter(Boolean).join(": ");
@@ -98,7 +112,10 @@ export function needText(n, now = Date.now()) {
     case "post":
       return `${n.from}: ${stripMentions(n.text)}`;
     case "idle":
-      return `${n.member} is idle${n.since ? ` for ${ago(n.since, now)}` : ""}, nothing queued`;
+    {
+      const t = nextOpenTask(tasks);
+      return `${n.member} is idle${n.since ? ` for ${ago(n.since, now)}` : ""}, ${t ? `#${t.id} ${t.title} is open` : "nothing queued"}`;
+    }
     default:
       return `${n.member}: ${n.msg || "error"}`;
   }
@@ -264,6 +281,39 @@ export function peekLines(out) {
   }
 }
 
+// Whether the snapshot loop runs now. Hidden, it pauses, unless posts to you can still notify:
+// then it keeps waiting, since `baton wait` blocks on the core and costs nothing while idle.
+export function shouldPoll({ visible, canNotify }) {
+  return visible !== false || !!canNotify;
+}
+
+// Notification tags are "post-<crew>-<seq>"; null for anything else.
+export function parseTag(tag) {
+  const m = /^post-([0-9a-z]+)-(\d+)$/.exec(String(tag ?? ""));
+  return m ? { crew: m[1], seq: Number(m[2]) } : null;
+}
+
+// Tags to take down: those of crews no longer open, and the shown crew's posts that no longer need you.
+export function staleTags(tags, openCrews, shown, openSeqs) {
+  const crews = new Set(openCrews), seqs = new Set(openSeqs);
+  return [...tags].filter((tag) => {
+    const t = parseTag(tag);
+    if (!t || !crews.has(t.crew)) return true;
+    return t.crew === shown && !seqs.has(t.seq);
+  });
+}
+
+// A baton without `task give` answers with the task usage line, which then does not mention give.
+export function lacksTaskGive(result) {
+  const err = String(result?.stderr ?? result?.message ?? "");
+  return /usage: baton task\b/.test(err) && !/\bgive\b/.test(err);
+}
+
+// Posts to you that arrived since `seen` (the highest seq already announced), oldest first.
+export function postsToAnnounce(needs, seen) {
+  return (needs ?? []).filter((n) => n.type === "post" && n.seq > seen).sort((a, b) => a.seq - b.seq);
+}
+
 // How an exec rejection reads: the program never started, it ran past its timeout, or neither.
 export function execFailure(err) {
   const msg = String(err?.message ?? err ?? "");
@@ -358,6 +408,7 @@ export function validateSnapshot(s) {
     if (rank[n.type] < last) bad.push(`needs_you not sorted at ${needKey(n)}`);
     last = rank[n.type];
     if (n.type !== "post" && !names.has(n.member)) bad.push(`need for unknown member ${n.member}`);
+    if (n.since !== undefined && (typeof n.since !== "string" || !Number.isFinite(Date.parse(n.since)))) bad.push(`need ${needKey(n)}: since`);
   }
   let seq = 0;
   for (const p of s.posts) {

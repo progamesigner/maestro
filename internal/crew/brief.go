@@ -3,6 +3,7 @@ package crew
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
 
 // Brief is a spawned member's first message: its whole onboarding to the crew. It teaches the five commands
@@ -86,11 +87,12 @@ func TaskNotice(owner string, id int, title string) string {
 	return fmt.Sprintf("@%s task #%d is yours: %s When it is done, run baton task done %d --note \"what came of it\".", owner, id, Sentence(title), id)
 }
 
-// Sentence puts s on one line and ends it with one period, unless it already ends in a period, ! or ?.
+// Sentence puts s on one line and ends it with one period, unless it already ends in a period, ! or ?
+// (ASCII or full-width).
 // A newline typed into an agent's prompt can submit a post halfway.
 func Sentence(s string) string {
 	s = strings.Join(strings.Fields(s), " ")
-	if s == "" || strings.ContainsAny(s[len(s)-1:], ".!?") {
+	if r, _ := utf8.DecodeLastRuneInString(s); s == "" || strings.ContainsRune(".!?。！？", r) {
 		return s
 	}
 	return s + "."
@@ -98,7 +100,7 @@ func Sentence(s string) string {
 
 // TaskDoneNotice is the post that tells the lead a task is done; what is the note, or the title without one.
 func TaskDoneNotice(lead string, id int, what string) string {
-	return fmt.Sprintf("@%s task #%d is done: %s", lead, id, what)
+	return fmt.Sprintf("@%s task #%d is done: %s", lead, id, Sentence(what))
 }
 
 // PassNotice is the post that tells a member it leads the crew now.

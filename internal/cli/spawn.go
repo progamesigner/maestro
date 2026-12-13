@@ -43,6 +43,10 @@ func (r *runner) spawnMember(c *crew.Crew, m *crew.Member, cwd string) error {
 		if !path.IsAbs(cwd) {
 			return errors.New("--on needs --cwd with an absolute folder on that machine")
 		}
+	} else if hub := r.Getenv("MAESTRO_HUB"); hub != "" {
+		if !path.IsAbs(cwd) {
+			return fmt.Errorf("under MAESTRO_HUB the agent runs on %s: give --cwd with an absolute folder on %s", hub, hub)
+		}
 	} else {
 		abs, err := r.abs(cwd)
 		if err != nil {
@@ -53,13 +57,19 @@ func (r *runner) spawnMember(c *crew.Crew, m *crew.Member, cwd string) error {
 	if err := crew.Prepare(r.ctx, r.core, c.ID, m, cwd); err != nil {
 		return err
 	}
-	if err := crew.Start(r.ctx, r.core, c.ID, m, r.Getenv("MAESTRO_HUB"), crew.Brief(c, m)); err != nil {
+	brief := crew.Brief(c, m)
+	if m.On != "" {
+		m.Baton = r.batonOn(m.On, r.st.RemoteBaton)
+		brief += crew.BatonNote(m.Baton)
+	}
+	if err := crew.Start(r.ctx, r.core, c.ID, m, brief); err != nil {
 		if m.Mode == crew.Worktree {
 			return fmt.Errorf("%w (its worktree stays at %s)", err, m.Cwd)
 		}
 		return err
 	}
-	if _, err := r.st.Add(r.ctx, c.ID, *m); err != nil {
+	joined, err := r.st.Add(r.ctx, c.ID, *m)
+	if err != nil {
 		if kerr := r.core.Kill(r.ctx, m.Terminal); kerr != nil {
 			err = fmt.Errorf("%w; also could not end %s: %v", err, m.Terminal, kerr)
 		}
@@ -69,7 +79,27 @@ func (r *runner) spawnMember(c *crew.Crew, m *crew.Member, cwd string) error {
 		return err
 	}
 	fmt.Fprintf(r.Stdout, "%s joined crew %s: %s runs in %s, %s mode in %s.\n", m.Name, c.ID, m.Agent, m.Terminal, m.Mode, m.Cwd)
+	if m.On != "" {
+		// Its first baton read uses its own core: copy the crew there now, not when the courier gets to it.
+		// The courier may copy at the same time; Mirror's versioned writes keep the newer copy either way.
+		if _, err := r.st.Mirror(r.ctx, joined, m.On); err != nil {
+			fmt.Fprintf(r.Stderr, "baton: could not copy the crew to %s yet: %v; the courier retries\n", m.On, err)
+		}
+	}
 	return nil
+}
+
+// batonOn is baton's path on machine to record on a member: want, else the copy installed there. It is
+// empty for plain "baton" and when the machine does not answer, which leaves the courier to look again.
+func (r *runner) batonOn(machine, want string) string {
+	p, err := crew.BatonOn(r.ctx, r.core, machine, want)
+	if err != nil {
+		fmt.Fprintf(r.Stderr, "baton: %v; the agent there is told to run baton\n", err)
+	}
+	if p == "baton" {
+		return ""
+	}
+	return p
 }
 
 // abs resolves dir against the current folder; an empty dir is the current folder.
@@ -115,7 +145,9 @@ func (r *runner) kill(args []string) error {
 	if err != nil {
 		return err
 	}
-	if !crew.Running(r.ctx, r.core, m) {
+	if running, err := crew.Running(r.ctx, r.core, m); err != nil {
+		return err
+	} else if !running {
 		return fmt.Errorf("%s is not running", m.Name)
 	}
 	if m.Cwd == "" && !*force {
@@ -138,17 +170,24 @@ func (r *runner) revive(args []string) error {
 	if err != nil {
 		return err
 	}
-	if crew.Running(r.ctx, r.core, m) {
+	if running, err := crew.Running(r.ctx, r.core, m); err != nil {
+		return err
+	} else if running {
 		return fmt.Errorf("%s is still running in %s", m.Name, m.Terminal)
 	}
 	if m.Cwd == "" {
 		return fmt.Errorf("%s was not started by baton; start its agent yourself, then baton remove and baton add --terminal", m.Name)
 	}
 	old := m.Terminal
-	if err := crew.Start(r.ctx, r.core, c.ID, m, r.Getenv("MAESTRO_HUB"), crew.RestartBrief(c, m)); err != nil {
+	brief := crew.RestartBrief(c, m)
+	if m.On != "" {
+		m.Baton = r.batonOn(m.On, m.Baton)
+		brief += crew.BatonNote(m.Baton)
+	}
+	if err := crew.Start(r.ctx, r.core, c.ID, m, brief); err != nil {
 		return err
 	}
-	if _, err := r.st.SetTerminal(r.ctx, c.ID, m.Name, old, m.Terminal); err != nil {
+	if _, err := r.st.SetTerminal(r.ctx, c.ID, m.Name, old, m.Terminal, m.Baton); err != nil {
 		if kerr := r.core.Kill(r.ctx, m.Terminal); kerr != nil {
 			return fmt.Errorf("%w; also could not end %s: %v", err, m.Terminal, kerr)
 		}
@@ -168,8 +207,12 @@ func (r *runner) remove(args []string) error {
 		return fmt.Errorf("%s leads the crew; pass the baton to someone else first", m.Name)
 	}
 	// An agent baton did not start is the person's own: it is unbound and keeps running.
-	running := crew.Running(r.ctx, r.core, m)
-	if running && m.Cwd != "" {
+	running, err := crew.Running(r.ctx, r.core, m)
+	if err != nil {
+		return err // removing it unseen would release its leases while its agent may still edit
+	}
+	ours, owner := crew.Ours(r.ctx, r.core, c.ID, m)
+	if ours {
 		if err := r.core.Kill(r.ctx, m.Terminal); err != nil {
 			return err
 		}
@@ -178,7 +221,9 @@ func (r *runner) remove(args []string) error {
 		return err
 	}
 	fmt.Fprintf(r.Stdout, "Removed %s from crew %s and released its leases.\n", m.Name, c.ID)
-	if running && m.Cwd == "" {
+	if running && owner != "" {
+		fmt.Fprintf(r.Stdout, "Its terminal %s keeps running: it is in crew %s now.\n", m.Terminal, owner)
+	} else if running && !ours {
 		if err := r.core.Label(r.ctx, m.Terminal, map[string]string{crew.LabelCrew: "", crew.LabelMember: "", crew.LabelRole: ""}); err != nil {
 			fmt.Fprintf(r.Stderr, "baton: could not unlabel %s: %v\n", m.Terminal, err)
 		}

@@ -67,13 +67,15 @@
       "type": "blocked",
       "member": "review",
       "kind": "question",
-      "msg": "which branch should I review?"
+      "msg": "which branch should I review?",
+      "since": "2026-12-13T10:30:00Z"
     },
     {
       "type": "post",
       "seq": 3,
       "from": "lead",
-      "text": "@you the spec says tabs or spaces?"
+      "text": "@you the spec says tabs or spaces?",
+      "since": "2026-12-13T10:25:00Z"
     },
     {
       "type": "idle",

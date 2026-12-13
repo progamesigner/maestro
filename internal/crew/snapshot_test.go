@@ -265,3 +265,57 @@ func TestSnapshotGolden(t *testing.T) {
 		t.Fatalf("needs_you = %s", n)
 	}
 }
+
+// segmentReads counts the log segments read through it.
+type segmentReads struct {
+	*hctest.Core
+	n int
+}
+
+func (c *segmentReads) DocGet(ctx context.Context, name string) (hc.Doc, error) {
+	if strings.Contains(name, "-log-") {
+		c.n++
+	}
+	return c.Core.DocGet(ctx, name)
+}
+
+func TestUndeliveredReadsOnlyPastTheLowestCursor(t *testing.T) {
+	core := &segmentReads{Core: hctest.New()}
+	s := &Store{Core: core}
+	ctx := context.Background()
+	c, err := s.Init(ctx, "T", "", You, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"a", "b"} {
+		if c, err = s.Add(ctx, c.ID, Member{Name: n, Agent: "pi", Mode: Shared}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	last := SegmentMaxPosts*2 + 5
+	for i := range last {
+		if _, err := s.Post(ctx, c, You, fmt.Sprintf("@a @b n%d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c, err = s.Load(ctx, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := update(ctx, core, cursorDoc(c.ID), func(cur *cursors, _ bool) error {
+		if *cur == nil {
+			*cur = cursors{}
+		}
+		(*cur)["a"], (*cur)["b"] = last-3, last-1
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	core.n = 0
+	got, err := s.Undelivered(ctx, c)
+	if err != nil || got["a"] != 3 || got["b"] != 1 {
+		t.Fatalf("Undelivered = %v, %v", got, err)
+	}
+	if core.n > 2 {
+		t.Errorf("Undelivered read %d log segments for posts in the last one", core.n)
+	}
+}

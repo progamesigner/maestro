@@ -112,7 +112,7 @@ func TestRestartBriefIsTheWholeBrief(t *testing.T) {
 func TestNotices(t *testing.T) {
 	for got, want := range map[string]string{
 		TaskNotice("qa", 4, "Test the cart"): `@qa task #4 is yours: Test the cart. When it is done, run baton task done 4 --note "what came of it".`,
-		TaskDoneNotice("pm", 4, "all green"): "@pm task #4 is done: all green",
+		TaskDoneNotice("pm", 4, "all green"): "@pm task #4 is done: all green.",
 		PassNotice("qa"):                     `@qa You lead this crew now: split the work into tasks (baton task add "title" --to NAME), cue members, and ask @you for decisions. Catch up with baton status and baton read.`,
 	} {
 		if got != want {
@@ -150,10 +150,19 @@ func TestNoticesStayOneSentence(t *testing.T) {
 		"Ship it!":           "Ship it!",
 		"Fix\nthe  cart\n":   "Fix the cart.",
 		"  spaced  title.  ": "spaced title.",
+		"修好購物車。":             "修好購物車。",
+		"為什麼慢？":              "為什麼慢？",
+		"修好購物車":              "修好購物車.",
 	} {
 		got := TaskNotice("qa", 1, title)
 		if !strings.HasPrefix(got, "@qa task #1 is yours: "+want+" When it is done") || strings.Contains(got, "\n") {
 			t.Errorf("TaskNotice(%q) = %q", title, got)
 		}
+	}
+}
+
+func TestDoneNoticeIsOneLine(t *testing.T) {
+	if got := TaskDoneNotice("pm", 1, "merged\nand  deployed"); got != "@pm task #1 is done: merged and deployed." {
+		t.Errorf("done notice = %q", got)
 	}
 }

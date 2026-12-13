@@ -54,6 +54,9 @@ func TestPeekOffTheHub(t *testing.T) {
 	h := newHarness(t)
 	id := h.crew()
 	// qa and dev run on box, vpsdev on vps; the crew's addresses are relative to the hub.
+	for _, a := range []string{"box/t7", "box/t8", "vps/t2"} {
+		h.core.AddTerminal(a, nil) // add labels each terminal, so the hub must see it
+	}
 	h.ok("add", "qa", "--agent", "codex", "--terminal", "box/t7")
 	h.ok("add", "dev", "--agent", "codex", "--terminal", "box/t8")
 	h.ok("add", "vpsdev", "--agent", "codex", "--terminal", "vps/t2")

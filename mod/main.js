@@ -4,6 +4,7 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { exec, appHome, checking, run, theme, panes, terminalRows, props as hostProps, nextCommand, window as appWindow } from "herdr";
+import * as herdr from "herdr";
 import * as L from "./logic.js";
 
 const MOD = "maestro";
@@ -62,12 +63,39 @@ export default class MaestroPanel extends View {
     this.taskIn = this.input("Task title", (cx) => this.assignTask(cx));
     this.batonIn = this.input("Path to baton", (cx) => this.saveSettings(cx));
 
+    this.announced = {}; // crew id → highest post-to-you seq already announced
+    this.notified = new Set();
+    this.badge = null;
     if (checking()) return;
+    // A click on a "post to you" notification opens the composer to its sender. Older herdr-app
+    // builds lack these calls, so the panel only uses them when they exist.
+    if (herdr.nextSystemNotificationClick) {
+      cx.spawn(async (cx) => {
+        for (;;) {
+          const click = await herdr.nextSystemNotificationClick();
+          const tag = L.parseTag(click?.tag);
+          if (!tag) continue;
+          // A crew closed since (or never seen) is not opened from an old notification.
+          if (!this.snap?.crews.some((c) => c.id === tag.crew)) {
+            this.withdraw(click.tag);
+            continue;
+          }
+          if (tag.crew !== this.snap.crew?.id) {
+            this.crewId = tag.crew;
+            await this.refresh(cx);
+          }
+          const seq = tag.seq;
+          const p = this.snap?.needs_you.find((n) => n.type === "post" && n.seq === seq) ?? this.posts.find((x) => x.seq === seq);
+          if (p) this.compose(p.from, cx);
+          cx.notify();
+        }
+      });
+    }
 
     cx.spawn(async (cx) => {
       let backoff = 1000;
       for (;;) {
-        if (appWindow()?.visible === false) {
+        if (!L.shouldPoll({ visible: appWindow()?.visible, canNotify: !!herdr.systemNotify })) {
           await cx.sleep(2000);
           continue;
         }
@@ -97,6 +125,7 @@ export default class MaestroPanel extends View {
     });
     // Idle times on the roster, and the terminal preview, change without a snapshot.
     cx.timer.every(1000, (cx) => {
+      if (appWindow()?.visible === false) return; // nothing to draw while hidden
       this.refreshPeek(cx);
       const thaw = ["needs", "crew"].some((k) => this.order[k] && !this.frozen(k));
       const tick = Date.now() - (this.lastTick ?? 0) > (this.previewing ? 3000 : 30000);
@@ -192,7 +221,43 @@ export default class MaestroPanel extends View {
       else this.unseen += fresh;
     }
     this.posts = L.mergePosts(this.posts, next.posts);
+    this.announce(next);
+    // A crew that closed while its Close confirm was open needs no confirm.
+    if (this.closing && !next.crews.some((c) => c.id === this.closing.id)) {
+      this.closing = null;
+      if (this.drawer === "close") this.drawer = null;
+    }
     this.snap = next;
+  }
+
+  // Posts to you announce themselves while the window is in the background, and the app badge
+  // counts what needs you. The first snapshot of a crew only sets the mark: nothing old pops up.
+  announce(next) {
+    const count = next.needs_you.length;
+    if (count !== this.badge) {
+      this.badge = count;
+      try { herdr.setBadge?.(count ? String(count) : null); } catch {}
+    }
+    const id = next.crew?.id ?? null;
+    const posts = next.needs_you.filter((n) => n.type === "post");
+    for (const tag of L.staleTags(this.notified, next.crews.map((c) => c.id), id, posts.map((n) => n.seq))) this.withdraw(tag);
+    if (!id) return;
+    const top = Math.max(0, ...posts.map((n) => n.seq));
+    const fresh = id in this.announced ? L.postsToAnnounce(posts, this.announced[id]) : [];
+    this.announced[id] = Math.max(this.announced[id] ?? 0, top);
+    if (appWindow()?.active || !herdr.systemNotify) return;
+    for (const n of fresh) {
+      const tag = `post-${id}-${n.seq}`;
+      try {
+        herdr.systemNotify({ tag, title: `${n.from} → you · ${next.crew.title}`, body: L.stripMentions(n.text).slice(0, 240) });
+        this.notified.add(tag);
+      } catch {}
+    }
+  }
+
+  withdraw(tag) {
+    this.notified.delete(tag);
+    try { herdr.withdrawSystemNotification?.(tag); } catch {}
   }
 
   atBottom() {
@@ -202,7 +267,8 @@ export default class MaestroPanel extends View {
   }
 
   // Runs baton commands one after another, then snapshots at once.
-  act(cmds, cx, after) {
+  // `failed(r)` may handle a failure itself and return true to skip the notice.
+  act(cmds, cx, after, failed) {
     if (this.busy) {
       this.notice = "Still running the last action; try again in a moment.";
       return cx.notify();
@@ -224,7 +290,7 @@ export default class MaestroPanel extends View {
         }
         if (r.code !== 0) {
           const f = L.explainFailure(r);
-          this.notice = f.fix ? `${f.text} ${f.fix}` : f.text;
+          if (!failed?.(r, cx)) this.notice = f.fix ? `${f.text} ${f.fix}` : f.text;
           out = null;
           break;
         }
@@ -289,15 +355,25 @@ export default class MaestroPanel extends View {
   }
 
   doNeed(n, cx) {
-    const a = L.needAction(n, this.snap.members);
+    const a = L.needAction(n, this.snap.members, this.snap.tasks);
     if (a.act === "open") this.openTerminal(n.member);
     else if (a.act === "reply") this.compose(n.from, cx);
-    else if (a.act === "assign") {
-      this.select({ kind: "member", key: n.member });
-      this.assignFor = n.member;
-      this.compose(n.member, cx);
-    } else if (a.act === "revive") this.act([this.crewArgs(["revive"], ["--", n.member])], cx);
+    else if (a.act === "give") {
+      this.act([this.crewArgs(["task", "give"], ["--", String(a.task.id), n.member])], cx, null, (r) => {
+        if (!L.lacksTaskGive(r)) return false;
+        this.assignTo(n.member); // this baton cannot hand over a task yet: write one instead
+        return true;
+      });
+    } else if (a.act === "assign") this.assignTo(n.member);
+    else if (a.act === "revive") this.act([this.crewArgs(["revive"], ["--", n.member])], cx);
     cx.notify();
+  }
+
+  // Nothing open to give: the task field, not the composer, so what you type becomes a task.
+  assignTo(name) {
+    this.select({ kind: "member", key: name });
+    this.assignFor = name;
+    this.taskIn.focus();
   }
 
   // The member a selection is about: the member row itself, or the member (or author) of a need.
@@ -561,7 +637,33 @@ export default class MaestroPanel extends View {
         item("mi-start", "Start a crew", () => { this.drawer = "start"; }),
         item("mi-settings", "Settings", () => { this.batonIn.set_value(localStorage.getItem("maestro.baton") ?? ""); this.drawer = "settings"; }),
         item("mi-help", "Keyboard shortcuts  ?", () => { this.drawer = "help"; }),
-        item("mi-refresh", "Refresh now", (cx) => cx.spawn(async (cx) => this.refresh(cx))));
+        item("mi-refresh", "Refresh now", (cx) => cx.spawn(async (cx) => this.refresh(cx))),
+        ...(this.snap?.crew ? [item("mi-close", "Close crew…", () => {
+          // Pinned now: the crew confirmed is the crew closed, even if the panel moves to another.
+          this.closing = { id: this.snap.crew.id, title: this.snap.crew.title };
+          this.drawer = "close";
+        })] : []));
+    }
+    if (d === "close" && this.closing) {
+      const c = this.closing;
+      return box("dr-close",
+        div().text_size(12.5).font_semibold().text_color(t.foreground).child(`Close ${c.title}?`),
+        div().text_size(12).text_color(t.muted).child("This stops its courier. Members keep running until you stop them, and baton lists the worktrees to remove once their work is saved."),
+        h_flex().gap(6)
+          .child(this.btn(t, "close-go", "Close crew", (cx) => this.act([L.withCrew(["close"], c.id, ["--cleanup"])], cx, (out) => {
+            this.closed = { title: c.title, text: L.clean(out).trim() };
+            this.drawer = "closed";
+            this.closing = null;
+            if (this.crewId === c.id || this.snap?.crew?.id === c.id) this.crewId = null;
+          }), { solid: true }))
+          .child(this.btn(t, "close-cancel", "Cancel", (cx) => { this.drawer = null; this.closing = null; cx.notify(); }, { always: true })));
+    }
+    if (d === "closed" && this.closed) {
+      return box("dr-closed",
+        div().text_size(12.5).font_semibold().text_color(t.foreground).child(`${this.closed.title} is closed`),
+        div().p(6).rounded(5).bg(t.background).border(1).border_color(t.border).font_family("JetBrains Mono")
+          .text_size(11).line_height("15px").text_color(t.foreground).child(this.closed.text),
+        h_flex().child(this.btn(t, "closed-ok", "Done", (cx) => { this.drawer = null; this.closed = null; cx.notify(); }, { always: true })));
     }
     if (d === "crews") {
       return box("dr-crews", div().text_size(10.5).font_semibold().text_color(t.dim).child("CREWS"),
@@ -686,7 +788,8 @@ export default class MaestroPanel extends View {
     const n = r.item;
     if (!n) return h_flex().id(`need-${r.key}`).on_hover((h) => this.rowHover("needs", r.key, h)).h(ROW).px(10).items_center().text_size(12).text_color(t.dim).child("✓ resolved");
     const sel = this.sel?.kind === "need" && this.sel.key === r.key;
-    const a = L.needAction(n, this.snap.members);
+    const a = L.needAction(n, this.snap.members, this.snap.tasks);
+    const wait = L.needWait(n);
     const m = this.member(n.member);
     const sym = n.type === "blocked" ? this.mark(t, "blocked")
       : n.type === "post" ? div().w(14).flex_none().font_semibold().text_color(t.accent).child("@")
@@ -695,8 +798,9 @@ export default class MaestroPanel extends View {
       .bg(sel ? t.selected : t.surface ?? t.background).hover((st) => st.bg(sel ? t.selected : t.hover))
       .on_click((_e, cx) => { this.select({ kind: "need", key: r.key }); this.handle.focus(); this.doNeed(n, cx); })
       .child(sym)
-      .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(L.needText(n)))
+      .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(L.needText(n, Date.now(), this.snap.tasks)))
       .child(h_flex().flex_none().gap(4).items_center()
+        .when(!!wait, (el) => el.child(div().mr(4).text_size(11).text_color(n.type === "blocked" ? t.blocked : t.dim).child(wait)))
         .child(div().text_size(11.5).text_color(t.muted).child(a.label))
         .child(div().px(4).rounded(3).border(1).border_color(t.border).text_size(10.5).text_color(t.dim).child(a.hint)));
   }
