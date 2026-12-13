@@ -54,7 +54,7 @@
       "terminal": "t13",
       "status": "working",
       "kind": "",
-      "msg": "running load script",
+      "msg": "zero​width‍ ؜mark line﻿",
       "progress": null,
       "lead": false,
       "task": null,
@@ -137,6 +137,11 @@
     {
       "glob": "src/**/\u001b[5maaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "member": "backend",
+      "expires": "2026-12-13T11:00:00Z"
+    },
+    {
+      "glob": "docs/**",
+      "member": "you",
       "expires": "2026-12-13T11:00:00Z"
     }
   ]

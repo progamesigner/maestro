@@ -23,7 +23,7 @@ LOG = os.path.join(STATE, "log")
 FAIL = os.path.join(STATE, "fail")
 VALUE_FLAGS = {"--crew", "--posts", "--changed", "--timeout", "--title", "--goal", "--agent", "--role", "--mode",
                "--terminal", "--to", "--ttl", "--name", "--cwd", "--on", "--model", "--since", "--note",
-               "--shape", "--agent-lead", "--agent-impl", "--agent-review"}
+               "--lines", "--shape", "--agent-lead", "--agent-impl", "--agent-review"}
 STAMP = re.compile(r'"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)"')
 
 
@@ -124,7 +124,7 @@ def main(argv):
         return 2
     cmd, rest = argv[0], argv[1:]
     os.makedirs(STATE, exist_ok=True)
-    if cmd not in ("snapshot", "wait", "use", "fail", "log"):
+    if cmd not in ("snapshot", "wait", "use", "fail", "log", "peek"):
         with open(LOG, "a") as f:
             f.write(json.dumps(argv) + "\n")
     flags, pos = parse(rest)
@@ -205,7 +205,8 @@ def main(argv):
             s["crew"]["lead"] = "lead"
             cue(s, f"@lead You lead this crew. Goal: {flags['goal']}")
         if "json" in flags:
-            print(json.dumps({"crew": {"id": cid, "title": s["crew"]["title"]}, "lead": s["crew"]["lead"]}))
+            ms = [{k: m[k] for k in ("name", "agent", "role", "mode", "terminal")} for m in s["members"]]
+            print(json.dumps({"crew": cid, "title": s["crew"]["title"], "lead": s["crew"]["lead"], "members": ms, "courier": "t99"}))
         elif shape:
             print(f"Crew {cid} ({s['crew']['title']}) started as a {shape}; lead leads it.")
         else:
@@ -216,6 +217,14 @@ def main(argv):
     elif cmd in ("cue", "tutti"):
         text = " ".join(pos)
         cue(s, text if cmd == "cue" else "@all " + text)
+    elif cmd == "peek":
+        m = member(s, pos[0])
+        n = int(flags.get("lines", 40))
+        lines = [f"\x1b[1m{m['agent']}\x1b[0m · {m['name']} ({m['terminal']})", "",
+                 f"> {m['msg'] or m['status'] or 'ready'}", f"  step {int(time.time()) % 97}: reading src/cart/reducer.ts",
+                 "  ✓ 12 tests passed", "\x1b]0;title\x07$ "]
+        print(json.dumps({"member": m["name"], "terminal": m["terminal"], "status": m["status"], "lines": lines[-n:]}))
+        return 0
     elif cmd == "pass":
         name = pos[0]
         if name != s["me"]:

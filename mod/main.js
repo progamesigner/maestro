@@ -97,6 +97,7 @@ export default class MaestroPanel extends View {
     });
     // Idle times on the roster, and the terminal preview, change without a snapshot.
     cx.timer.every(1000, (cx) => {
+      this.refreshPeek(cx);
       const thaw = ["needs", "crew"].some((k) => this.order[k] && !this.frozen(k));
       const tick = Date.now() - (this.lastTick ?? 0) > (this.previewing ? 3000 : 30000);
       if (thaw || tick) {
@@ -263,8 +264,10 @@ export default class MaestroPanel extends View {
     }
   }
 
-  compose(name, cx) {
-    this.composer.set_value(L.prefill(this.composer.value(), name));
+  // `keep`: a draft already written to someone stays addressed to them (selecting is not replying).
+  compose(name, cx, keep = false) {
+    const draft = this.composer.value();
+    this.composer.set_value(keep ? L.addressTo(draft, name) : L.prefill(draft, name));
     this.composer.focus();
     cx?.notify();
   }
@@ -312,9 +315,8 @@ export default class MaestroPanel extends View {
       this.confirmKill = null;
       this.assignFor = null;
       this.diff = null;
-      // A draft addressed to someone follows the selection to the next member.
       const draft = this.composer.value();
-      if (now && L.hasMention(draft)) this.composer.set_value(L.prefill(draft, now));
+      if (now && L.retarget(draft, now) !== draft) this.composer.set_value(L.retarget(draft, now));
     }
   }
 
@@ -720,7 +722,7 @@ export default class MaestroPanel extends View {
     const line = L.memberLine(m, idle.get(m.name));
     const row = h_flex().id(`mem-${m.name}`).on_hover((h) => this.rowHover("crew", r.key, h)).h(ROW).px(10).gap(6).items_center().cursor_pointer()
       .bg(sel ? t.selected : t.surface ?? t.background).hover((st) => st.bg(sel ? t.selected : t.hover))
-      .on_click((_e, cx) => { this.select({ kind: "member", key: m.name }); this.compose(m.name, cx); })
+      .on_click((_e, cx) => { this.select({ kind: "member", key: m.name }); this.compose(m.name, cx, true); })
       .child(this.mark(t, m.status))
       .child(h_flex().w(narrow ? 86 : 80).flex_none().gap(3).items_center()
         .child(div().min_w(0).truncate().text_size(12.5).font_semibold().text_color(m.status === "gone" ? t.dim : t.foreground).child(m.name))
@@ -839,6 +841,22 @@ export default class MaestroPanel extends View {
         .child(this.btn(t, "send", "send ⏎", (cx) => this.send(cx), { solid: true, h: 28 })));
   }
 
+  refreshPeek(cx) {
+    const name = this.peekWant;
+    if (!name || this.peeking || (this.peeked?.name === name && Date.now() - this.peeked.at < 3000)) return;
+    this.peeking = true;
+    cx.spawn(async (cx) => {
+      let lines = null;
+      try {
+        const r = await this.baton(this.crewArgs(["peek"], ["--lines", "14", "--json", "--", name]), 10000);
+        if (r.code === 0) lines = L.peekLines(r.stdout);
+      } catch {}
+      this.peeking = false;
+      this.peeked = { name, lines, at: Date.now() };
+      cx.notify();
+    });
+  }
+
   preview(terminal) {
     try {
       const head = terminalRows(terminal, 0, 1);
@@ -867,8 +885,11 @@ export default class MaestroPanel extends View {
     const leases = s.leases.filter((l) => l.member === m.name);
     const head = (label) => div().pt(4).text_size(10.5).font_semibold().text_color(t.dim).child(label);
     const live = m.terminal && m.status !== "gone";
-    const lines = live ? this.preview(m.terminal) : null;
-    this.previewing = !!lines;
+    const shown = live ? this.preview(m.terminal) : null;
+    // Not on screen here: baton peek reads the member's last lines instead, refreshed by the timer.
+    this.peekWant = live && !shown ? m.name : null;
+    const lines = shown ?? (this.peekWant && this.peeked?.name === m.name ? this.peeked.lines : null);
+    this.previewing = live;
     // Long lines scroll sideways in the box; the box itself keeps the column's width.
     // A scroll container takes all the height it is offered, so size it to its lines (+ scrollbar).
     const mono = (id, text) => div().id(id).flex_none().w_full().min_w(0).h(String(text).split("\n").length * 15 + 22).p(6).rounded(5).bg(t.background).border(1).border_color(t.border)
@@ -886,7 +907,7 @@ export default class MaestroPanel extends View {
       .child(head("TERMINAL"))
       .child(lines?.length ? mono("preview", lines.join("\n"))
         : h_flex().gap(6).items_center().child(div().flex_1().min_w(0).text_size(12).text_color(t.dim)
-          .child(live ? "Not on screen here. Peek to watch it live." : m.terminal ? "Its terminal ended. Revive starts it again." : "No terminal."))
+          .child(live ? (this.peeked?.name === m.name ? "Nothing to show yet. Peek to watch it live." : "Reading its screen…") : m.terminal ? "Its terminal ended. Revive starts it again." : "No terminal."))
           .when(!!live, (el) => el.child(this.btn(t, "peek", "Peek", () => run("terminal.peek", { terminal: m.terminal }), { always: true }))))
       .child(head("TASK"))
       .child(div().text_size(12.5).text_color(task ? t.foreground : t.dim).child(task ? `#${task.id} ${task.title} · ${task.state}` : "No task."))

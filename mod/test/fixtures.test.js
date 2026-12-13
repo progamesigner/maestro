@@ -52,6 +52,7 @@ test("the validator checks task states and notes, last_seq and leases", () => {
   assert.ok(validateSnapshot(task({ note: undefined })).length);
   assert.ok(validateSnapshot(task({ state: "open", owner: "pm" })).length);
   assert.ok(validateSnapshot({ ...s, last_seq: "10" }).length);
+  assert.deepEqual(validateSnapshot({ ...s, leases: [...s.leases, { glob: "docs/**", member: "you", expires: "2026-12-13T11:00:00Z" }] }), []);
   assert.ok(validateSnapshot({ ...s, leases: [{ glob: "x", member: "nobody", expires: "2026-12-13T11:00:00Z" }] }).length);
 });
 
@@ -64,7 +65,7 @@ test("a hostile snapshot stays a valid snapshot and comes out as plain one-line 
   walk(s, "");
   assert.ok(strings.length > 20);
   for (const [k, v] of strings) {
-    assert.ok(!/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/.test(v), `${k}: ${JSON.stringify(v)}`);
+    assert.ok(!/[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/.test(v), `${k}: ${JSON.stringify(v)}`);
     if (k !== "text" && k !== "goal") assert.ok(!v.includes("\n"), `${k} is one line`);
   }
   assert.equal(s.members.length, raw.members.length);

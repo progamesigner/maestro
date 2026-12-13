@@ -201,6 +201,18 @@ export function withoutJson(args, result) {
   return args.filter((a) => a !== "--json");
 }
 
+// A draft that is only "@name " follows the selection to the next member. A draft with words stays
+// addressed as written: moving the selection must never change who a message goes to.
+export function retarget(draft, name) {
+  return hasMention(draft) && !stripMentions(draft).trim() ? prefill(draft, name) : draft;
+}
+
+// What clicking a member does to the draft: no recipient yet gets "@name", an empty "@x " moves to
+// "@name", and words already written to someone stay theirs.
+export function addressTo(draft, name) {
+  return hasMention(draft) ? retarget(draft, name) : prefill(draft, name);
+}
+
 // A draft written for one crew keeps its words but loses names that belonged to that crew.
 export function draftForNewCrew(text) {
   return stripMentions(text).trimStart();
@@ -215,7 +227,7 @@ export function clean(text) {
     .replace(/\x1b[PX^_][^\x1b]*(\x1b\\)?/g, "")
     .replace(/\x1b./g, "")
     .replace(/\r\n?/g, "\n")
-    .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "");
+    .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/g, "");
 }
 
 // Every string in a snapshot comes from people and agents; clean them all once, on arrival.
@@ -233,6 +245,16 @@ export function cleanSnapshot(v, key = "") {
 export function pruneHovered(hovered, rowKeys, live = () => false) {
   const keys = new Set(rowKeys);
   return new Set([...hovered].filter((k) => keys.has(k) || live(k)));
+}
+
+// The lines of `baton peek NAME --json`, cleaned; null when the output is not that object.
+export function peekLines(out) {
+  try {
+    const j = JSON.parse(out);
+    return Array.isArray(j?.lines) ? j.lines.map((l) => clean(String(l)).replace(/\n/g, " ").trimEnd()) : null;
+  } catch {
+    return null;
+  }
 }
 
 // How an exec rejection reads: the program never started, it ran past its timeout, or neither.
@@ -341,7 +363,7 @@ export function validateSnapshot(s) {
   if (typeof s.last_seq !== "number") bad.push("last_seq is not a number");
   else if (s.posts.length && s.last_seq < seq) bad.push("last_seq behind posts");
   for (const l of s.leases) {
-    if (typeof l.glob !== "string" || !names.has(l.member) || typeof l.expires !== "string") bad.push(`lease ${l.glob}: fields`);
+    if (typeof l.glob !== "string" || !(names.has(l.member) || l.member === "you") || typeof l.expires !== "string") bad.push(`lease ${l.glob}: fields`);
   }
   for (const t of s.tasks) {
     if (!["open", "claimed", "done"].includes(t.state)) bad.push(`task ${t.id}: state ${t.state}`);

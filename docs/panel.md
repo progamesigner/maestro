@@ -89,7 +89,7 @@ The lead has a baton mark next to its name. A member with undelivered posts show
 
 The panel never writes documents. It reads one snapshot, waits for it to change, and runs `baton` for every action. Every action names the crew on screen with `--crew ID`, and text the user typed goes last, after `--`, so it never reads as a flag.
 
-Besides running `baton`, the panel asks herdr for terminals only: the inspector's preview reads the member's last rows with `terminalRows`, "Open terminal" focuses the pane that shows it (`pane.focus`), and when no pane shows it the panel offers `terminal.peek`.
+Besides running `baton`, the panel asks herdr for terminals only: the inspector's preview reads the member's last rows with `terminalRows` when a pane shows its terminal, "Open terminal" focuses that pane (`pane.focus`), and the Peek button opens `terminal.peek`. When no pane shows the terminal, the preview comes from `baton peek NAME --lines 14 --json` instead, every 3 seconds while the inspector shows that member.
 
 Every string in a snapshot, in `baton read` and in a terminal preview comes from people or agents. The panel draws them as plain text, never markup, and strips escape sequences, control characters and bidi overrides first; only post text and the goal keep their line breaks.
 

@@ -69,7 +69,7 @@ test("starting a crew: you lead with init and add; an agent leads with one init 
 });
 
 test("the new crew's id comes from init --json, or from its text before --json exists", () => {
-  assert.equal(L.crewFromInit('{"crew":{"id":"8c7a77","title":"T"},"lead":"lead"}'), "8c7a77");
+  assert.equal(L.crewFromInit('{"crew":"8c7a77","title":"T","lead":"lead","members":[],"courier":"t9"}'), "8c7a77");
   assert.equal(L.crewFromInit('{"id":"abc123"}'), "abc123");
   assert.equal(L.crewFromInit("Crew 7398ef (E2E panel) started as a pair; lead leads it.\nPosted the goal to lead (#1)."), "7398ef");
   assert.equal(L.crewFromInit("nothing useful"), null);
@@ -120,6 +120,28 @@ test("the user's text is always last, right after --, so it never reads as a fla
   assert.deepEqual(L.taskAddArgs("c1", "qa", "-v flag"), ["task", "add", "--crew", "c1", "--to", "qa", "--", "-v flag"]);
 });
 
+test("moving the selection retargets only a draft with no words yet", () => {
+  assert.equal(L.retarget("@pm ", "design"), "@design ");
+  assert.equal(L.retarget("@pm @qa", "design"), "@design ");
+  assert.equal(L.retarget("@pm ship the cart behind the flag", "qa"), "@pm ship the cart behind the flag");
+  assert.equal(L.retarget("@pm @qa ship it now", "design"), "@pm @qa ship it now");
+  assert.equal(L.retarget("", "design"), "");
+  assert.equal(L.retarget("notes to self", "design"), "notes to self");
+});
+
+test("clicking a member addresses a draft only when it has no words for someone else", () => {
+  assert.equal(L.addressTo("", "qa"), "@qa ");
+  assert.equal(L.addressTo("ship it", "qa"), "@qa ship it");
+  assert.equal(L.addressTo("@pm ", "qa"), "@qa ");
+  assert.equal(L.addressTo("@pm ship it", "qa"), "@pm ship it");
+});
+
+test("baton peek --json gives the preview lines, cleaned", () => {
+  assert.deepEqual(L.peekLines('{"member":"qa","terminal":"t3","status":"working","lines":["\\u001b[1mclaude\\u001b[0m","ok  "]}'), ["claude", "ok"]);
+  assert.equal(L.peekLines("baton: no member qa"), null);
+  assert.equal(L.peekLines('{"member":"qa"}'), null);
+});
+
 test("a draft keeps its words but not the old crew's names", () => {
   assert.equal(L.draftForNewCrew("@engineer take the tests"), "take the tests");
   assert.equal(L.draftForNewCrew("@engineer "), "");
@@ -161,6 +183,7 @@ test("escape sequences, control characters and bidi overrides never reach the sc
   assert.equal(L.clean("a\u202eexe.txt\u202c\u2066b\u2069"), "aexe.txtb");
   assert.equal(L.clean("a\x00\x07\x7f\x9bb\r\nc\td"), "ab\nc\td");
   assert.equal(L.clean("<b>stays text</b>"), "<b>stays text</b>");
+  assert.equal(L.clean("a\u200bb\u200c\u200dc\u061cd\u2028e\u2029f\ufeffg"), "abcdefg");
 });
 
 test("times", () => {
