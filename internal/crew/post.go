@@ -33,6 +33,8 @@ type Post struct {
 	At   time.Time `json:"at"`
 	Op   string    `json:"op,omitempty"`  // member#n for a post that came from a remote outbox
 	Via  string    `json:"via,omitempty"` // the terminal the sender posted from, for auditing a self-declared sender
+	// Notice marks a post baton wrote for a command, such as a task notice, so it never answers a question.
+	Notice bool `json:"notice,omitempty"`
 }
 
 type segment struct {
@@ -104,21 +106,26 @@ func (c *Crew) CheckPost(from, text string) ([]string, error) {
 
 // Post appends a message to the crew's log. Its leading @names are the recipients.
 func (s *Store) Post(ctx context.Context, c *Crew, from, text string) (Post, error) {
-	return s.post(ctx, c, from, "", text, "")
+	return s.post(ctx, c, from, "", text, "", false)
 }
 
 // PostVia is Post from the terminal via, which the log keeps so the person can see where a post came from.
 func (s *Store) PostVia(ctx context.Context, c *Crew, from, via, text string) (Post, error) {
-	return s.post(ctx, c, from, via, text, "")
+	return s.post(ctx, c, from, via, text, "", false)
 }
 
-func (s *Store) post(ctx context.Context, c *Crew, from, via, text, op string) (Post, error) {
+// Notice posts text like PostVia, marked as a notice that answers no one.
+func (s *Store) Notice(ctx context.Context, c *Crew, from, via, text string) (Post, error) {
+	return s.post(ctx, c, from, via, text, "", true)
+}
+
+func (s *Store) post(ctx context.Context, c *Crew, from, via, text, op string, notice bool) (Post, error) {
 	text = strings.TrimSpace(Clean(text))
 	to, err := c.CheckPost(from, text)
 	if err != nil {
 		return Post{}, err
 	}
-	p := Post{From: from, To: to, Text: text, At: s.now(), Op: op, Via: via}
+	p := Post{From: from, To: to, Text: text, At: s.now(), Op: op, Via: via, Notice: notice}
 	if len(text) > InlineLimit {
 		// The body is written first, under a fresh key, so a reader never sees a post whose body is missing.
 		key := randomHex(8)

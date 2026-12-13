@@ -88,9 +88,9 @@ Start here:
 
 Start a crew and its members:
   baton init --title T [--goal G] [--lead-self --name N --agent A] [--no-courier] [--json]
-  baton init --shape pair|trio --title T --goal G [--agent-lead A] [--agent-impl A] [--agent-review A] [--cwd DIR] [--json]
+  baton init --shape pair|trio --title T --goal G [--agent-lead A] [--agent-impl A] [--agent-review A] [--cwd DIR] [--no-hooks] [--json]
   baton add NAME --agent A [--role R] [--mode shared|worktree|readonly] [--terminal T]
-  baton add NAME --agent A --spawn [--cwd DIR] [--on MACHINE [--remote-baton PATH]] [--model M]   start a new agent
+  baton add NAME --agent A --spawn [--cwd DIR] [--on MACHINE [--remote-baton PATH]] [--model M] [--no-hooks]   start a new agent
   baton pass NAME              hand the lead to NAME (or you)
 
 Talk and read:
@@ -101,7 +101,7 @@ Talk and read:
   baton wait [--since N] [--me] [--timeout 10m]   block until new posts arrive; exit 3 on timeout
 
 Watch and steer members:
-  baton status                 members, their status, task and undelivered posts; the lead and leases
+  baton status                 members, their status, task and undelivered posts; the lead, leases and what needs you
   baton diff NAME [--stat]     what a member changed in its folder
   baton peek NAME [--lines 40] [--json]   a member's recent screen (at most 2000 lines)
   baton kill NAME [--force]    end a member's terminal; it stays in the crew
@@ -110,6 +110,7 @@ Watch and steer members:
 
 Work:
   baton task add "title" [--to NAME] | claim N | done N [--note T] | drop N | list [--json]
+  baton task give N NAME | reopen N [--note T]   hand a task to NAME; send a done task back
   baton lease GLOB [--ttl 1h]  reserve paths in a shared checkout
   baton unlease [GLOB]         drop one lease, or all of yours
   baton lease break GLOB|NAME  release another member's lease and tell it (the lead or you)
@@ -303,8 +304,10 @@ func (r *runner) init(args []string) error {
 		return err
 	}
 	out := r.Stdout
+	sh.notes = r.Stdout
 	if *asJSON {
 		r.Stdout = io.Discard // the JSON object is the only output
+		sh.notes = r.Stderr
 	}
 	if *sh.name != "" {
 		if *self {
@@ -407,13 +410,14 @@ func (r *runner) add(args []string) error {
 	cwd := fs.String("cwd", "", "with --spawn: the folder to work in (default: this one)")
 	on := fs.String("on", "", "with --spawn: the machine to run on")
 	model := fs.String("model", "", "with --spawn: the agent's model")
+	noHooks := fs.Bool("no-hooks", false, "with --spawn: do not install the lease hooks for a shared member")
 	remote := fs.String("remote-baton", r.Getenv("MAESTRO_REMOTE_BATON"), "with --on: baton's path there (default: ~/.local/bin/baton if present, else baton)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New("usage: baton add NAME --agent A [--role R] [--mode M] [--terminal T | --spawn [--cwd DIR] [--on MACHINE [--remote-baton PATH]] [--model M]]")
+		return errors.New("usage: baton add NAME --agent A [--role R] [--mode M] [--terminal T | --spawn [--cwd DIR] [--on MACHINE [--remote-baton PATH]] [--model M] [--no-hooks]]")
 	}
 	remoteSet := false
 	fs.Visit(func(f *flag.Flag) { remoteSet = remoteSet || f.Name == "remote-baton" })
@@ -432,11 +436,11 @@ func (r *runner) add(args []string) error {
 			return errors.New("use either --terminal or --spawn")
 		}
 		r.st.RemoteBaton = *remote
-		_, err := r.spawn(c, crew.Member{Name: pos[0], Agent: *agent, Role: *role, Mode: *mode, On: *on, Model: *model}, *cwd)
+		_, err := r.spawn(c, crew.Member{Name: pos[0], Agent: *agent, Role: *role, Mode: *mode, On: *on, Model: *model}, *cwd, !*noHooks)
 		return err
 	}
-	if *cwd != "" || *on != "" || *model != "" {
-		return errors.New("--cwd, --on and --model need --spawn")
+	if *cwd != "" || *on != "" || *model != "" || *noHooks {
+		return errors.New("--cwd, --on, --model and --no-hooks need --spawn")
 	}
 	addr := *terminal
 	if hub := r.Getenv("MAESTRO_HUB"); hub != "" && addr != "" {
@@ -671,6 +675,12 @@ func (r *runner) status(args []string) error {
 		}
 		tw.Flush()
 	}
+	snap, err := r.st.Snapshot(r.ctx, r.core, crew.SnapshotOptions{Crew: c.ID, Posts: 1})
+	if err != nil {
+		fmt.Fprintln(r.Stderr, "baton: could not tell what needs you:", err)
+	} else {
+		r.printNeeds(snap.NeedsYou)
+	}
 	fmt.Fprintln(r.Stdout, r.courierStatus(c.ID))
 	if len(c.Members) == 0 {
 		fmt.Fprintln(r.Stdout, `Next: add a member with baton add NAME --agent claude --spawn`)
@@ -729,7 +739,7 @@ func (r *runner) pass(args []string) error {
 		return nil
 	}
 	fmt.Fprintf(r.Stdout, "%s now leads crew %s.", crew.Flat(c.Lead), c.ID)
-	p, err := r.st.PostVia(r.ctx, c, me, r.terminalID(), crew.PassNotice(c.Lead))
+	p, err := r.st.Notice(r.ctx, c, me, r.terminalID(), crew.PassNotice(c.Lead))
 	if err == nil {
 		r.st.Notify(r.ctx, c, p)
 		fmt.Fprintf(r.Stdout, " Told %s in #%d.", crew.Flat(c.Lead), p.Seq)

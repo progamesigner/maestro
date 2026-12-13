@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -102,12 +103,30 @@ func TestSnapshotNeedsYou(t *testing.T) {
 		{"a member without a terminal needs nothing", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
 			s.Add(ctx, c.ID, Member{Name: "design"})
 		}, ""},
-		{"a post you answered is gone, a newer one stays", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
+		{"answering one sender leaves the others' posts", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
 			s.Post(ctx, c, "pm", "@you first?")
 			s.Post(ctx, c, "qa", "@you second?")
 			s.Post(ctx, c, You, "@pm yes")
 			s.Post(ctx, c, "pm", "@you third?")
-		}, "post:4"},
+		}, "post:2 post:4"},
+		{"a post to several answers each of them", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
+			s.Post(ctx, c, "pm", "@you first?")
+			s.Post(ctx, c, "qa", "@you second?")
+			s.Post(ctx, c, You, "@qa @pm yes")
+		}, ""},
+		{"a post to all answers everyone", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
+			s.Post(ctx, c, "pm", "@you first?")
+			s.Post(ctx, c, "qa", "@you second?")
+			s.Post(ctx, c, You, "@all yes")
+		}, ""},
+		{"a mention after the start does not answer", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
+			s.Post(ctx, c, "pm", "@you first?")
+			s.Post(ctx, c, You, "@qa ask @pm about it")
+		}, "post:1"},
+		{"a notice from you answers no one", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
+			s.Post(ctx, c, "pm", "@you may I merge?")
+			s.Notice(ctx, c, You, "", "@engineer @pm task #4 reopened: totals are off")
+		}, "post:1"},
 		{"posts to all or others are not for you", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
 			s.Post(ctx, c, "pm", "@all standup")
 			s.Post(ctx, c, "pm", "@engineer go")
@@ -263,6 +282,41 @@ func TestSnapshotGolden(t *testing.T) {
 	}
 	if n := needs(snap); n != "blocked:qa post:4 idle:design error:engineer" {
 		t.Fatalf("needs_you = %s", n)
+	}
+}
+
+func TestSnapshotNeedsSince(t *testing.T) {
+	s, core, c, ck := snapshotCrew(t)
+	ctx := context.Background()
+	s.Add(ctx, c.ID, Member{Name: "design", Terminal: "t4"})
+	core.AddTerminal("t4", nil)
+	core.Report("t1", hc.AgentStatus{State: "error", Msg: "crashed"}, t0.Add(time.Minute))
+	core.Report("t2", hc.AgentStatus{State: "idle"}, t0.Add(2*time.Minute))
+	core.Report("t3", hc.AgentStatus{State: "blocked", Kind: "permission"}, t0.Add(3*time.Minute))
+	core.Kill(ctx, "t4")
+	ck.t = t0.Add(4 * time.Minute)
+	s.Post(ctx, c, "pm", "@you ship it?")
+	ck.t = t0.Add(10 * time.Minute)
+	snap, err := s.Snapshot(ctx, core, SnapshotOptions{Crew: c.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms := func(d time.Duration) string { return fmt.Sprint(t0.Add(d).UnixMilli()) }
+	want := []string{
+		`"type":"blocked","member":"qa"` + `.*"since_ms":` + ms(3*time.Minute),
+		`"type":"post","seq":1` + `.*"since_ms":` + ms(4*time.Minute),
+		`"type":"idle","member":"engineer"` + `.*"since_ms":` + ms(2*time.Minute),
+		`"type":"error","member":"design"` + `.*"since_ms":0`, // an ended terminal does not say when it ended
+		`"type":"error","member":"pm"` + `.*"since_ms":` + ms(time.Minute),
+	}
+	if len(snap.NeedsYou) != len(want) {
+		t.Fatalf("needs_you = %s", needs(snap))
+	}
+	for i, n := range snap.NeedsYou {
+		b, _ := json.Marshal(n)
+		if !regexp.MustCompile(want[i]).Match(b) {
+			t.Errorf("need %d = %s, want %s", i, b, want[i])
+		}
 	}
 }
 

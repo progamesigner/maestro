@@ -14,7 +14,7 @@ import (
 const (
 	MaxTitle     = 2 << 10 // a crew's title or goal
 	MaxTaskTitle = 300
-	MaxNote      = 2 << 10 // a done task's note
+	MaxNote      = 2 << 10 // a done or reopened task's note
 	MaxGlob      = 200
 	// A member's agent, model, terminal and machine; its role; its folder.
 	MaxMemberWord = 64

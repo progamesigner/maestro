@@ -19,14 +19,14 @@ func init() {
 	commands["diff"] = (*runner).diff
 }
 
-// spawn prepares the member's folder, starts its agent with the brief, and adds it to the crew.
-// It returns the member as added, with its terminal.
-func (r *runner) spawn(c *crew.Crew, m crew.Member, cwd string) (crew.Member, error) {
-	err := r.spawnMember(c, &m, cwd)
+// spawn prepares the member's folder, starts its agent with the brief, and adds it to the crew. With hooks, a
+// shared member also gets the lease hooks in its repository. It returns the member as added, with its terminal.
+func (r *runner) spawn(c *crew.Crew, m crew.Member, cwd string, hooks bool) (crew.Member, error) {
+	err := r.spawnMember(c, &m, cwd, hooks)
 	return m, err
 }
 
-func (r *runner) spawnMember(c *crew.Crew, m *crew.Member, cwd string) error {
+func (r *runner) spawnMember(c *crew.Crew, m *crew.Member, cwd string, hooks bool) error {
 	if _, err := crew.AgentArgv(m.Agent, m.Model, ""); err != nil {
 		return err
 	}
@@ -56,6 +56,9 @@ func (r *runner) spawnMember(c *crew.Crew, m *crew.Member, cwd string) error {
 	}
 	if err := crew.Prepare(r.ctx, r.core, c.ID, m, cwd); err != nil {
 		return err
+	}
+	if hooks && m.Mode == crew.Shared && m.On == "" {
+		r.ensureHooks(m.Cwd, m.Agent == "claude", r.Stdout)
 	}
 	brief := crew.Brief(c, m)
 	if m.On != "" {

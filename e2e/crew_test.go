@@ -234,6 +234,11 @@ func TestSnapshotShapeAndNeedsYou(t *testing.T) {
 			t.Fatal(err)
 		}
 		if n["type"] == "blocked" {
+			// since_ms is the real core's report time, so check only that it is set.
+			if ms, ok := n["since_ms"].(float64); !ok || ms <= 0 {
+				t.Errorf("blocked need since_ms = %v, want a positive time", n["since_ms"])
+			}
+			delete(n, "since_ms")
 			blocked = append(blocked, n)
 		}
 	}

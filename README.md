@@ -56,7 +56,7 @@ baton kill lead
 baton close --cleanup
 ```
 
-1. `init --shape pair` starts two agents in new terminals: `lead` and `impl`, both Claude Code, plus a courier terminal. It posts the goal to the lead. `--shape trio` adds a read-only reviewer on Codex. Both agents edit this checkout; run `baton hook install` so a commit that touches the other's leased files is refused.
+1. `init --shape pair` starts two agents in new terminals: `lead` and `impl`, both Claude Code, plus a courier terminal. It posts the goal to the lead. `--shape trio` adds a read-only reviewer on Codex. Both agents edit this checkout, so `init` installs the lease hooks (below) when the repository lacks them, and a commit that touches the other's leased files is refused.
 2. `status` shows each member with its terminal, status, task and undelivered posts, then the lead and the leases.
 3. `cue` posts to the lead. Every post starts with one or more `@name`.
 4. `read` lists the posts. The lead will post to `@you` when it needs a decision.
@@ -104,6 +104,8 @@ To follow the board from a plain terminal, `baton log` prints the newest 50 post
 - An agent starts a crew and leads it: `baton init --lead-self --title "Checkout revamp"`.
 - You start a crew and lead it yourself, or start a pair or trio whose lead is a new agent (`--shape`).
 - `baton pass senior` hands the lead to another member. The new lead receives a post that says it leads the crew now and tells it to run `baton status` and `baton read` to catch up.
+- `baton task give 4 design` hands task #4, open or claimed, to design. Only the lead or you can give a task, and the post tells design, the previous owner and the lead.
+- `baton task reopen 4 --note "the totals are off"` moves a done task back to its owner with the reason as its note and tells the owner and the lead. The reason replaces the note from `task done`; without `--note` the task has none. The owner, the lead, you or a `readonly` member (a reviewer) can reopen a task.
 
 Unlike Claude Code's own agent teams, the lead can change at any time, and a crew can be started from inside another one.
 
@@ -111,7 +113,7 @@ Unlike Claude Code's own agent teams, the lead can change at any time, and a cre
 
 Each member works in one of three modes:
 
-- `shared`: everyone edits the same checkout. Before changing files, a member takes a lease on them: `baton lease 'src/ui/**' --ttl 1h`.
+- `shared`: everyone edits the same checkout. Before changing files, a member takes a lease on them: `baton lease 'src/ui/**' --ttl 1h`. `**` matches any number of folders, the other parts of a pattern follow Go's `path.Match`, and a pattern without wildcards covers that file or everything under that folder. `baton` refuses a lease when some path matches both it and a pattern another live member holds: with `src/**` held by impl, both `src/cart/**` and `src` are refused, but `docs/**` is not. A member may hold overlapping leases of its own.
 - `worktree`: a member started with `--spawn` gets its own `git worktree` at `<repo>/.worktrees/maestro-<crew>-<member>`, on branch `maestro/<crew>/<member>`. `baton` refuses unless git ignores `.worktrees/` in that repository. For an agent you bind with `--terminal`, `--mode worktree` only records the mode; `baton` does not create a worktree or move the agent.
 - `readonly`: for review and QA; the member is told not to edit, and `baton lease` refuses it.
 
@@ -122,6 +124,8 @@ The lead or you can free a path someone else holds: `baton lease break 'src/ui/*
 Leases are advisory while an agent edits. They are enforced when it commits and pushes, and for Claude Code before each edit.
 
 `baton hook install` adds a `pre-commit` and a `pre-push` hook to the repository. They reject a commit or push that touches a path another live member holds. An existing hook is kept and still runs.
+
+`baton init --shape` and `baton add --spawn` for a `shared` member install these git hooks in the member's repository when they are missing, and the Claude Code hook too when a shared member runs Claude Code, and say so. `--no-hooks` skips this. Outside a git repository they say that leases stay advisory. Under `core.hooksPath` they install no git hooks and say so in one line, unless that folder's hooks already run `lease check`. Under `MAESTRO_HUB` the folder is on the hub, so they install nothing and say what to run there. With `--json`, `init` says it on standard error.
 
 The hooks know who is committing from the terminal they run in (`HC_TERMINAL_ID`), or from `MAESTRO_MEMBER`. A commit from a terminal outside the crew, or from outside herdr, goes through unchecked.
 
@@ -137,10 +141,11 @@ A crew lives on one core, its hub: the machine where it was created. Members can
 
 - Put `baton` on that machine first: `baton install-remote laptop`.
 - Start a member there from the hub: `baton add tester --agent codex --spawn --on laptop --mode worktree --cwd /home/me/shop`. Remote members cannot share the hub's checkout, so they use `worktree` or `readonly` mode, and `--cwd` must be an absolute folder on that machine.
-- Such a member gets `MAESTRO_OUTBOX=1`. Its writes (`cue`, `tutti`, `lease`, `unlease`, `pass`, `task add|claim|done|drop`) print "Queued #n for the hub", and `baton` writes them to an outbox document on that machine.
+- Such a member gets `MAESTRO_OUTBOX=1`. Its writes (`cue`, `tutti`, `lease`, `unlease`, `pass`, `task add|claim|done|drop|give|reopen`) print "Queued #n for the hub", and `baton` writes them to an outbox document on that machine.
 - Commands that would change the copy in other ways (`init`, `close`, `kill`, `revive`, `remove`, `courier`, and `diff`, whose folders are the hub's) refuse to run there.
 - The hub's courier collects the outbox and applies each op once, in order.
 - An op the hub refuses, such as a lease someone else took first, is typed into the member's terminal.
+- If the hub crashes after giving a task but before posting the notice, the notice it posts on the retry cannot name the previous owner, so only the new owner and the lead hear of it.
 - The hub copies the crew, the posts and the cursors to the member's core, so `baton read` and `baton status` there read a local copy.
 - A machine that has the hub added can instead work on the hub directly: set `MAESTRO_HUB` to the hub's machine name.
 - A `worktree` member's lease still holds its paths against commits in a shared checkout; a `readonly` member cannot lease. The hooks run on each machine.
@@ -151,9 +156,9 @@ A crew lives on one core, its hub: the machine where it was created. Members can
 
 ```text
 baton init --title T [--goal G] [--lead-self --name N --agent A] [--no-courier] [--json]
-baton init --shape pair|trio --title T --goal G [--agent-lead A] [--agent-impl A] [--agent-review A] [--cwd DIR] [--json]
+baton init --shape pair|trio --title T --goal G [--agent-lead A] [--agent-impl A] [--agent-review A] [--cwd DIR] [--no-hooks] [--json]
 baton add NAME --agent A [--role R] [--mode shared|worktree|readonly] [--terminal T]
-baton add NAME --agent A --spawn [--cwd DIR] [--on MACHINE [--remote-baton PATH]] [--model M]
+baton add NAME --agent A --spawn [--cwd DIR] [--on MACHINE [--remote-baton PATH]] [--model M] [--no-hooks]
 baton cue "@a @b text"        baton tutti "text"
 baton read [N] [--me] [--since N] [--json]
 baton log [--from NAME] [--to NAME] [--since N] [--grep TEXT] [-n 50] [--json]
@@ -164,7 +169,7 @@ baton hook install|uninstall [--claude]
 baton lease check --staged|--push|--tool
 baton wait [--since N] [--me] baton wait --changed TOKEN
 baton courier [--remote-baton PATH]    baton outbox wait
-baton task add|claim|done|drop|list    baton snapshot [--json]
+baton task add|claim|done|drop|give|reopen|list    baton snapshot [--json]
 baton diff NAME [--stat]      baton kill NAME [--force]
 baton revive NAME             baton remove NAME
 baton peek NAME [--lines N] [--json]

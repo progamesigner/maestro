@@ -113,12 +113,15 @@ func (c *Crew) Check(member string, paths []string, now time.Time) []Conflict {
 	return out
 }
 
-// heldByOther reports, as an error, that another member holds exactly this pattern.
+// heldByOther reports, as an error, that another member holds a pattern that some path matches along with glob.
 func (c *Crew) heldByOther(member, glob string, now time.Time) error {
-	g := cleanPath(glob)
 	for _, o := range c.Live(now) {
-		if o.Glob == g && o.Member != member {
-			return fmt.Errorf("%s holds %s until %s; ask: baton cue \"@%[1]s may I take %[2]s?\"", o.Member, o.Glob, o.Expires.Local().Format("15:04"))
+		if o.Member == member {
+			continue
+		}
+		if w, ok := Overlap(o.Glob, glob); ok {
+			return fmt.Errorf("%[1]s holds %[2]s until %[3]s, which covers %[4]s too; ask: baton cue \"@%[1]s may I take %[2]s?\" or lease a narrower path",
+				o.Member, o.Glob, o.Expires.Local().Format("15:04"), w)
 		}
 	}
 	return nil
@@ -144,7 +147,7 @@ func (c *Crew) canLease(member, glob string, now time.Time) error {
 	return c.heldByOther(member, glob, now)
 }
 
-// Lease takes or renews a lease. It fails if another member holds the same pattern.
+// Lease takes or renews a lease. It fails if another member holds a pattern that overlaps it.
 func (s *Store) Lease(ctx context.Context, id, member, glob string, ttl time.Duration) (Lease, error) {
 	if err := ValidGlob(glob); err != nil {
 		return Lease{}, err

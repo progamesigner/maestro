@@ -380,7 +380,7 @@ func (s *Store) apply(ctx context.Context, c *Crew, member string, op Op, since 
 		}
 		s.Notify(ctx, c, p)
 		return p.Seq, nil
-	case OpTaskAdd, OpTaskClaim, OpTaskDone, OpTaskDrop:
+	case OpTaskAdd, OpTaskClaim, OpTaskDone, OpTaskDrop, OpTaskGive, OpTaskReopen:
 		return s.applyTask(ctx, c, member, op, key, since)
 	}
 	return 0, refuse(fmt.Errorf("unknown op %q", op.Op))
@@ -400,7 +400,7 @@ func (s *Store) postOnce(ctx context.Context, c *Crew, from, text, key string, s
 	if m := c.Members[from]; m != nil {
 		via = m.Terminal
 	}
-	return s.post(ctx, c, from, via, text, key)
+	return s.post(ctx, c, from, via, text, key, false)
 }
 
 // tail returns the posts after since, reading only the segments that hold them: it finds the newest

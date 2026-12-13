@@ -86,16 +86,17 @@ const (
 	NeedError   = "error"
 )
 
-// Need is one item under "Needs you". Which fields it carries depends on Type.
+// Need is one item under "Needs you". Which fields it carries depends on Type; every type carries SinceMS.
 type Need struct {
-	Type   string
-	Member string
-	Kind   string
-	Msg    string
-	Seq    int
-	From   string
-	Text   string
-	Since  time.Time
+	Type    string
+	Member  string
+	Kind    string
+	Msg     string
+	Seq     int
+	From    string
+	Text    string
+	Since   time.Time
+	SinceMS int64 // when it began to wait, in Unix milliseconds; zero when unknown
 }
 
 // MarshalJSON writes exactly the keys docs/panel.md lists for each type.
@@ -103,30 +104,34 @@ func (n Need) MarshalJSON() ([]byte, error) {
 	switch n.Type {
 	case NeedBlocked:
 		return json.Marshal(struct {
-			Type   string `json:"type"`
-			Member string `json:"member"`
-			Kind   string `json:"kind"`
-			Msg    string `json:"msg"`
-		}{n.Type, n.Member, n.Kind, n.Msg})
+			Type    string `json:"type"`
+			Member  string `json:"member"`
+			Kind    string `json:"kind"`
+			Msg     string `json:"msg"`
+			SinceMS int64  `json:"since_ms"`
+		}{n.Type, n.Member, n.Kind, n.Msg, n.SinceMS})
 	case NeedPost:
 		return json.Marshal(struct {
-			Type string `json:"type"`
-			Seq  int    `json:"seq"`
-			From string `json:"from"`
-			Text string `json:"text"`
-		}{n.Type, n.Seq, n.From, n.Text})
+			Type    string `json:"type"`
+			Seq     int    `json:"seq"`
+			From    string `json:"from"`
+			Text    string `json:"text"`
+			SinceMS int64  `json:"since_ms"`
+		}{n.Type, n.Seq, n.From, n.Text, n.SinceMS})
 	case NeedIdle:
 		return json.Marshal(struct {
-			Type   string    `json:"type"`
-			Member string    `json:"member"`
-			Since  time.Time `json:"since"`
-		}{n.Type, n.Member, n.Since})
+			Type    string    `json:"type"`
+			Member  string    `json:"member"`
+			Since   time.Time `json:"since"`
+			SinceMS int64     `json:"since_ms"`
+		}{n.Type, n.Member, n.Since, n.SinceMS})
 	case NeedError:
 		return json.Marshal(struct {
-			Type   string `json:"type"`
-			Member string `json:"member"`
-			Msg    string `json:"msg"`
-		}{n.Type, n.Member, n.Msg})
+			Type    string `json:"type"`
+			Member  string `json:"member"`
+			Msg     string `json:"msg"`
+			SinceMS int64  `json:"since_ms"`
+		}{n.Type, n.Member, n.Msg, n.SinceMS})
 	}
 	return nil, fmt.Errorf("unknown need type %q", n.Type)
 }
@@ -202,6 +207,7 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 		m := c.Members[name]
 		v := MemberView{Name: name, Agent: m.Agent, Role: m.Role, Mode: m.Mode, Terminal: m.Terminal, Lead: name == c.Lead}
 		var since time.Time
+		var sinceMS int64
 		if m.Terminal != "" {
 			t, err := terms.Get(ctx, m.Terminal)
 			var he *hc.Error
@@ -217,7 +223,7 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 			case t.Status != nil:
 				v.Status, v.Kind, v.Msg, v.Progress = t.Status.State, t.Status.Kind, t.Status.Msg, t.Status.Progress
 				if t.StatusMS > 0 {
-					since = time.UnixMilli(t.StatusMS).UTC()
+					since, sinceMS = time.UnixMilli(t.StatusMS).UTC(), t.StatusMS
 				}
 			}
 		}
@@ -234,10 +240,10 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 
 		switch v.Status {
 		case "blocked":
-			blocked = append(blocked, Need{Type: NeedBlocked, Member: name, Kind: v.Kind, Msg: v.Msg})
+			blocked = append(blocked, Need{Type: NeedBlocked, Member: name, Kind: v.Kind, Msg: v.Msg, SinceMS: sinceMS})
 		case "idle", "done":
 			if !since.IsZero() && now.Sub(since) > IdleAfter && v.Task == nil && v.Undelivered == 0 {
-				idle = append(idle, Need{Type: NeedIdle, Member: name, Since: since})
+				idle = append(idle, Need{Type: NeedIdle, Member: name, Since: since, SinceMS: sinceMS})
 			}
 		case "gone":
 			broken = append(broken, Need{Type: NeedError, Member: name, Msg: "terminal ended"})
@@ -246,21 +252,28 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 			if msg == "" {
 				msg = "the agent reported an error"
 			}
-			broken = append(broken, Need{Type: NeedError, Member: name, Msg: msg})
+			broken = append(broken, Need{Type: NeedError, Member: name, Msg: msg, SinceMS: sinceMS})
 		}
 	}
 
-	// A post to you counts until you post anything yourself: replying answers everything before it.
-	answered := 0
+	// A post to you counts until you write to its sender (or @all) after it; a reply answers only its recipients.
+	answered := map[string]int{}
+	all := 0
 	for _, p := range posts {
-		if p.From == You {
-			answered = p.Seq
+		if p.From != You || p.Notice {
+			continue
+		}
+		for _, to := range p.To {
+			answered[to] = p.Seq
+		}
+		if slices.Contains(p.To, "all") {
+			all = p.Seq
 		}
 	}
 	var toYou []Need
 	for _, p := range posts {
-		if p.Seq > answered && p.From != You && slices.Contains(p.To, You) {
-			toYou = append(toYou, Need{Type: NeedPost, Seq: p.Seq, From: p.From, Text: p.Text})
+		if p.Seq > max(answered[p.From], all) && p.From != You && slices.Contains(p.To, You) {
+			toYou = append(toYou, Need{Type: NeedPost, Seq: p.Seq, From: p.From, Text: p.Text, SinceMS: p.At.UnixMilli()})
 		}
 	}
 	for _, group := range [][]Need{blocked, toYou, idle, broken} {
