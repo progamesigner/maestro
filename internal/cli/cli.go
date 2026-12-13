@@ -83,7 +83,7 @@ const usage = `baton leads a Maestro crew of coding agents in herdr.
   baton cue "@name text"       post to members; @all or @you work too
   baton tutti "text"           post to everyone
   baton read [N] [--me] [--since N] [--json]
-  baton status                 members, their status, the lead and leases
+  baton status                 members, their status, task and undelivered posts; the lead and leases
   baton pass NAME              hand the lead to NAME (or you)
   baton lease GLOB [--ttl 1h]  reserve paths in a shared checkout
   baton unlease [GLOB]         drop one lease, or all of yours
@@ -475,6 +475,10 @@ func (r *runner) status(args []string) error {
 	if c.Goal != "" {
 		fmt.Fprintf(r.Stdout, "Goal: %s\n", c.Goal)
 	}
+	waiting, err := r.st.Undelivered(r.ctx, c)
+	if err != nil {
+		fmt.Fprintf(r.Stderr, "baton: could not count undelivered posts: %v\n", err)
+	}
 	tw := tabwriter.NewWriter(r.Stdout, 0, 0, 2, ' ', 0)
 	for _, n := range c.MemberNames() {
 		m := c.Members[n]
@@ -486,7 +490,14 @@ func (r *runner) status(args []string) error {
 				st = orDash(s)
 			}
 		}
-		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\t%s\n", n, orDash(m.Agent), orDash(m.Role), m.Mode, orDash(m.Terminal), st)
+		task, posts := "-", "-"
+		if t := c.TaskOf(n); t != nil {
+			task = fmt.Sprintf("task #%d", t.ID)
+		}
+		if k := waiting[n]; k > 0 {
+			posts = fmt.Sprintf("%d undelivered", k)
+		}
+		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", n, orDash(m.Agent), orDash(m.Role), m.Mode, orDash(m.Terminal), st, task, posts)
 	}
 	tw.Flush()
 	if live := c.Live(r.now()); len(live) > 0 {

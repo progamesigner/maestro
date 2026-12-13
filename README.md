@@ -30,7 +30,7 @@ One crew uses these documents:
 
 Splitting the log keeps each write small: a new post rewrites only the last segment.
 
-Member status is not stored. herdr-core already knows whether each agent is idle, working, done or blocked (OSC 7501), and Maestro reads it from there.
+Member status is not stored. herdr-core already knows whether each agent is idle, working, done or blocked (OSC 7501), and Maestro reads it from there. `baton status` shows it per member, with the task the member holds and how many posts addressed to it have not been delivered yet; `baton snapshot --json` carries the same numbers as `task` and `undelivered`.
 
 ### Delivery
 

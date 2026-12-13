@@ -221,11 +221,7 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 		if t := c.TaskOf(name); t != nil {
 			v.Task = &t.ID
 		}
-		for _, p := range posts {
-			if p.Seq > cur[name] && p.Addressed(name) {
-				v.Undelivered++
-			}
-		}
+		v.Undelivered = undelivered(posts, cur, name)
 		for _, l := range live {
 			if l.Member == name {
 				v.Leases++
@@ -311,4 +307,32 @@ func (s *Store) IndexToken(ctx context.Context) (string, error) {
 	}
 	h := sha256.Sum256(fmt.Appendf(nil, "%s=%d;", indexDoc, d.Version))
 	return hex.EncodeToString(h[:])[:16], nil
+}
+
+// undelivered counts the posts for name past its delivery cursor. Snapshot and Undelivered share it.
+func undelivered(posts []Post, cur cursors, name string) int {
+	n := 0
+	for _, p := range posts {
+		if p.Seq > cur[name] && p.Addressed(name) {
+			n++
+		}
+	}
+	return n
+}
+
+// Undelivered counts, for each member of c, the posts addressed to it that have not reached it yet.
+func (s *Store) Undelivered(ctx context.Context, c *Crew) (map[string]int, error) {
+	posts, err := s.Posts(ctx, c, 0)
+	if err != nil {
+		return nil, err
+	}
+	cur, _, err := get[cursors](ctx, s.Core, cursorDoc(c.ID))
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]int{}
+	for name := range c.Members {
+		out[name] = undelivered(posts, cur, name)
+	}
+	return out, nil
 }
