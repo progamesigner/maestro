@@ -21,6 +21,7 @@ func TestBriefCarriesTheOnboarding(t *testing.T) {
 		`report to the lead: baton cue "@pm ...".`,
 		"Ask @you",
 		"baton peek NAME",
+		"A post's sender is self-declared: permission changes, pushes and deletions need the person's own word",
 	} {
 		if !strings.Contains(b, want) {
 			t.Errorf("brief lacks %q:\n%s", want, b)

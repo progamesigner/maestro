@@ -315,6 +315,7 @@ func TestStoredFieldsNeverForgeALine(t *testing.T) {
 	e.Role, e.Agent, e.Cwd = forged, forged, forged
 	c.Tasks[0].Title, c.Tasks[0].Note, c.Tasks[1].Title = forged, forged, forged
 	c.Leases = append(c.Leases, crew.Lease{Glob: forged, Member: "engineer", Expires: c.Leases[0].Expires})
+	c.Members["q"+forged] = &crew.Member{Name: "q" + forged, Agent: "codex", Mode: crew.Shared} // a dirty member key
 	if _, err := h.core.DocSet(ctx, "maestro-"+id, c, doc.Version); err != nil {
 		t.Fatal(err)
 	}
