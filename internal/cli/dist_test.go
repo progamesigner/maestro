@@ -247,11 +247,91 @@ func TestModInstallLink(t *testing.T) {
 		t.Fatalf("bin/baton = %q", got)
 	}
 
-	// The mod folder cannot be linked onto itself.
-	d.fails("cannot link it to itself", "mod", "install", "--from", src, "--dir", src, "--link")
-	if _, err := os.Stat(filepath.Join(src, "mod.json")); err != nil {
-		t.Fatal("linking onto itself removed the source:", err)
+	// Linking again through the installed link only refreshes bin/baton, instead of linking it to itself.
+	out := d.ok("mod", "install", "--from", d.installed(), "--link")
+	if !strings.Contains(out, "already links") {
+		t.Fatalf("relink said %q", out)
 	}
+	if target, err := os.Readlink(d.installed()); err != nil || target != src {
+		t.Fatalf("%s links to %q (%v), want %s", d.installed(), target, err, src)
+	}
+}
+
+func TestModInstallSymlinkedSource(t *testing.T) {
+	d := newDist(t)
+	src := modFolder(t, "maestro")
+	alias := filepath.Join(t.TempDir(), "modlink")
+	if err := os.Symlink(src, alias); err != nil {
+		t.Fatal(err)
+	}
+	d.ok("mod", "install", "--from", alias)
+	for _, f := range []string{"mod.json", "main.js", "bin/baton", installedMarker} {
+		if _, err := os.Stat(filepath.Join(d.installed(), f)); err != nil {
+			t.Errorf("the install from a linked source lacks %s: %v", f, err)
+		}
+	}
+	d.ok("mod", "install", "--from", alias, "--link")
+	if target, _ := os.Readlink(d.installed()); target != src {
+		t.Fatalf("linked to %q, want the resolved %s", target, src)
+	}
+}
+
+func TestModInstallRefusesNesting(t *testing.T) {
+	d := newDist(t)
+	src := modFolder(t, "maestro")
+	d.fails("one is inside the other", "mod", "install", "--from", src, "--dir", filepath.Join(src, "sub", "maestro"))
+	d.fails("one is inside the other", "mod", "install", "--from", src, "--dir", filepath.Join(src, "sub", "maestro"), "--link")
+	d.fails("baton leaves it alone", "mod", "install", "--from", src, "--dir", filepath.Dir(src))
+	if _, err := os.Stat(filepath.Join(src, "sub")); err == nil {
+		t.Fatal("a refused install created folders in the source")
+	}
+	// A copy cannot be installed over itself either.
+	d.ok("mod", "install", "--from", src)
+	d.fails("one is inside the other", "mod", "install", "--from", d.installed())
+	if _, err := os.Stat(filepath.Join(d.installed(), "mod.json")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestModSourceCheckoutIsNeverReplaced(t *testing.T) {
+	d := newDist(t)
+	src := modFolder(t, "maestro")
+	d.fails("not a Maestro mod that baton installed", "mod", "uninstall", "--dir", src)
+	d.fails("not a Maestro mod that baton installed", "mod", "install", "--from", modFolder(t, "maestro"), "--dir", src)
+	d.fails("not a Maestro mod that baton installed", "mod", "install", "--from", modFolder(t, "maestro"), "--dir", src, "--link")
+	if got := read(t, filepath.Join(src, "main.js")); got != "// panel" {
+		t.Fatalf("the source's main.js = %q", got)
+	}
+}
+
+func TestModDanglingLink(t *testing.T) {
+	d := newDist(t)
+	src := modFolder(t, "maestro")
+	d.ok("mod", "install", "--from", src, "--link")
+	os.RemoveAll(src) // the worktree behind make link was removed
+	d.ok("mod", "uninstall")
+	if _, err := os.Lstat(d.installed()); err == nil {
+		t.Fatal("the dangling link is still there")
+	}
+
+	src = modFolder(t, "maestro")
+	d.ok("mod", "install", "--from", src, "--link")
+	os.RemoveAll(src)
+	d.ok("mod", "install", "--from", modFolder(t, "maestro"))
+	if fi, err := os.Lstat(d.installed()); err != nil || !fi.IsDir() {
+		t.Fatalf("install over a dangling link: %v, %v", fi, err)
+	}
+}
+
+func TestRelativeExecutableIsIgnored(t *testing.T) {
+	d := newDist(t)
+	src := modFolder(t, "maestro")
+	t.Chdir(src)
+	d.exe = filepath.Join("bin", "baton")
+	write(t, filepath.Join(src, "bin", "baton"), "cwd baton", 0o755)
+	d.fails("cannot find the Maestro mod folder", "mod", "install")
+	os.Remove(filepath.Join(src, "bin", buildName(runtime.GOOS, runtime.GOARCH)))
+	d.fails("no "+buildName(runtime.GOOS, runtime.GOARCH)+" build", "mod", "install", "--from", src)
 }
 
 func TestModUninstall(t *testing.T) {
@@ -283,19 +363,22 @@ func TestModUsage(t *testing.T) {
 	d.fails(`unexpected argument "x"`, "mod", "install", "x")
 }
 
-// remoteMachine fakes `sh -c` on a machine with the given uname -sm.
-func remoteMachine(t *testing.T, d *distEnv, uname string) *[]string {
+// remoteMachine fakes `sh -c` on a machine with the given uname -sm, where ~/.local/bin/baton
+// answers its version check with existing.
+func remoteMachine(t *testing.T, d *distEnv, uname string, existing hc.ExecResult) *[]string {
 	var lines []string
 	d.core.ExecFunc = func(_ context.Context, spec hc.ExecSpec) (hc.ExecResult, error) {
-		if spec.On != "laptop" || len(spec.Argv) != 3 || spec.Argv[0] != "sh" {
+		if spec.On != "laptop" || len(spec.Argv) != 3 || spec.Argv[0] != "sh" || spec.Cwd != "" {
 			t.Errorf("unexpected exec %+v", spec)
 			return hc.ExecResult{Code: 127}, nil
 		}
 		line := spec.Argv[2]
 		lines = append(lines, line)
 		switch {
-		case strings.HasPrefix(line, "uname -sm"):
-			return hc.ExecResult{Stdout: []byte(uname + "\n/home/me\n")}, nil
+		case line == "uname -sm":
+			return hc.ExecResult{Stdout: []byte(uname + "\n")}, nil
+		case strings.HasPrefix(line, "test ! -e"):
+			return existing, nil
 		case strings.HasSuffix(line, " version"):
 			return hc.ExecResult{Stdout: []byte("baton v1 linux/arm64\n")}, nil
 		}
@@ -304,24 +387,54 @@ func remoteMachine(t *testing.T, d *distEnv, uname string) *[]string {
 	return &lines
 }
 
+const remoteTmp = ".local/bin/baton.maestro-new"
+
 func TestInstallRemote(t *testing.T) {
 	d := newDist(t)
 	src := modFolder(t, "maestro")
-	lines := remoteMachine(t, d, "Linux aarch64")
+	lines := remoteMachine(t, d, "Linux aarch64", hc.ExecResult{})
 	out := d.ok("install-remote", "laptop", "--from", src)
-	if !strings.Contains(out, "/home/me/.local/bin/baton") || !strings.Contains(out, "baton v1 linux/arm64") {
+	if !strings.Contains(out, "~/.local/bin/baton") || !strings.Contains(out, "baton v1 linux/arm64") || strings.Contains(out, "Replaced") {
 		t.Fatalf("install-remote said %q", out)
 	}
-	if b, ok := d.core.File("laptop", "/home/me/.local/bin/baton.maestro-new"); !ok || string(b) != "arm build" {
+	if b, ok := d.core.File("laptop", remoteTmp); !ok || string(b) != "arm build" {
 		t.Fatalf("wrote %q (%v), want the arm build", b, ok)
 	}
 	want := []string{
-		`uname -sm && printf '%s\n' "$HOME"`,
-		`chmod 755 '/home/me/.local/bin/baton.maestro-new' && mv -f '/home/me/.local/bin/baton.maestro-new' '/home/me/.local/bin/baton'`,
-		`'/home/me/.local/bin/baton' version`,
+		`uname -sm`,
+		`test ! -e .local/bin/baton || .local/bin/baton version`,
+		`chmod 755 .local/bin/baton.maestro-new && mv -f .local/bin/baton.maestro-new .local/bin/baton || { rm -f .local/bin/baton.maestro-new; exit 1; }`,
+		`.local/bin/baton version`,
 	}
 	if strings.Join(*lines, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("ran\n%s\nwant\n%s", strings.Join(*lines, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestInstallRemoteReplacesBaton(t *testing.T) {
+	d := newDist(t)
+	remoteMachine(t, d, "Linux aarch64", hc.ExecResult{Stdout: []byte("baton v0 linux/arm64\n")})
+	out := d.ok("install-remote", "laptop", "--from", modFolder(t, "maestro"))
+	if !strings.Contains(out, "Replaced baton v0 linux/arm64 on laptop") {
+		t.Fatalf("install-remote said %q", out)
+	}
+}
+
+func TestInstallRemoteKeepsOtherPrograms(t *testing.T) {
+	src := modFolder(t, "maestro")
+	for name, existing := range map[string]hc.ExecResult{
+		"fails":       {Code: 2, Stderr: []byte("unknown flag")},
+		"other words": {Stdout: []byte("relay baton 3.1\n")},
+	} {
+		d := newDist(t)
+		lines := remoteMachine(t, d, "Linux aarch64", existing)
+		d.fails("~/.local/bin/baton is not baton", "install-remote", "laptop", "--from", src)
+		if _, ok := d.core.File("laptop", remoteTmp); ok {
+			t.Errorf("%s: wrote a file over another program", name)
+		}
+		if len(*lines) != 2 {
+			t.Errorf("%s: ran %q after refusing", name, *lines)
+		}
 	}
 }
 
@@ -330,9 +443,9 @@ func TestInstallRemoteFindsBuildNextToBaton(t *testing.T) {
 	src := modFolder(t, "maestro")
 	d.exe = filepath.Join(src, "bin", "baton")
 	write(t, d.exe, "installed baton", 0o755)
-	remoteMachine(t, d, "Linux arm64")
+	remoteMachine(t, d, "Linux arm64", hc.ExecResult{})
 	d.ok("install-remote", "laptop")
-	if b, _ := d.core.File("laptop", "/home/me/.local/bin/baton.maestro-new"); string(b) != "arm build" {
+	if b, _ := d.core.File("laptop", remoteTmp); string(b) != "arm build" {
 		t.Fatalf("wrote %q, want the arm build", b)
 	}
 }
@@ -342,17 +455,17 @@ func TestInstallRemoteFailures(t *testing.T) {
 	src := modFolder(t, "maestro")
 	d.fails("usage: baton install-remote", "install-remote")
 
-	remoteMachine(t, d, "Darwin x86_64")
+	remoteMachine(t, d, "Darwin x86_64", hc.ExecResult{})
 	d.fails("no baton-darwin-amd64 build", "install-remote", "laptop", "--from", src)
 
-	remoteMachine(t, d, "FreeBSD amd64")
+	remoteMachine(t, d, "FreeBSD amd64", hc.ExecResult{})
 	d.fails("no baton build for FreeBSD amd64", "install-remote", "laptop", "--from", src)
 
 	d.core.ExecFunc = func(context.Context, hc.ExecSpec) (hc.ExecResult, error) {
 		return hc.ExecResult{Code: 1, Stderr: []byte("ssh: no route")}, nil
 	}
 	d.fails("ssh: no route", "install-remote", "laptop", "--from", src)
-	if _, ok := d.core.File("laptop", "/home/me/.local/bin/baton.maestro-new"); ok {
+	if _, ok := d.core.File("laptop", remoteTmp); ok {
 		t.Fatal("a file was written although the machine could not be reached")
 	}
 }

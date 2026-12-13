@@ -33,15 +33,11 @@ func (r *runner) installRemote(args []string) error {
 	if !ok {
 		return errors.New("this herdr-core connection cannot write files")
 	}
-	res, err := r.remote(machine, "uname -sm && printf '%s\\n' \"$HOME\"")
+	uname, err := r.remote(machine, "uname -sm")
 	if err != nil {
 		return err
 	}
-	lines := strings.Split(strings.TrimSpace(res), "\n")
-	if len(lines) != 2 || !strings.HasPrefix(lines[1], "/") {
-		return fmt.Errorf("%s: unexpected answer to uname -sm: %q", machine, res)
-	}
-	goos, goarch, err := platform(lines[0])
+	goos, goarch, err := platform(strings.TrimSpace(uname))
 	if err != nil {
 		return fmt.Errorf("%s: %w", machine, err)
 	}
@@ -56,19 +52,26 @@ func (r *runner) installRemote(args []string) error {
 	if len(data) > maxFile {
 		return fmt.Errorf("%s is %d bytes, more than file.write takes (%d)", src, len(data), maxFile)
 	}
-	dst := strings.TrimRight(strings.TrimSpace(lines[1]), "/") + "/.local/bin/baton"
-	tmp := dst + ".maestro-new"
-	if err := files.WriteFile(r.ctx, machine, tmp, data); err != nil {
-		return fmt.Errorf("write %s on %s: %w", tmp, machine, err)
+	// Relative paths start at the machine's home, for file.write and machine.exec alike.
+	const dst, tmp = ".local/bin/baton", ".local/bin/baton.maestro-new"
+	old, err := r.remote(machine, "test ! -e "+dst+" || "+dst+" version")
+	if err != nil || (old != "" && !strings.HasPrefix(old, "baton ")) {
+		return fmt.Errorf("%s: ~/%s is not baton; move it away first", machine, dst)
 	}
-	if _, err := r.remote(machine, "chmod 755 "+shellQuote(tmp)+" && mv -f "+shellQuote(tmp)+" "+shellQuote(dst)); err != nil {
+	if err := files.WriteFile(r.ctx, machine, tmp, data); err != nil {
+		return fmt.Errorf("write ~/%s on %s: %w", tmp, machine, err)
+	}
+	if _, err := r.remote(machine, "chmod 755 "+tmp+" && mv -f "+tmp+" "+dst+" || { rm -f "+tmp+"; exit 1; }"); err != nil {
 		return err
 	}
-	ver, err := r.remote(machine, shellQuote(dst)+" version")
+	ver, err := r.remote(machine, dst+" version")
 	if err != nil {
-		return fmt.Errorf("installed %s on %s, but it does not run: %w", dst, machine, err)
+		return fmt.Errorf("installed ~/%s on %s, but it does not run: %w", dst, machine, err)
 	}
-	fmt.Fprintf(r.Stdout, "Installed %s on %s at %s (%s).\n", filepath.Base(src), machine, dst, strings.TrimSpace(ver))
+	if old != "" {
+		fmt.Fprintf(r.Stdout, "Replaced %s on %s.\n", strings.TrimSpace(old), machine)
+	}
+	fmt.Fprintf(r.Stdout, "Installed %s on %s at ~/%s (%s).\n", filepath.Base(src), machine, dst, strings.TrimSpace(ver))
 	return nil
 }
 
@@ -105,8 +108,8 @@ func (r *runner) build(goos, goarch, from string) (string, error) {
 	if from != "" {
 		dirs = []string{filepath.Join(from, "bin")}
 	} else {
-		if r.Executable != "" {
-			dirs = append(dirs, filepath.Dir(r.Executable))
+		if exe := r.exe(); exe != "" {
+			dirs = append(dirs, filepath.Dir(exe))
 		}
 		if top, err := r.Git(r.ctx, "rev-parse", "--show-toplevel"); err == nil && strings.TrimSpace(top) != "" {
 			dirs = append(dirs, filepath.Join(strings.TrimSpace(top), "mod", "bin"))
@@ -118,8 +121,8 @@ func (r *runner) build(goos, goarch, from string) (string, error) {
 			return p, nil
 		}
 	}
-	if goos == runtime.GOOS && goarch == runtime.GOARCH && r.Executable != "" && fileExists(r.Executable) {
-		return r.Executable, nil
+	if goos == runtime.GOOS && goarch == runtime.GOARCH && r.exe() != "" && fileExists(r.exe()) {
+		return r.exe(), nil
 	}
 	return "", fmt.Errorf("no %s build in %s; run make", name, strings.Join(dirs, " or "))
 }

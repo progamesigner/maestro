@@ -129,7 +129,7 @@ make link       # the same with --link, for working on the mod
 
 `baton mod install` copies the `mod/` folder into place and puts the build for this machine at `bin/baton`. It finds `mod/` next to the `bin/` folder it runs from, or at the top of the repository; `--from DIR` names another one, and `--dir DIR` installs somewhere else. A reinstall replaces the whole folder. With `--link` the mod folder becomes a symlink to the checkout's `mod/`, and `mod/bin/baton` a link to the matching build, so a new `make` takes effect without reinstalling. `baton mod uninstall` removes the folder, or only the link.
 
-Both commands refuse to replace or remove a folder unless its `mod.json` is named `maestro`, so they never touch another mod.
+Both commands replace or remove only what `mod install` made: a copy that carries its `.maestro-installed` marker, or a link. They refuse another mod and the checkout's own `mod/`. A link whose checkout is gone is removed too, since it holds nothing.
 
 To put `baton` on another machine that this core has added with `hc machine add`:
 
@@ -137,7 +137,7 @@ To put `baton` on another machine that this core has added with `hc machine add`
 baton install-remote laptop
 ```
 
-It runs `uname -sm` there through `hc`, picks the matching build, writes it to `~/.local/bin/baton` with `file.write`, makes it executable and runs `baton version` there to check it.
+It runs `uname -sm` there through `hc` and picks the matching build. It then writes the build to `~/.local/bin/baton` with `file.write`, makes it executable and runs `baton version` there to check it. When `~/.local/bin/baton` already exists and is some other program, it stops without writing anything.
 
 ## Development
 
