@@ -71,6 +71,13 @@ test("fake-baton's --json outputs follow docs/snapshot.schema.json", { skip: !py
     assert.deepEqual(check("#", snap), [], "snapshot after init");
     assert.deepEqual(check("#/$defs/peek", run("peek", snap.members[0].name, "--json", "--lines", "3")), [], "peek");
     assert.deepEqual(check("#/$defs/init", run("init", "--json", "--title", "Plain")), [], "plain init");
+    for (const mode of ["off", "core", "missing-crew"]) {
+      spawnSync("python3", [join(here, "..", "dev", "fake-baton"), "fail", mode], { env: { ...process.env, FAKE_BATON_STATE: state } });
+      // doctor exits 1 when a check fails, as baton does, and prints the same shape either way.
+      const r = spawnSync("python3", [join(here, "..", "dev", "fake-baton"), "doctor", "--json"], { env: { ...process.env, FAKE_BATON_STATE: state }, encoding: "utf8" });
+      assert.equal(r.status, mode === "off" ? 0 : 1, `doctor in fail ${mode}: ${r.stderr}`);
+      assert.deepEqual(check("#/$defs/doctor", JSON.parse(r.stdout)), [], `doctor in fail ${mode}`);
+    }
   } finally {
     rmSync(state, { recursive: true, force: true });
   }

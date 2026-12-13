@@ -62,6 +62,11 @@ func TestSnapshotFollowsTheSchema(t *testing.T) {
 	if !regexp.MustCompile(`"att":"[0-9a-f]+","size":[1-9]`).MatchString(out) {
 		t.Errorf("the snapshot never shows a long post:\n%s", out)
 	}
+	for what, re := range map[string]string{"a post's terminal": `"via":"t\d+"`, "when a need began": `"since_ms":[1-9]`} {
+		if !regexp.MustCompile(re).MatchString(out) {
+			t.Errorf("the snapshot never shows %s:\n%s", what, out)
+		}
+	}
 	h.ok("pass", "you")
 	h.conforms(s, "#", "snapshot", "--json") // you lead
 }
@@ -95,17 +100,31 @@ func TestOtherJSONOutputsFollowTheSchema(t *testing.T) {
 	last := h2.ok("log", "-n", "1")
 	n := strings.TrimPrefix(strings.Fields(last)[0], "#")
 	h2.conforms(s, "#/$defs/post", "read", n, "--json")
+
+	h2.conforms(s, "#/$defs/tasks", "task", "list", "--json") // none yet
+	h2.ok("task", "add", "Test the cart", "--to", "dev")
+	h2.ok("task", "add", "Open one")
+	if out := h2.conforms(s, "#/$defs/tasks", "task", "list", "--json"); !strings.Contains(out, `"state":"claimed"`) {
+		t.Errorf("task list never shows a claimed task:\n%s", out)
+	}
+	if out := h2.conforms(s, "#/$defs/log", "log", "--json"); !strings.Contains(out, `"notice":true`) || !strings.Contains(out, `"via":"t1"`) {
+		t.Errorf("the log never shows a notice from t1:\n%s", out)
+	}
 }
 
-// doctor is on branch w-dist, not yet on cli. This is its output as that branch writes it; replace it with a
-// live run once doctor is merged.
-func TestDoctorShapeFollowsTheSchema(t *testing.T) {
+func TestDoctorFollowsTheSchema(t *testing.T) {
 	s := loadSchema(t)
-	doc := `{"checks":[{"name":"hc","state":"ok","detail":"hc 0.9.1","fix":""},` +
-		`{"name":"core","state":"fail","detail":"no answer within 10s","fix":"hc server restart"},` +
-		`{"name":"mod","state":"warn","detail":"not installed","fix":"baton mod install"}]}`
-	if bad := s.check("#/$defs/doctor", []byte(doc)); len(bad) > 0 {
-		t.Fatal(bad)
+	h := doctorEnv(t)
+	healthy(t, h, h.crew())
+	h.conforms(s, "#/$defs/doctor", "doctor", "--json")
+
+	h.env["PATH"] = t.TempDir() // no hc: a check fails, and doctor exits 1 with the same shape
+	out, errs, code := h.run("doctor", "--json")
+	if code != 1 || !strings.Contains(out, `"state":"fail"`) {
+		t.Fatalf("doctor --json without hc: exit %d\n%s%s", code, out, errs)
+	}
+	if bad := s.check("#/$defs/doctor", []byte(out)); len(bad) > 0 {
+		t.Errorf("doctor --json without hc does not follow the schema:\n  %s\n%s", strings.Join(bad, "\n  "), out)
 	}
 	if bad := s.check("#/$defs/doctor", []byte(`{"checks":[{"name":"hc","state":"skip","detail":"","fix":""}]}`)); len(bad) == 0 {
 		t.Fatal("state skip passed")

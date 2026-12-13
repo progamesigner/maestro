@@ -20,6 +20,16 @@
       "enum": ["idle", "working", "done", "blocked", "error", ""]
     },
     "mode": { "enum": ["shared", "worktree", "readonly"] },
+    "sinceMs": {
+      "description": "When the need began, in Unix milliseconds; 0 when unknown.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "via": {
+      "description": "The terminal the sender posted from; left out when unknown.",
+      "type": "string",
+      "minLength": 1
+    },
     "name": { "type": "string", "minLength": 1 },
 
     "snapshot": {
@@ -100,43 +110,47 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["type", "member", "kind", "msg"],
+          "required": ["type", "member", "kind", "msg", "since_ms"],
           "properties": {
             "type": { "const": "blocked" },
             "member": { "$ref": "#/$defs/name" },
             "kind": { "type": "string" },
-            "msg": { "type": "string" }
+            "msg": { "type": "string" },
+            "since_ms": { "$ref": "#/$defs/sinceMs" }
           }
         },
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["type", "seq", "from", "text"],
+          "required": ["type", "seq", "from", "text", "since_ms"],
           "properties": {
             "type": { "const": "post" },
             "seq": { "type": "integer", "minimum": 1 },
             "from": { "$ref": "#/$defs/name" },
-            "text": { "type": "string" }
+            "text": { "type": "string" },
+            "since_ms": { "$ref": "#/$defs/sinceMs" }
           }
         },
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["type", "member", "since"],
+          "required": ["type", "member", "since", "since_ms"],
           "properties": {
             "type": { "const": "idle" },
             "member": { "$ref": "#/$defs/name" },
-            "since": { "$ref": "#/$defs/time" }
+            "since": { "$ref": "#/$defs/time" },
+            "since_ms": { "$ref": "#/$defs/sinceMs" }
           }
         },
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["type", "member", "msg"],
+          "required": ["type", "member", "msg", "since_ms"],
           "properties": {
             "type": { "const": "error" },
             "member": { "$ref": "#/$defs/name" },
-            "msg": { "type": "string" }
+            "msg": { "type": "string" },
+            "since_ms": { "$ref": "#/$defs/sinceMs" }
           }
         }
       ]
@@ -153,7 +167,8 @@
         "text": { "type": "string" },
         "att": { "type": "string" },
         "size": { "type": "integer", "minimum": 0 },
-        "at": { "$ref": "#/$defs/time" }
+        "at": { "$ref": "#/$defs/time" },
+        "via": { "$ref": "#/$defs/via" }
       }
     },
     "task": {
@@ -235,7 +250,9 @@
         "att": { "type": "string", "minLength": 1 },
         "size": { "type": "integer", "minimum": 1 },
         "at": { "$ref": "#/$defs/time" },
-        "op": { "type": "string", "description": "Internal; the panel ignores it." }
+        "op": { "type": "string", "description": "Internal; the panel ignores it." },
+        "via": { "$ref": "#/$defs/via" },
+        "notice": { "const": true, "description": "A post baton wrote for a command, such as a task notice; left out otherwise." }
       }
     },
     "log": {
@@ -243,8 +260,13 @@
       "type": "array",
       "items": { "$ref": "#/$defs/post" }
     },
+    "tasks": {
+      "description": "baton task list --json: every task, oldest first.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/task" }
+    },
     "doctor": {
-      "description": "baton doctor --json, as on branch w-dist.",
+      "description": "baton doctor --json.",
       "type": "object",
       "additionalProperties": false,
       "required": ["checks"],

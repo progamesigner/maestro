@@ -111,6 +111,8 @@ Without `--crew`, `snapshot` and `wait --changed` pick this terminal's crew, els
 
 ### Snapshot format (version 1)
 
+`docs/snapshot.schema.json` states this format, and the other `--json` outputs the panel reads, as a JSON Schema. Tests check baton's live output, the fixtures and `fake-baton` against it, so a new key fails the tests until the schema lists it.
+
 ```json
 {
   "v": 1,
