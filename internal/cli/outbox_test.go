@@ -71,7 +71,7 @@ func TestOutboxQueuesWritesForTheHub(t *testing.T) {
 		t.Fatalf("drain = %d, %v", n, err)
 	}
 	out := h.ok("read")
-	if !strings.Contains(out, "#1 from lap] @pm the API is ready") || !strings.Contains(out, "#2 from lap] @all standup") {
+	if !strings.Contains(out, "#1 from lap via lap/t7] @pm the API is ready") || !strings.Contains(out, "#2 from lap via lap/t7] @all standup") {
 		t.Fatalf("lap reads %q", out)
 	}
 	if out := h.ok("status"); !strings.Contains(out, "api/**") {

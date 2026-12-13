@@ -108,7 +108,7 @@ func TestCueReadAndStatus(t *testing.T) {
 		t.Fatalf("tutti said %q", out)
 	}
 	list := h.ok("read")
-	if !strings.Contains(list, "#1 from pm") || !strings.Contains(list, "#2 from engineer] @all done") {
+	if !strings.Contains(list, "#1 from pm") || !strings.Contains(list, "#2 from engineer via t2] @all done") {
 		t.Fatalf("read = %q", list)
 	}
 	st := h.ok("status")

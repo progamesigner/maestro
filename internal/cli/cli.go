@@ -200,6 +200,24 @@ func (r *runner) me(c *crew.Crew) string {
 	return crew.You
 }
 
+// sender is who a write acts as. Senders are self-declared and cannot be proven, so it refuses the two
+// cheap forgeries: a MAESTRO_MEMBER that this terminal's member contradicts, and you from an agent's terminal.
+func (r *runner) sender(c *crew.Crew) (string, error) {
+	term := r.Getenv("HC_TERMINAL_ID")
+	if name := r.Getenv("MAESTRO_MEMBER"); name != "" {
+		if m := c.MemberAt(term); m != nil && m.Name != name {
+			return "", fmt.Errorf("MAESTRO_MEMBER says %s, but this terminal (%s) is %s's", name, term, m.Name)
+		}
+	}
+	me := r.me(c)
+	if me == crew.You && term != "" {
+		if t, err := r.core.Get(r.ctx, term); err == nil && t.Labels[crew.LabelMember] != "" {
+			return "", fmt.Errorf("this terminal (%s) is member %s's; only the person can act as you", term, t.Labels[crew.LabelMember])
+		}
+	}
+	return me, nil
+}
+
 func (r *runner) init(args []string) error {
 	fs := flag.NewFlagSet("baton init", flag.ContinueOnError)
 	fs.SetOutput(r.Stderr)
@@ -311,7 +329,11 @@ func (r *runner) cue(args []string, prefix string) error {
 	if err != nil {
 		return err
 	}
-	p, err := r.st.Post(r.ctx, c, r.me(c), text)
+	me, err := r.sender(c)
+	if err != nil {
+		return err
+	}
+	p, err := r.st.PostVia(r.ctx, c, me, r.Getenv("HC_TERMINAL_ID"), text)
 	if err != nil {
 		return err
 	}
@@ -370,7 +392,11 @@ func (r *runner) read(args []string) error {
 			p.Text, p.Att = full, ""
 			return json.NewEncoder(r.Stdout).Encode(p)
 		}
-		fmt.Fprintf(r.Stdout, "#%d from %s to %s, %s\n\n%s\n", p.Seq, p.From, strings.Join(p.To, ", "), p.At.Local().Format("15:04"), full)
+		from := p.From
+		if p.Via != "" {
+			from += " via " + p.Via
+		}
+		fmt.Fprintf(r.Stdout, "#%d from %s to %s, %s\n\n%s\n", p.Seq, from, strings.Join(p.To, ", "), p.At.Local().Format("15:04"), crew.Clean(full))
 		return nil
 	}
 	posts, err := r.st.Posts(r.ctx, c, *since)
@@ -391,7 +417,7 @@ func (r *runner) read(args []string) error {
 		return json.NewEncoder(r.Stdout).Encode(out)
 	}
 	for _, p := range out {
-		fmt.Fprintf(r.Stdout, "%s  %s\n", p.At.Local().Format("15:04"), p.Line())
+		fmt.Fprintf(r.Stdout, "%s  %s\n", p.At.Local().Format("15:04"), p.Listing())
 	}
 	return nil
 }
@@ -461,13 +487,17 @@ func (r *runner) pass(args []string) error {
 	if err != nil {
 		return err
 	}
-	c, err = r.st.Pass(r.ctx, c.ID, r.me(c), pos[0])
+	me, err := r.sender(c)
+	if err != nil {
+		return err
+	}
+	c, err = r.st.Pass(r.ctx, c.ID, me, pos[0])
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(r.Stdout, "%s now leads crew %s.\n", c.Lead, c.ID)
 	if c.Lead != crew.You {
-		p, err := r.st.Post(r.ctx, c, r.me(c), "@"+c.Lead+" You lead this crew now. Run baton status and baton read to catch up.")
+		p, err := r.st.PostVia(r.ctx, c, me, r.Getenv("HC_TERMINAL_ID"), "@"+c.Lead+" You lead this crew now. Run baton status and baton read to catch up.")
 		if err == nil {
 			r.st.Notify(r.ctx, c, p)
 		}
@@ -489,7 +519,11 @@ func (r *runner) lease(args []string) error {
 	if err != nil {
 		return err
 	}
-	l, err := r.st.Lease(r.ctx, c.ID, r.me(c), pos[0], *ttl)
+	me, err := r.sender(c)
+	if err != nil {
+		return err
+	}
+	l, err := r.st.Lease(r.ctx, c.ID, me, pos[0], *ttl)
 	if err != nil {
 		return err
 	}
@@ -514,7 +548,11 @@ func (r *runner) unlease(args []string) error {
 	if len(pos) == 1 {
 		glob = pos[0]
 	}
-	n, err := r.st.Unlease(r.ctx, c.ID, r.me(c), glob)
+	me, err := r.sender(c)
+	if err != nil {
+		return err
+	}
+	n, err := r.st.Unlease(r.ctx, c.ID, me, glob)
 	if err != nil {
 		return err
 	}

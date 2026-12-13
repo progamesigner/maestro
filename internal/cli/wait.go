@@ -87,7 +87,7 @@ func (r *runner) wait(args []string) error {
 		return timedOut(err)
 	}
 	for _, p := range posts {
-		fmt.Fprintf(r.Stdout, "%s  %s\n", p.At.Local().Format("15:04"), p.Line())
+		fmt.Fprintf(r.Stdout, "%s  %s\n", p.At.Local().Format("15:04"), p.Listing())
 	}
 	return nil
 }

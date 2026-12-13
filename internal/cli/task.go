@@ -32,9 +32,12 @@ func (r *runner) task(args []string) error {
 	if err != nil {
 		return err
 	}
-	me := r.me(c)
 	if sub == "list" {
 		return r.taskList(c, *asJSON)
+	}
+	me, err := r.sender(c)
+	if err != nil {
+		return err
 	}
 	if sub == "add" {
 		if len(pos) == 0 {
@@ -96,7 +99,7 @@ func (r *runner) task(args []string) error {
 // tell posts a message and delivers it now where it can. The task change already happened, so a failed post
 // is reported but does not fail the command.
 func (r *runner) tell(c *crew.Crew, from, text string) {
-	p, err := r.st.Post(r.ctx, c, from, text)
+	p, err := r.st.PostVia(r.ctx, c, from, r.Getenv("HC_TERMINAL_ID"), text)
 	if err != nil {
 		fmt.Fprintln(r.Stderr, "baton: could not post:", err)
 		return

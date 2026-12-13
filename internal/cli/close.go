@@ -25,7 +25,11 @@ func (r *runner) close(args []string) error {
 	if err != nil {
 		return err
 	}
-	if c, err = r.st.Close(r.ctx, c.ID, r.me(c)); err != nil {
+	me, err := r.sender(c)
+	if err != nil {
+		return err
+	}
+	if c, err = r.st.Close(r.ctx, c.ID, me); err != nil {
 		return err
 	}
 	fmt.Fprintf(r.Stdout, "Crew %s (%s) is closed.\n", c.ID, c.Title)

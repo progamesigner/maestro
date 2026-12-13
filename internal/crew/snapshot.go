@@ -75,6 +75,7 @@ type PostView struct {
 	Att  string    `json:"att"`
 	Size int       `json:"size"`
 	At   time.Time `json:"at"`
+	Via  string    `json:"via,omitempty"`
 }
 
 // Need types, in the order the panel lists them.
@@ -276,7 +277,7 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 		if to == nil {
 			to = []string{}
 		}
-		snap.Posts = append(snap.Posts, PostView{Seq: p.Seq, From: p.From, To: to, Text: p.Text, Att: p.Att, Size: p.Size, At: p.At.UTC()})
+		snap.Posts = append(snap.Posts, PostView{Seq: p.Seq, From: p.From, To: to, Text: p.Text, Att: p.Att, Size: p.Size, At: p.At.UTC(), Via: p.Via})
 	}
 	return snap, nil
 }

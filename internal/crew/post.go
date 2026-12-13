@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/progamesigner/maestro/internal/hc"
 )
@@ -29,7 +30,8 @@ type Post struct {
 	Att  string    `json:"att,omitempty"`
 	Size int       `json:"size,omitempty"`
 	At   time.Time `json:"at"`
-	Op   string    `json:"op,omitempty"` // member#n for a post that came from a remote outbox
+	Op   string    `json:"op,omitempty"`  // member#n for a post that came from a remote outbox
+	Via  string    `json:"via,omitempty"` // the terminal the sender posted from, for auditing a self-declared sender
 }
 
 type segment struct {
@@ -91,16 +93,21 @@ func (c *Crew) CheckPost(from, text string) ([]string, error) {
 
 // Post appends a message to the crew's log. Its leading @names are the recipients.
 func (s *Store) Post(ctx context.Context, c *Crew, from, text string) (Post, error) {
-	return s.post(ctx, c, from, text, "")
+	return s.post(ctx, c, from, "", text, "")
 }
 
-func (s *Store) post(ctx context.Context, c *Crew, from, text, op string) (Post, error) {
-	text = strings.TrimSpace(text)
+// PostVia is Post from the terminal via, which the log keeps so the person can see where a post came from.
+func (s *Store) PostVia(ctx context.Context, c *Crew, from, via, text string) (Post, error) {
+	return s.post(ctx, c, from, via, text, "")
+}
+
+func (s *Store) post(ctx context.Context, c *Crew, from, via, text, op string) (Post, error) {
+	text = strings.TrimSpace(Clean(text))
 	to, err := c.CheckPost(from, text)
 	if err != nil {
 		return Post{}, err
 	}
-	p := Post{From: from, To: to, Text: text, At: s.now(), Op: op}
+	p := Post{From: from, To: to, Text: text, At: s.now(), Op: op, Via: via}
 	if len(text) > InlineLimit {
 		// The body is written first, under a fresh key, so a reader never sees a post whose body is missing.
 		key := randomHex(8)
@@ -221,12 +228,48 @@ func (s *Store) Read(ctx context.Context, c *Crew, seq int) (Post, string, error
 	return p, a.Text, nil
 }
 
-// Line is how a post appears in a terminal or a listing.
-func (p Post) Line() string {
-	if p.Att == "" {
-		return fmt.Sprintf("[maestro #%d from %s] %s", p.Seq, p.From, p.Text)
+// Clean makes post text safe to type into a terminal: \r\n and \r become \n, and other C0 controls
+// (ESC, ^C…), DEL, C1 and bytes that are not UTF-8 are dropped.
+func Clean(text string) string {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	var b strings.Builder
+	for i := 0; i < len(text); {
+		r, n := utf8.DecodeRuneInString(text[i:])
+		i += n
+		switch {
+		case r == '\r':
+			b.WriteByte('\n')
+		case r == '\n' || r == '\t':
+			b.WriteRune(r)
+		case r == utf8.RuneError && n == 1, r < 0x20, r >= 0x7f && r <= 0x9f:
+		default:
+			b.WriteRune(r)
+		}
 	}
-	return fmt.Sprintf("[maestro #%d from %s, %s] %s Read it: baton read %d", p.Seq, p.From, humanSize(p.Size), p.Text, p.Seq)
+	return b.String()
+}
+
+// Continuation starts every line of a post after its first, so no line of a post can pass for another post.
+const Continuation = "  | "
+
+// Line is how a post is typed into a member's terminal.
+func (p Post) Line() string { return p.line(p.From) }
+
+// Listing is how baton read and wait list a post: Line plus the terminal it was posted from.
+func (p Post) Listing() string {
+	if p.Via == "" {
+		return p.Line()
+	}
+	return p.line(p.From + " via " + p.Via)
+}
+
+func (p Post) line(from string) string {
+	s := fmt.Sprintf("[maestro #%d from %s] %s", p.Seq, from, p.Text)
+	if p.Att != "" {
+		s = fmt.Sprintf("[maestro #%d from %s, %s] %s Read it: baton read %d", p.Seq, from, humanSize(p.Size), p.Text, p.Seq)
+	}
+	// Cleaned again: a document written with hc doc set skips post().
+	return strings.ReplaceAll(Clean(s), "\n", "\n"+Continuation)
 }
 
 func humanSize(n int) string {

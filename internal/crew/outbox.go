@@ -372,7 +372,11 @@ func (s *Store) postOnce(ctx context.Context, c *Crew, from, text, key string, s
 	if i := slices.IndexFunc(posts, func(p Post) bool { return p.Op == key }); i >= 0 {
 		return posts[i], nil
 	}
-	return s.post(ctx, c, from, text, key)
+	via := ""
+	if m := c.Members[from]; m != nil {
+		via = m.Terminal
+	}
+	return s.post(ctx, c, from, via, text, key)
 }
 
 // tail returns the posts after since, reading only the segments that hold them: it finds the newest

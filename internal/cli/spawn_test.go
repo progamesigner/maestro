@@ -345,6 +345,7 @@ func TestRemove(t *testing.T) {
 	h.ok("add", "dev", "--agent", "codex", "--spawn")
 	addr := h.core.Runs[0].Address
 	h.env["MAESTRO_MEMBER"] = "dev"
+	h.env["HC_TERMINAL_ID"] = "" // not pm's terminal, which would contradict MAESTRO_MEMBER
 	h.ok("lease", "src/**")
 	h.env["MAESTRO_MEMBER"] = "engineer"
 	h.ok("lease", "docs/**")
