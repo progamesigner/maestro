@@ -27,7 +27,7 @@ Three rules follow:
 | --- | --- |
 | Unblock an agent | "Needs you" card → Enter (opens its terminal) |
 | Answer the lead | "Needs you" post → `r` (composer gets `@pm `) → type → Enter |
-| Give an idle agent work | Click it in the roster → composer has `@name ` → type → Enter; or "Assign task" on its row |
+| Give an idle agent work | Click it in the roster → composer has `@name ` → type → Enter; or "Assign task" on its row (`baton task add "title" --to NAME`) |
 | Tell everyone something | `/` → `@all …` → Enter |
 | See what an agent is doing | Click it → the inspector shows its terminal preview, task, leases and diff |
 | Start a crew | Empty panel → "Start a crew": title, goal, who leads (you, or a new agent) → members |
@@ -83,7 +83,7 @@ The lead has a baton mark next to its name. A member with undelivered posts show
 
 - No crew: a short explanation, "Start a crew", and two starting shapes: "Pair" (a lead and an implementer) and "Trio" (lead, implementer, reviewer). Both run `baton init --shape pair|trio --title T --goal G`, which starts the agents and posts the goal to the lead.
 - Several crews: a switcher in the header.
-- `baton` missing or the core unreachable: one line saying which, with the command that fixes it. The panel never shows a stack trace.
+- `baton` missing or the core unreachable: one line saying which, with the command that fixes it. The panel never shows a stack trace. A missing `baton` fails to start. Any other failure exits 1 with `baton: …` on stderr, the core included; there is no separate exit code, so the panel shows that line and suggests `baton doctor`.
 
 ## The contract with baton
 
@@ -96,6 +96,8 @@ baton cue / tutti / pass / task / add / kill / revive …  every action
 ```
 
 The panel loop: snapshot, then `wait --changed <token>`, then snapshot again. When `wait` times out (exit 3), the panel also takes a fresh snapshot rather than waiting again on the same token, because some changes come from time alone: an idle member passing 5 minutes, or a lease expiring. Actions run `baton` and then take a fresh snapshot at once.
+
+Without `--crew`, `snapshot` and `wait --changed` pick this terminal's crew, else the newest open crew, even when several are open. With no crew open, the token is the index token, so `wait --changed` wakes when a crew starts.
 
 ### Snapshot format (version 1)
 
