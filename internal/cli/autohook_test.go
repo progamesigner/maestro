@@ -118,3 +118,11 @@ func TestShapeUnderHooksPath(t *testing.T) {
 		t.Errorf("the checks are in .husky already, yet:\n%s", out)
 	}
 }
+
+func TestAddUsageNamesNoHooksOnce(t *testing.T) {
+	h := newHarness(t)
+	h.crew()
+	if _, errs, code := h.run("add"); code == 0 || strings.Count(errs, "--no-hooks") != 1 {
+		t.Fatalf("exit %d, usage %q", code, errs)
+	}
+}

@@ -327,7 +327,7 @@ func (r *runner) add(args []string) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New("usage: baton add NAME --agent A [--role R] [--mode M] [--terminal T | --spawn [--cwd DIR] [--on MACHINE] [--model M] [--no-hooks] [--no-hooks]]")
+		return errors.New("usage: baton add NAME --agent A [--role R] [--mode M] [--terminal T | --spawn [--cwd DIR] [--on MACHINE] [--model M] [--no-hooks]]")
 	}
 	c, err := r.crew(*id)
 	if err != nil {
