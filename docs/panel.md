@@ -155,3 +155,4 @@ Rules:
 - `needs_you` is already sorted: blocked, then posts to `you` that are newer than the newest post from `you`, then members idle or done for over 5 minutes with no claimed task and nothing undelivered, then gone or error members.
 - `posts` holds the newest `--posts` posts (default 100), oldest first; long posts keep their summary and `att` key, and `baton read N` returns the body.
 - Times are RFC 3339 in UTC.
+- Posts may carry `op` and tasks `op` and `last_op`: internal keys that let the hub recognize a retried op from a remote member's outbox. The panel ignores them.

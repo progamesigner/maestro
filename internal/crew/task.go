@@ -154,9 +154,6 @@ func (s *Store) claimTask(ctx context.Context, id string, n int, who, op string)
 		t.Owner, t.State = who, Claimed
 		return nil
 	})
-	if errors.Is(err, errStop) {
-		err = nil
-	}
 	return t, err
 }
 
