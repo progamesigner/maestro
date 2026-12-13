@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,8 +16,8 @@ import (
 	"github.com/progamesigner/maestro/internal/hc"
 )
 
-// HcBin returns a script that runs hc with only this core's environment, for hc.Dial and hc.Subscriber,
-// which start `hc connect` with the test's own environment.
+// HcBin returns a script that runs hc with only PATH and this core's own variables, for hc.Dial and
+// hc.Subscriber, which start `hc connect` with the test's own environment.
 func (c *Core) HcBin() string {
 	c.t.Helper()
 	p := filepath.Join(c.Dir, "hc-"+c.Session)
@@ -30,10 +29,7 @@ func (c *Core) HcBin() string {
 		c.t.Fatal(err)
 	}
 	var b strings.Builder
-	b.WriteString("#!/bin/sh\nexec env -i")
-	for _, kv := range c.Env {
-		b.WriteString(" " + shellQuote(kv))
-	}
+	b.WriteString("#!/bin/sh\nexec env -i " + strings.Join(quoted(c.isolated()), " "))
 	b.WriteString(" " + shellQuote(hcPath) + ` "$@"` + "\n")
 	if err := os.WriteFile(p, []byte(b.String()), 0o755); err != nil {
 		c.t.Fatal(err)
@@ -53,6 +49,9 @@ func (c *Core) Client() *hc.Client {
 	c.t.Cleanup(func() { cl.Close(); cancel() })
 	return cl
 }
+
+// In returns the agent for use with core c, such as one bound to a subtest.
+func (a *Agent) In(c *Core) *Agent { return &Agent{c: c, Name: a.Name, Addr: a.Addr, state: a.state} }
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
@@ -75,6 +74,7 @@ func TestCoreKindsAndTiming(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("a live terminal that never reported has no status and no error", func(t *testing.T) {
+		c := c.With(t)
 		var term struct {
 			Address string `json:"address"`
 		}
@@ -89,6 +89,7 @@ func TestCoreKindsAndTiming(t *testing.T) {
 	})
 
 	t.Run("unknown machine", func(t *testing.T) {
+		c := c.With(t)
 		_, err := cl.Status(ctx, "nosuch/t1")
 		t.Logf("terminal.get nosuch/t1: kind %s", kindOf(err))
 		if kindOf(err) != "machine_unknown" {
@@ -116,6 +117,8 @@ func TestCoreKindsAndTiming(t *testing.T) {
 	})
 
 	t.Run("send to a blocked terminal without force", func(t *testing.T) {
+		c := c.With(t)
+		a := a.In(c)
 		a.Set("blocked kind=permission msg=run npm test")
 		err := cl.Send(ctx, a.Addr, "x", "")
 		t.Logf("send to blocked: kind %s", kindOf(err))
@@ -125,8 +128,10 @@ func TestCoreKindsAndTiming(t *testing.T) {
 	})
 
 	t.Run("the if condition is checked when the text goes in", func(t *testing.T) {
+		c := c.With(t)
+		a := a.In(c)
 		a.Set("idle")
-		flip := time.AfterFunc(300*time.Millisecond, func() { a.write("working") })
+		flip := time.AfterFunc(300*time.Millisecond, func() { os.WriteFile(a.state, []byte("working\n"), 0o644) })
 		defer flip.Stop()
 		start := time.Now()
 		err := cl.Send(ctx, a.Addr, "late", "idle")
@@ -140,6 +145,8 @@ func TestCoreKindsAndTiming(t *testing.T) {
 	})
 
 	t.Run("a send to an idle terminal takes seconds", func(t *testing.T) {
+		c := c.With(t)
+		a := a.In(c)
 		a.Set("idle")
 		start := time.Now()
 		if err := cl.Send(ctx, a.Addr, "timed", "idle"); err != nil {
@@ -149,6 +156,7 @@ func TestCoreKindsAndTiming(t *testing.T) {
 	})
 
 	t.Run("kill is finished when it returns", func(t *testing.T) {
+		c := c.With(t)
 		var term struct {
 			Address string `json:"address"`
 		}
@@ -165,6 +173,9 @@ func TestCoreKindsAndTiming(t *testing.T) {
 		}
 		st, err := cl.Status(ctx, term.Address)
 		t.Logf("Status of a finished terminal: %q, kind %s", st, kindOf(err))
+		if kindOf(err) != "finished" {
+			t.Errorf("Status of a finished terminal: %q, %v; want kind finished", st, err)
+		}
 		err = cl.Send(ctx, term.Address, "x", "idle")
 		t.Logf("send to a finished terminal: kind %s", kindOf(err))
 		if kindOf(err) != "finished" {
@@ -173,6 +184,7 @@ func TestCoreKindsAndTiming(t *testing.T) {
 	})
 
 	t.Run("run with a taken name", func(t *testing.T) {
+		c := c.With(t)
 		_, err := c.Run("", "", "hc", "run", "--bg", "--json", "--name", "a", "sleep", "60")
 		_, apiErr := c.API("terminal.run", map[string]any{"argv": []string{"sleep", "60"}, "name": "a"})
 		t.Logf("terminal.run with a taken name: kind %s (cli: %v)", kindOf(apiErr), err)
@@ -182,6 +194,7 @@ func TestCoreKindsAndTiming(t *testing.T) {
 	})
 
 	t.Run("document names and sizes", func(t *testing.T) {
+		c := c.With(t)
 		ok := strings.Repeat("d", 32)
 		if _, err := c.API("doc.set", map[string]any{"name": ok, "value": 1, "version": 0}); err != nil {
 			t.Errorf("doc.set with a 32-character name: %v", err)
@@ -258,20 +271,26 @@ func TestRemoteTerminalThroughHub(t *testing.T) {
 	}
 
 	// b's core goes away while the hub still has the machine. The hub's next call loses the line
-	// (unavailable); reconnecting starts b's core again, where the agent's terminal is finished.
+	// (unavailable); the hub reconnects, which starts b's core again, and that core answers that the
+	// agent's terminal has finished.
 	lap.Hc("server", "stop")
-	gone := []string{"unavailable", "finished"}
 	_, err = cl.Status(ctx, remote)
 	t.Logf("terminal.get %s after b's core stopped: kind %s (%v)", remote, kindOf(err), err)
-	if !slices.Contains(gone, kindOf(err)) {
-		t.Errorf("terminal.get %s after b's core stopped: %v, want kind unavailable or finished", remote, err)
+	if kindOf(err) != "unavailable" {
+		t.Errorf("terminal.get %s after b's core stopped: %v, want kind unavailable", remote, err)
 	}
 	err = cl.Send(ctx, remote, "nobody home", "idle")
-	t.Logf("terminal.send %s after b's core stopped: kind %s (%v)", remote, kindOf(err), err)
-	if !slices.Contains(gone, kindOf(err)) {
-		t.Errorf("terminal.send %s after b's core stopped: %v, want kind unavailable or finished", remote, err)
+	t.Logf("terminal.send %s next: kind %s (%v)", remote, kindOf(err), err)
+	if kindOf(err) != "finished" {
+		t.Errorf("terminal.send %s after the hub reconnected: %v, want kind finished", remote, err)
 	}
-	t.Logf("b's core afterwards: %s", strings.TrimSpace(lap.Hc("server", "status", "--json")))
+	var st struct {
+		Pid      int `json:"pid"`
+		Finished int `json:"finished"`
+	}
+	if err := json.Unmarshal([]byte(lap.Hc("server", "status", "--json")), &st); err != nil || st.Pid == 0 || st.Finished != 1 {
+		t.Errorf("b's core afterwards: %+v, %v; want running with the one finished terminal", st, err)
+	}
 }
 
 func waitEvent(ch <-chan hc.Event, d time.Duration, ok func(hc.Event) bool) bool {

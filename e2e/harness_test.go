@@ -137,7 +137,7 @@ type Core struct {
 
 // With returns the core for use in subtest t, so its helpers fail t rather than the parent test.
 func (c *Core) With(t *testing.T) *Core {
-	cc := &Core{t: t, Session: c.Session, Dir: c.Dir, Env: c.Env, Baton: c.Baton, home: c.home, run: c.run}
+	cc := &Core{t: t, Session: c.Session, Dir: c.Dir, Env: c.Env, Baton: c.Baton, own: c.own, home: c.home, run: c.run}
 	return cc
 }
 
@@ -173,7 +173,12 @@ func start(t *testing.T, suffix string) *Core {
 	if bins == "" {
 		t.Skip("hc is not on PATH")
 	}
-	dir := t.TempDir()
+	// Not t.TempDir: sweep removes this one after a killed run.
+	dir, err := os.MkdirTemp("", fmt.Sprintf("%s%d-home-", prefix, os.Getpid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
 	c := &Core{
 		t:       t,
 		Session: fmt.Sprintf("%s%d-%d%s", prefix, os.Getpid(), sessions.Add(1), suffix),

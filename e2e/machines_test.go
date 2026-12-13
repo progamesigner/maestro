@@ -5,6 +5,7 @@ package e2e
 import (
 	"encoding/base64"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -28,10 +29,7 @@ func Pair(t *testing.T) (a, b *Core) {
 // m's HOME, XDG dirs and session, so `hc connect` there reaches m's core and nothing else.
 func (c *Core) AddMachine(name string, m *Core) {
 	c.t.Helper()
-	via := []string{"env", "-u", "HC_TERMINAL_ID", "-u", "HC_SOCKET", "-u", "HC_TERMINAL_SOCKET", "-u", "HC_SCOPE"}
-	for _, kv := range m.own {
-		via = append(via, shellQuote(kv))
-	}
+	via := append([]string{"env", "-i"}, quoted(m.isolated())...)
 	via = append(via, "sh", "-c")
 	c.Hc("machine", "add", "--json", "--name", name, "--session", m.Session, "--via", strings.Join(via, " "))
 	var ls struct {
@@ -56,11 +54,22 @@ func (c *Core) AddMachine(name string, m *Core) {
 	}
 }
 
-// With returns a copy of the core whose calls also carry env, such as MAESTRO_MEMBER=x.
-func (c *Core) With(env ...string) *Core {
-	d := *c
+// isolated is all a program needs to reach this core and nothing else: PATH and the core's own variables.
+func (c *Core) isolated() []string { return append([]string{"PATH=" + os.Getenv("PATH")}, c.own...) }
+
+func quoted(env []string) []string {
+	out := make([]string, len(env))
+	for i, kv := range env {
+		out[i] = shellQuote(kv)
+	}
+	return out
+}
+
+// WithEnv returns a copy of the core whose calls also carry env, such as MAESTRO_MEMBER=x.
+func (c *Core) WithEnv(env ...string) *Core {
+	d := c.With(c.t)
 	d.Env = append(append([]string{}, c.Env...), env...)
-	return &d
+	return d
 }
 
 // Exec runs argv on machine through the core's machine.exec and fails the test unless it exits 0.
@@ -147,13 +156,25 @@ func TestInstallRemote(t *testing.T) {
 	mustContain(t, "a second install-remote", out, "Replaced baton ", "Installed ")
 }
 
-// courierPulls reports whether the courier drains remote outboxes, which needs the w-wire branch.
+// pullCall is a call of Store.PullLoop, as opposed to its definition.
+var pullCall = regexp.MustCompile(`\.PullLoop\(`)
+
+// courierPulls reports whether any non-test code under internal/ calls PullLoop, which drains remote
+// outboxes and keeps their mirrors; the w-wire branch adds the call to the courier.
 func courierPulls(t *testing.T) bool {
-	b, err := os.ReadFile(filepath.Join("..", "internal", "crew", "courier.go"))
+	found := false
+	err := filepath.WalkDir(filepath.Join("..", "internal"), func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		found = found || pullCall.Match(b)
+		return err
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return strings.Contains(string(b), "PullLoop")
+	return found
 }
 
 // waitLong is poll for up to d, for steps that cross the machine link and the courier's outbox wait.
@@ -175,6 +196,7 @@ func TestRemoteMemberOutbox(t *testing.T) {
 		t.Skip("the courier does not run PullLoop yet (branch w-wire), so nothing drains b's outbox or mirrors to b")
 	}
 	hub, lap := Pair(t)
+	lap.agentsOnPath() // the spawn on b must find the stand-ins there, never a real agent
 	if _, err := hub.Run(hub.Dir, "", hub.Baton, "install-remote", "b"); err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +221,7 @@ func TestRemoteMemberOutbox(t *testing.T) {
 	remote := m[1]
 	qa.Addr = strings.TrimPrefix(remote, "b/")
 	// qa runs baton as its agent would: on b, against b's core, with the env the hub started it with.
-	onLap := lap.With("MAESTRO_OUTBOX=1", "MAESTRO_MEMBER=qa", "MAESTRO_CREW="+id[1])
+	onLap := lap.WithEnv("MAESTRO_OUTBOX=1", "MAESTRO_MEMBER=qa", "MAESTRO_CREW="+id[1])
 
 	// Its first baton call on b already finds the crew: spawn copied it there.
 	st, err := onLap.Try(qa.Addr, "status")
