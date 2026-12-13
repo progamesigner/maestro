@@ -32,26 +32,12 @@ func TestInitAndAdd(t *testing.T) {
 	c, pm, eng := crew(t)
 	out := c.Do(pm.Addr, "status")
 	mustContain(t, "status", out, "E2E crew", "led by pm")
-	want := map[string][2]string{"pm": {pm.Addr, "working"}, "engineer": {eng.Addr, "idle"}}
-	for _, line := range strings.Split(out, "\n") {
-		f := strings.Fields(line)
-		if w, ok := want[firstField(f)]; ok && len(f) == 6 {
-			if f[4] != w[0] || f[5] != w[1] {
-				t.Errorf("status line %q, want terminal %s and status %s", line, w[0], w[1])
-			}
-			delete(want, f[0])
+	rows := statusRows(out)
+	for name, w := range map[string][2]string{"pm": {pm.Addr, "working"}, "engineer": {eng.Addr, "idle"}} {
+		if r, ok := rows[name]; !ok || r["TERMINAL"] != w[0] || r["STATUS"] != w[1] {
+			t.Errorf("status row for %s = %v, want terminal %s and status %s:\n%s", name, r, w[0], w[1], out)
 		}
 	}
-	if len(want) > 0 {
-		t.Errorf("status has no line for %v:\n%s", want, out)
-	}
-}
-
-func firstField(f []string) string {
-	if len(f) == 0 {
-		return ""
-	}
-	return f[0]
 }
 
 func TestCueDeliveredToIdle(t *testing.T) {

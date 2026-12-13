@@ -38,13 +38,33 @@ func courier(t *testing.T, c *Core) string {
 // statusOf returns the status column of a member's line in baton status.
 func statusOf(t *testing.T, status, member string) string {
 	t.Helper()
-	for _, line := range strings.Split(status, "\n") {
-		if f := strings.Fields(line); len(f) == 6 && f[0] == member {
-			return f[5]
-		}
+	r, ok := statusRows(status)[member]
+	if !ok {
+		t.Fatalf("no line for %s in:\n%s", member, status)
 	}
-	t.Fatalf("no line for %s in:\n%s", member, status)
-	return ""
+	return r["STATUS"]
+}
+
+// statusRows reads baton status's member table by its header, so a new column does not break the tests.
+func statusRows(status string) map[string]map[string]string {
+	rows := map[string]map[string]string{}
+	var head []string
+	for _, line := range strings.Split(status, "\n") {
+		f := strings.Fields(line)
+		if len(f) > 0 && f[0] == "NAME" {
+			head = f
+			continue
+		}
+		if head == nil || len(f) < len(head) {
+			continue
+		}
+		r := map[string]string{}
+		for i, col := range head {
+			r[col] = f[i]
+		}
+		rows[f[0]] = r
+	}
+	return rows
 }
 
 func TestCourierDeliversWhenMemberTurnsIdle(t *testing.T) {
