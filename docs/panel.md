@@ -151,8 +151,8 @@ Rules:
 - `crew` is null and `members`, `posts`, `tasks`, `leases`, `needs_you` are empty arrays when no crew is open. Arrays are never null.
 - `status` is `idle`, `working`, `done`, `blocked`, `error`, `gone` (terminal not found or finished) or `""` (no terminal, or it reports nothing).
 - `kind`, `msg` and `progress` come from the agent's OSC 7501 report and may be empty or null.
-- `undelivered` counts posts addressed to that member after its delivery cursor.
-- `needs_you` is already sorted: blocked, then posts to `you` that are newer than the newest post from `you`, then members idle or done for over 5 minutes with no claimed task and nothing undelivered, then gone or error members.
+- `undelivered` counts posts addressed to that member after its delivery cursor, among the newest 1000 posts.
+- `needs_you` is already sorted: blocked, then posts to `you` that are newer than the newest post from `you` (looking back at most 1000 posts), then members idle or done for over 5 minutes with no claimed task and nothing undelivered, then gone or error members.
 - `posts` holds the newest `--posts` posts (default 100), oldest first; long posts keep their summary and `att` key, and `baton read N` returns the body.
 - Post `text` keeps its leading mentions (`@you …`), as stored; `to` lists the recipients separately.
 - `tasks` lists every task in id order. `state` is `open`, `claimed` or `done`; `owner` is `""` while a task is open. `note` is what came of it, given with `baton task done N --note TEXT`, and `""` when there is none.

@@ -16,6 +16,9 @@ import (
 // IdleAfter is how long a member may sit idle or done with nothing to do before it needs you.
 const IdleAfter = 5 * time.Minute
 
+// NeedsLookback is how many posts back a snapshot looks for undelivered posts and posts to you.
+const NeedsLookback = 1000
+
 // DefaultSnapshotPosts is how many posts a snapshot carries unless asked otherwise.
 const DefaultSnapshotPosts = 100
 
@@ -181,11 +184,11 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 	}
 	snap.Crew = &CrewInfo{ID: c.ID, Title: c.Title, Goal: c.Goal, Lead: c.Lead, Created: c.Created}
 
-	posts, err := s.Posts(ctx, c, 0)
+	cur, _, err := get[cursors](ctx, s.Core, cursorDoc(c.ID))
 	if err != nil {
 		return nil, err
 	}
-	cur, _, err := get[cursors](ctx, s.Core, cursorDoc(c.ID))
+	posts, err := s.snapshotPosts(ctx, c, cur, o.Posts)
 	if err != nil {
 		return nil, err
 	}
@@ -279,6 +282,27 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 		snap.Posts = append(snap.Posts, PostView{Seq: p.Seq, From: p.From, To: to, Text: p.Text, Att: p.Att, Size: p.Size, At: p.At.UTC()})
 	}
 	return snap, nil
+}
+
+// snapshotPosts reads the log back from the newest post, oldest first in the result, only as far as the snapshot
+// needs: the shown posts, every member's undelivered posts and your newest post, but no more than NeedsLookback.
+func (s *Store) snapshotPosts(ctx context.Context, c *Crew, cur cursors, shown int) ([]Post, error) {
+	floor := -1 // the oldest member cursor, -1 with no members: the posts after it count as undelivered
+	for name := range c.Members {
+		if floor < 0 || cur[name] < floor {
+			floor = cur[name]
+		}
+	}
+	limit := max(shown, NeedsLookback)
+	var posts []Post // newest first until the end
+	answered := false
+	err := s.backward(ctx, c, 0, func(p Post) bool {
+		posts = append(posts, p)
+		answered = answered || p.From == You
+		return len(posts) < limit && (len(posts) < shown || (floor >= 0 && p.Seq > floor+1) || !answered)
+	})
+	slices.Reverse(posts)
+	return posts, err
 }
 
 // pick chooses the crew a snapshot shows, or nil when none is open.
