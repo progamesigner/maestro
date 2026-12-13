@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,10 +20,15 @@ var queued = map[string]func(r *runner, args []string) error{
 	"lease":   (*runner).queueLease,
 	"unlease": (*runner).queueUnlease,
 	"pass":    (*runner).queuePass,
+	"task":    (*runner).queueTask,
 	"add": func(*runner, []string) error {
 		return errors.New("add members on the hub; this machine has a copy of the crew")
 	},
 }
+
+// onCopy lists the commands that also run as they are when MAESTRO_OUTBOX=1: they only read the crew, or
+// work on this machine. Run refuses every other command that queued does not replace.
+var onCopy = map[string]bool{"read": true, "status": true, "snapshot": true, "wait": true, "outbox": true, "diff": true}
 
 func init() { commands["outbox"] = (*runner).outbox }
 
@@ -165,4 +171,39 @@ func (r *runner) outbox(args []string) error {
 		return err
 	}
 	return json.NewEncoder(r.Stdout).Encode(ops)
+}
+
+// queueTask queues a change to the task list; list reads the copy.
+func (r *runner) queueTask(args []string) error {
+	if len(args) == 0 || args[0] == "list" {
+		return r.task(args)
+	}
+	sub, rest := args[0], args[1:]
+	fs, id := r.flags("task " + sub)
+	to := fs.String("to", "", "with add: claim the task for this member and tell it")
+	note := fs.String("note", "", "with done: what came of it, for the lead")
+	pos, err := parse(fs, rest)
+	if err != nil {
+		return err
+	}
+	a := crew.TaskArgs{Sub: sub, To: *to, Note: *note}
+	switch {
+	case sub == "add" && len(pos) > 0:
+		a.Title = strings.TrimSpace(strings.Join(pos, " "))
+	case (sub == "claim" || sub == "done" || sub == "drop") && len(pos) == 1:
+		if a.N, err = strconv.Atoi(strings.TrimPrefix(pos[0], "#")); err != nil {
+			return fmt.Errorf("%q is not a task number", pos[0])
+		}
+	default:
+		return errors.New(taskUsage)
+	}
+	c, err := r.crew(*id)
+	if err != nil {
+		return err
+	}
+	me, err := r.outboxMember(c)
+	if err != nil {
+		return err
+	}
+	return r.queue(c, me, crew.OpTask, a)
 }

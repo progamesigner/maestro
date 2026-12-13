@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -24,6 +25,7 @@ type Task struct {
 	Note    string    `json:"note"`
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
+	Op      string    `json:"op,omitempty"` // the queued op that added it, so a replay adds it once
 }
 
 // Task returns the task with id n.
@@ -50,9 +52,13 @@ func (c *Crew) isMember(name string) bool { return name == You || c.Members[name
 
 // AddTask puts a task on the list. A non-empty to claims it for that member at once.
 func (s *Store) AddTask(ctx context.Context, id, by, title, to string) (Task, error) {
+	return s.addTask(ctx, id, by, title, to, "")
+}
+
+func (s *Store) addTask(ctx context.Context, id, by, title, to, op string) (Task, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
-		return Task{}, errors.New("a task needs a title")
+		return Task{}, refuse(errors.New("a task needs a title"))
 	}
 	now := s.now()
 	var t Task
@@ -60,20 +66,27 @@ func (s *Store) AddTask(ctx context.Context, id, by, title, to string) (Task, er
 		if !exists {
 			return fmt.Errorf("no crew %s on this core", id)
 		}
+		if i := slices.IndexFunc(c.Tasks, func(t Task) bool { return op != "" && t.Op == op }); i >= 0 {
+			t = c.Tasks[i]
+			return errStop
+		}
 		if !c.isMember(by) {
-			return fmt.Errorf("%s is not in the crew", by)
+			return refuse(fmt.Errorf("%s is not in the crew", by))
 		}
 		if to != "" && !c.isMember(to) {
-			return fmt.Errorf("%s is not in the crew; members: %s", to, strings.Join(c.MemberNames(), ", "))
+			return refuse(fmt.Errorf("%s is not in the crew; members: %s", to, strings.Join(c.MemberNames(), ", ")))
 		}
 		c.NextTask = max(c.NextTask, len(c.Tasks)) + 1
-		t = Task{ID: c.NextTask, Title: title, State: Open, Created: now, Updated: now}
+		t = Task{ID: c.NextTask, Title: title, State: Open, Created: now, Updated: now, Op: op}
 		if to != "" {
 			t.Owner, t.State = to, Claimed
 		}
 		c.Tasks = append(c.Tasks, t)
 		return nil
 	})
+	if errors.Is(err, errStop) {
+		err = nil
+	}
 	return t, err
 }
 
@@ -86,7 +99,7 @@ func (s *Store) changeTask(ctx context.Context, id string, n int, fn func(c *Cre
 		}
 		t := c.Task(n)
 		if t == nil {
-			return fmt.Errorf("no task #%d", n)
+			return refuse(fmt.Errorf("no task #%d", n))
 		}
 		if err := fn(c, t); err != nil {
 			out = *t
@@ -102,7 +115,7 @@ func (s *Store) changeTask(ctx context.Context, id string, n int, fn func(c *Cre
 // mayRelease reports whether who may finish or drop a task someone has claimed.
 func mayRelease(c *Crew, t *Task, who string) error {
 	if t.State == Claimed && who != t.Owner && who != c.Lead && who != You {
-		return fmt.Errorf("task #%d belongs to %s; only %s, the lead (%s) or you can change it", t.ID, t.Owner, t.Owner, c.Lead)
+		return refuse(fmt.Errorf("task #%d belongs to %s; only %s, the lead (%s) or you can change it", t.ID, t.Owner, t.Owner, c.Lead))
 	}
 	return nil
 }
@@ -111,15 +124,15 @@ func mayRelease(c *Crew, t *Task, who string) error {
 func (s *Store) ClaimTask(ctx context.Context, id string, n int, who string) (Task, error) {
 	t, _, err := s.changeTask(ctx, id, n, func(c *Crew, t *Task) error {
 		if !c.isMember(who) {
-			return fmt.Errorf("%s is not in the crew", who)
+			return refuse(fmt.Errorf("%s is not in the crew", who))
 		}
 		switch {
 		case t.State == Done:
-			return fmt.Errorf("task #%d is already done", n)
+			return refuse(fmt.Errorf("task #%d is already done", n))
 		case t.State == Claimed && t.Owner == who:
 			return errStop
 		case t.State == Claimed:
-			return fmt.Errorf("%s has claimed task #%d", t.Owner, n)
+			return refuse(fmt.Errorf("%s has claimed task #%d", t.Owner, n))
 		}
 		t.Owner, t.State = who, Claimed
 		return nil
@@ -135,7 +148,7 @@ func (s *Store) ClaimTask(ctx context.Context, id string, n int, who string) (Ta
 func (s *Store) FinishTask(ctx context.Context, id string, n int, who, note string) (Task, *Crew, error) {
 	return s.changeTask(ctx, id, n, func(c *Crew, t *Task) error {
 		if t.State == Done {
-			return fmt.Errorf("task #%d is already done", n)
+			return refuse(fmt.Errorf("task #%d is already done", n))
 		}
 		if err := mayRelease(c, t, who); err != nil {
 			return err
@@ -152,7 +165,7 @@ func (s *Store) FinishTask(ctx context.Context, id string, n int, who, note stri
 func (s *Store) DropTask(ctx context.Context, id string, n int, who string) (Task, error) {
 	t, _, err := s.changeTask(ctx, id, n, func(c *Crew, t *Task) error {
 		if t.State != Claimed {
-			return fmt.Errorf("task #%d is %s, not claimed", n, t.State)
+			return refuse(fmt.Errorf("task #%d is %s, not claimed", n, t.State))
 		}
 		if err := mayRelease(c, t, who); err != nil {
 			return err

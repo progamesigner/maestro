@@ -1,6 +1,7 @@
 package crew
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,7 @@ const (
 	OpLease   = "lease"
 	OpUnlease = "unlease"
 	OpPass    = "pass"
+	OpTask    = "task"
 )
 
 type (
@@ -37,6 +39,14 @@ type (
 	}
 	PassArgs struct {
 		To string `json:"to"`
+	}
+	// TaskArgs is one of task add (Title, To), claim (N), done (N, Note) or drop (N).
+	TaskArgs struct {
+		Sub   string `json:"sub"`
+		N     int    `json:"n,omitempty"`
+		Title string `json:"title,omitempty"`
+		To    string `json:"to,omitempty"`
+		Note  string `json:"note,omitempty"`
 	}
 )
 
@@ -119,7 +129,7 @@ func opsAfter(ops []Op, after int) []Op {
 			out = append(out, op)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].N < out[j].N })
+	sort.SliceStable(out, func(i, j int) bool { return out[i].N < out[j].N })
 	return out
 }
 
@@ -187,7 +197,13 @@ func (s *Store) Drain(ctx context.Context, c *Crew, machine, member string) (int
 	}
 	n := 0
 	var stopped error
+	// Look for an op's earlier post from where the record stood when this drain read it. last.Seq moves past
+	// posts that a racing drainer, or a run whose record was lost, may already have made for the ops ahead.
+	since := last.Seq
 	for _, op := range opsAfter(ops, last.Op) {
+		if op.N <= last.Op {
+			continue // a second op under a number already applied: only the first counts
+		}
 		// Another drainer may have applied this op since the wait began; the crew may have moved on since.
 		now, _, err := get[applied](ctx, s.Core, appliedDoc(c.ID))
 		if err != nil {
@@ -203,7 +219,7 @@ func (s *Store) Drain(ctx context.Context, c *Crew, machine, member string) (int
 			stopped = err
 			break
 		}
-		seq, applyErr := s.apply(ctx, cur, member, op, last.Seq)
+		seq, applyErr := s.apply(ctx, cur, member, op, since)
 		if applyErr != nil && !errors.As(applyErr, new(refusal)) {
 			// Not applied: leave it queued and unrecorded, so the next drain retries it.
 			stopped = fmt.Errorf("apply #%d from %s: %w", op.N, member, applyErr)
@@ -361,8 +377,63 @@ func (s *Store) apply(ctx context.Context, c *Crew, member string, op Op, since 
 		}
 		s.Notify(ctx, c, p)
 		return p.Seq, nil
+	case OpTask:
+		var a TaskArgs
+		if err := json.Unmarshal(op.Args, &a); err != nil {
+			return 0, refuse(err)
+		}
+		return s.applyTask(ctx, c, member, a, key, since)
 	}
 	return 0, refuse(fmt.Errorf("unknown op %q", op.Op))
+}
+
+// applyTask performs a queued task change and posts what the CLI would have posted. A replay finds the
+// change made and the post in the log, and repeats neither.
+func (s *Store) applyTask(ctx context.Context, c *Crew, member string, a TaskArgs, key string, since int) (int, error) {
+	var text string
+	switch a.Sub {
+	case "add":
+		t, err := s.addTask(ctx, c.ID, member, a.Title, a.To, key)
+		if err != nil {
+			return 0, err
+		}
+		if t.Owner != "" && t.Owner != member {
+			text = fmt.Sprintf("@%s task #%d: %s", t.Owner, t.ID, t.Title)
+		}
+	case "claim":
+		if _, err := s.ClaimTask(ctx, c.ID, a.N, member); err != nil {
+			return 0, err
+		}
+	case "done":
+		if t := c.Task(a.N); t != nil && t.State == Done && t.Owner == member {
+			return 0, nil // a replay: it was done already
+		}
+		t, c2, err := s.FinishTask(ctx, c.ID, a.N, member, a.Note)
+		if err != nil {
+			return 0, err
+		}
+		if c = c2; c.Lead != member {
+			text = fmt.Sprintf("@%s task #%d done: %s", c.Lead, t.ID, cmp.Or(t.Note, t.Title))
+		}
+	case "drop":
+		if t := c.Task(a.N); t != nil && t.State == Open {
+			return 0, nil
+		}
+		if _, err := s.DropTask(ctx, c.ID, a.N, member); err != nil {
+			return 0, err
+		}
+	default:
+		return 0, refuse(fmt.Errorf("unknown task change %q", a.Sub))
+	}
+	if text == "" {
+		return 0, nil
+	}
+	p, err := s.postOnce(ctx, c, member, text, key, since)
+	if err != nil {
+		return 0, err
+	}
+	s.Notify(ctx, c, p)
+	return p.Seq, nil
 }
 
 // PassNotice is the post that tells a member it leads the crew now.

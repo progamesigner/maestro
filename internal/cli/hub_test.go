@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/progamesigner/maestro/internal/hc"
 )
 
 // hubHarness has a crew whose hub is machine vps: this machine's core reaches the hub's terminals as vps/tN,
@@ -70,4 +72,26 @@ func TestHubIgnoresTheLocalTerminalID(t *testing.T) {
 		t.Fatalf("hub's t2 got %q", got)
 	}
 	h.fails("run it on the hub", "init", "--title", "X", "--lead-self", "--no-courier")
+}
+
+func TestInitUnderAHubStartsTheCourierThere(t *testing.T) {
+	h := newHarness(t)
+	h.env["MAESTRO_HUB"] = "vps"
+	h.core.ExecFunc = func(_ context.Context, s hc.ExecSpec) (hc.ExecResult, error) {
+		if s.On == "vps" && s.Argv[0] == "sh" {
+			return hc.ExecResult{Stdout: []byte("/home/me/.local/bin/baton")}, nil
+		}
+		return hc.ExecResult{Code: 1}, nil
+	}
+	out := h.ok("init", "--title", "Checkout")
+	if len(h.core.Runs) != 1 {
+		t.Fatalf("runs = %+v; init said %q", h.core.Runs, out)
+	}
+	run := h.core.Runs[0]
+	if run.Spec.On != "vps" || run.Spec.Argv[0] != "/home/me/.local/bin/baton" || run.Spec.Labels["maestro.kind"] != "courier" {
+		t.Fatalf("courier run = %+v", run.Spec)
+	}
+	if want := "Its courier runs in " + strings.TrimPrefix(run.Address, "vps/") + " on vps."; !strings.Contains(out, want) {
+		t.Fatalf("init said %q, want %q", out, want)
+	}
 }

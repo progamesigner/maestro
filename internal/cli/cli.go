@@ -128,8 +128,12 @@ func Run(ctx context.Context, e Env, args []string) int {
 		return r.leaseCheck(rest[1:])
 	}
 	run, ok := commands[cmd]
-	if q, write := queued[cmd]; write && e.Getenv("MAESTRO_OUTBOX") == "1" {
-		run, ok = q, true
+	if ok && e.Getenv("MAESTRO_OUTBOX") == "1" {
+		if q, write := queued[cmd]; write {
+			run = q
+		} else if !onCopy[cmd] {
+			return r.report(fmt.Errorf("baton %s changes the crew, and this machine has only a copy of it; run it on the hub", cmd))
+		}
 	}
 	if !ok {
 		fmt.Fprintf(e.Stderr, "baton: unknown command %q\n\n%s", cmd, usage)
@@ -243,10 +247,20 @@ func (r *runner) init(args []string) error {
 	}
 	fmt.Fprintf(r.Stdout, "Crew %s (%s) started; %s leads it.\n", c.ID, c.Title, c.Lead)
 	if hub := r.Getenv("MAESTRO_HUB"); hub != "" && !*noCourier {
-		fmt.Fprintf(r.Stdout, "No courier started: the crew lives on %s. Run this there:\n  %s\n", hub, r.courierCommand(c.ID))
+		// The courier runs on the hub, with the hub's baton; the connection routes Run there.
+		baton, err := crew.BatonOn(r.ctx, r.core, hub, "")
+		var t hc.Terminal
+		if err == nil {
+			t, err = r.startCourier(c.ID, baton)
+		}
+		if err != nil {
+			fmt.Fprintf(r.Stderr, "baton: could not start the courier on %s: %v\nRun this there:\n  %s\n", hub, err, r.courierCommand(c.ID, "baton"))
+		} else {
+			fmt.Fprintf(r.Stdout, "Its courier runs in %s on %s.\n", t.Address, hub)
+		}
 	} else if !*noCourier {
-		if t, err := r.startCourier(c.ID); err != nil {
-			fmt.Fprintf(r.Stderr, "baton: could not start the courier: %v\nStart it with: %s\n", err, r.courierCommand(c.ID))
+		if t, err := r.startCourier(c.ID, r.Executable); err != nil {
+			fmt.Fprintf(r.Stderr, "baton: could not start the courier: %v\nStart it with: %s\n", err, r.courierCommand(c.ID, r.Executable))
 		} else {
 			fmt.Fprintf(r.Stdout, "Its courier runs in %s.\n", t.Address)
 		}

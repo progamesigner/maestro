@@ -158,3 +158,91 @@ func TestMirrorReplacesACopyChangedOnTheMachine(t *testing.T) {
 		t.Fatalf("lap has %v, %v", got, err)
 	}
 }
+
+// A task op replayed after a crash between applying it and recording it changes nothing twice.
+func TestTaskOpsReplayOnce(t *testing.T) {
+	s, _, c, _ := remoteCrew(t)
+	ctx := context.Background()
+	if _, err := s.AddTask(ctx, c.ID, "pm", "write the API", "lap"); err != nil {
+		t.Fatal(err)
+	}
+	ops := []Op{
+		{N: 1, Op: OpTask, Args: json.RawMessage(`{"sub":"add","title":"review it","to":"pm"}`)},
+		{N: 2, Op: OpTask, Args: json.RawMessage(`{"sub":"done","n":1,"note":"shipped"}`)},
+	}
+	for range 2 {
+		for _, op := range ops {
+			cur, _ := s.Load(ctx, c.ID)
+			if _, err := s.apply(ctx, cur, "lap", op, 0); err != nil {
+				t.Fatalf("op %d: %v", op.N, err)
+			}
+		}
+	}
+	c, _ = s.Load(ctx, c.ID)
+	posts, _ := s.Posts(ctx, c, 0)
+	if len(c.Tasks) != 2 || len(posts) != 2 {
+		t.Fatalf("%d tasks, %d posts: %+v", len(c.Tasks), len(posts), posts)
+	}
+}
+
+// An op number names one op: a second op under it in the outbox output is not applied.
+func TestDrainAppliesOnlyTheFirstOpOfANumber(t *testing.T) {
+	s, hub, c, _ := remoteCrew(t)
+	ctx := context.Background()
+	out := `[{"n":1,"op":"cue","args":{"text":"@engineer a"}},{"n":1,"op":"lease","args":{"glob":"src/**","ttl":"1h"}},` +
+		`{"n":2,"op":"cue","args":{"text":"@engineer b"}},{"n":2,"op":"cue","args":{"text":"@engineer c"}}]`
+	hub.ExecFunc = func(context.Context, hc.ExecSpec) (hc.ExecResult, error) {
+		return hc.ExecResult{Stdout: []byte(out)}, nil
+	}
+	if _, err := s.Drain(ctx, c, "lap", "lap"); err != nil {
+		t.Fatal(err)
+	}
+	c, _ = s.Load(ctx, c.ID)
+	posts, _ := s.Posts(ctx, c, 0)
+	if len(posts) != 2 || posts[0].Text != "@engineer a" || posts[1].Text != "@engineer b" || len(c.Live(s.now())) != 0 {
+		t.Fatalf("posts %+v, leases %+v", posts, c.Live(s.now()))
+	}
+}
+
+// Replaying ops after a lost record finds each op's post from where the record stood when the drain began,
+// not from the log's end after the op before it, which is past a later op's post.
+func TestDrainReplayFindsPostsFromWhereItBegan(t *testing.T) {
+	s, hub, c, lap := remoteCrew(t)
+	ctx := context.Background()
+	for range SegmentMaxPosts - 1 {
+		s.Post(ctx, c, "pm", "@qa fill")
+	}
+	remote := &Store{Core: lap}
+	remote.Queue(ctx, c.ID, "lap", OpCue, CueArgs{"@pm one"}) // #200, the last of segment 1
+	remote.Queue(ctx, c.ID, "lap", OpCue, CueArgs{"@pm two"}) // #201, the first of segment 2
+	queued, _ := lap.DocGet(ctx, outboxDoc(c.ID, "lap"))
+	fakeRemoteWait(t, hub, lap, 10*time.Millisecond)
+	if n, err := s.Drain(ctx, c, "lap", "lap"); err != nil || n != 2 {
+		t.Fatalf("drain = %d, %v", n, err)
+	}
+	for range 2 * SegmentMaxPosts { // the crew goes on: #201 is now more than a segment back
+		s.Post(ctx, c, "pm", "@qa meanwhile")
+	}
+	c, _ = s.Load(ctx, c.ID)
+	posts, _ := s.Posts(ctx, c, 0)
+	// The hub lost its record of applying them, and lap still has both queued.
+	hub.DocSet(ctx, appliedDoc(c.ID), json.RawMessage(`{}`), mustVersion(t, hub, appliedDoc(c.ID)))
+	now, _ := lap.DocGet(ctx, outboxDoc(c.ID, "lap"))
+	lap.DocSet(ctx, outboxDoc(c.ID, "lap"), queued.Value, now.Version)
+	if _, err := s.Drain(ctx, c, "lap", "lap"); err != nil {
+		t.Fatal(err)
+	}
+	c, _ = s.Load(ctx, c.ID)
+	if again, _ := s.Posts(ctx, c, 0); len(again) != len(posts) {
+		t.Fatalf("the replay posted %d more: %+v", len(again)-len(posts), again[len(posts):])
+	}
+}
+
+func mustVersion(t *testing.T, core hc.Core, name string) uint64 {
+	t.Helper()
+	d, err := core.DocGet(context.Background(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d.Version
+}

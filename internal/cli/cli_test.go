@@ -92,11 +92,14 @@ func (h *harness) git(args ...string) {
 	}
 }
 
-// crew starts a crew led by pm at t1, with engineer at t2.
-func (h *harness) crew() string {
+// crew starts a crew led by pm at t1, with engineer at t2, and no courier.
+func (h *harness) crew() string { return h.crewWith("--no-courier") }
+
+// crewWith starts the crew of h.crew with more init flags.
+func (h *harness) crewWith(flags ...string) string {
 	h.env["HC_TERMINAL_ID"] = "t1"
 	h.core.AddTerminal("t1", nil)
-	out := h.ok("init", "--title", "Checkout", "--lead-self", "--name", "pm", "--agent", "claude", "--no-courier")
+	out := h.ok(append([]string{"init", "--title", "Checkout", "--lead-self", "--name", "pm", "--agent", "claude"}, flags...)...)
 	id := regexp.MustCompile(`Crew ([a-z0-9]{6})`).FindStringSubmatch(out)
 	if id == nil {
 		h.t.Fatalf("init said %q", out)
@@ -306,4 +309,15 @@ func TestUnknownCommandAndHelp(t *testing.T) {
 	if _, errs, code := h.run("status"); code != 1 || !strings.Contains(errs, "no crew is open") {
 		t.Fatalf("status without a crew: %d %s", code, errs)
 	}
+}
+
+// started lists the programs Run started, leaving out couriers.
+func (h *harness) started() []hctest.Started {
+	var out []hctest.Started
+	for _, r := range h.core.Runs {
+		if r.Spec.Labels[crew.LabelKind] != "courier" {
+			out = append(out, r)
+		}
+	}
+	return out
 }

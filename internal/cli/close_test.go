@@ -1,11 +1,14 @@
 package cli
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/progamesigner/maestro/internal/crew"
 	"github.com/progamesigner/maestro/internal/hc"
 )
 
@@ -62,5 +65,65 @@ func TestCloseCleanup(t *testing.T) {
 	}
 	if _, errs, code := h.run("status"); code != 1 || !strings.Contains(errs, "no crew is open") {
 		t.Fatalf("status after close: %d %s", code, errs)
+	}
+}
+
+// close --cleanup finds the worktrees baton made from what it recorded, also when the terminal is gone or
+// the worktree is on another machine.
+func TestCloseCleanupUsesRecordedWorktrees(t *testing.T) {
+	h := newHarness(t)
+	h.getwd = h.dir
+	id := h.crew()
+	h.repo(true)
+	h.ok("add", "dev", "--agent", "codex", "--spawn", "--mode", "worktree")
+	dev := h.member(id, "dev")
+	h.ok("kill", "dev", "--force")
+	// The core restarted and no longer knows dev's terminal.
+	if _, err := (&crew.Store{Core: h.core}).SetTerminal(context.Background(), id, "dev", dev.Terminal, "t99"); err != nil {
+		t.Fatal(err)
+	}
+	h.core.AddMachine("box")
+	h.core.ExecFunc = func(_ context.Context, s hc.ExecSpec) (hc.ExecResult, error) {
+		if s.On == "box" && slices.Contains(s.Argv, "rev-parse") {
+			return hc.ExecResult{Stdout: []byte("/srv/shop/.worktrees/qa\n/srv/shop/.git/worktrees/qa\n/srv/shop/.git\n")}, nil
+		}
+		return hc.ExecResult{Code: 1}, nil
+	}
+	qa := crew.Member{Name: "qa", Agent: "codex", Mode: crew.Worktree, Terminal: "box/t4", On: "box", Cwd: "/srv/shop/.worktrees/qa"}
+	far := crew.Member{Name: "far", Agent: "codex", Mode: crew.Worktree, Terminal: "lap/t2"}
+	for _, m := range []crew.Member{qa, far} {
+		if _, err := (&crew.Store{Core: h.core}).Add(context.Background(), id, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := h.ok("close", "--cleanup")
+	for _, want := range []string{
+		"worktree remove '" + dev.Cwd + "'",
+		"on box: git -C '/srv/shop' worktree remove '/srv/shop/.worktrees/qa'",
+		"Could not find the worktree of far on lap; check it there by hand.",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("close lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+// Closing reaches the copies on other machines, whose members would otherwise see the crew open.
+func TestCloseReachesRemoteCopies(t *testing.T) {
+	h := newHarness(t)
+	id := h.crew()
+	lap := h.core.AddMachine("lap")
+	st := &crew.Store{Core: h.core}
+	c, err := st.Add(context.Background(), id, crew.Member{Name: "lap", Agent: "codex", Mode: crew.Readonly, Terminal: "lap/t7"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Mirror(context.Background(), c, "lap"); err != nil {
+		t.Fatal(err)
+	}
+	h.ok("close")
+	got, err := (&crew.Store{Core: lap}).Load(context.Background(), id)
+	if err != nil || !got.Closed {
+		t.Fatalf("lap's copy: closed %v, %v", got != nil && got.Closed, err)
 	}
 }

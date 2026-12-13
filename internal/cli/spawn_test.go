@@ -370,3 +370,37 @@ func TestRemove(t *testing.T) {
 	}
 	h.fails("dev is not in the crew", "remove", "dev")
 }
+
+// With the courier running, as init starts it by default, spawn, kill, revive and close keep it apart from
+// the members.
+func TestMemberLifecycleWithACourier(t *testing.T) {
+	h := newHarness(t)
+	h.getwd = h.dir
+	id := h.crewWith()
+	h.repo(true)
+	if len(h.core.Runs) != 1 || len(h.started()) != 0 {
+		t.Fatalf("runs after init = %+v", h.core.Runs)
+	}
+	courier := h.core.Runs[0].Address
+	h.ok("add", "dev", "--agent", "codex", "--spawn", "--mode", "worktree")
+	dev := h.started()[0]
+	if m := h.member(id, "dev"); m.Terminal != dev.Address || dev.Address == courier {
+		t.Fatalf("dev at %s, ran %s, courier %s", m.Terminal, dev.Address, courier)
+	}
+	h.ok("kill", "dev", "--force")
+	h.ok("revive", "dev")
+	again := h.started()[1]
+	if m := h.member(id, "dev"); m.Terminal != again.Address || again.Address == courier {
+		t.Fatalf("revived dev at %s, ran %s", m.Terminal, again.Address)
+	}
+	if got, _ := h.core.Get(t.Context(), courier); got.State != "live" {
+		t.Fatalf("the courier is %s after kill and revive", got.State)
+	}
+	out := h.ok("close", "--cleanup")
+	if !strings.Contains(out, "Stopped courier "+courier) || !strings.Contains(out, "worktree remove '"+h.member(id, "dev").Cwd+"'") {
+		t.Fatalf("close said:\n%s", out)
+	}
+	if got, _ := h.core.Get(t.Context(), again.Address); got.State != "live" {
+		t.Fatalf("close ended dev: %s", got.State)
+	}
+}

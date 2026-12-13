@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"strings"
@@ -29,6 +30,16 @@ func (r *runner) close(args []string) error {
 		return err
 	}
 	fmt.Fprintf(r.Stdout, "Crew %s (%s) is closed.\n", c.ID, c.Title)
+	// The courier stops with the crew, so it may not copy the close out; do it here.
+	copied := map[string]bool{}
+	for _, m := range r.st.RemoteMembers(c) {
+		if machine := crew.MachineOf(m.Terminal); !copied[machine] {
+			copied[machine] = true
+			if _, err := r.st.Mirror(r.ctx, c, machine); err != nil {
+				fmt.Fprintf(r.Stderr, "baton: members on %s may still see the crew open: %v\n", machine, err)
+			}
+		}
+	}
 
 	members := map[string]bool{}
 	var running []string
@@ -70,25 +81,42 @@ func (r *runner) close(args []string) error {
 	return nil
 }
 
-// worktreeRemovals returns a `git worktree remove` command for each linked worktree a worktree-mode member runs in.
+// worktreeRemovals returns a `git worktree remove` command for each linked worktree a worktree-mode member
+// runs in: the folder baton recorded when it started the member, else its terminal's. A worktree on another
+// machine gets the command to run there.
 func (r *runner) worktreeRemovals(c *crew.Crew) []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, n := range c.MemberNames() {
 		m := c.Members[n]
-		if m.Mode != crew.Worktree || m.Terminal == "" || strings.Contains(m.Terminal, "/") {
+		if m.Mode != crew.Worktree || (m.Terminal == "" && m.Cwd == "") {
 			continue // a shared checkout may be a worktree too, but it is not the member's to remove
 		}
-		t, err := r.core.Get(r.ctx, m.Terminal)
-		if err != nil || t.Cwd == "" {
-			why := "its terminal does not say where it ran"
-			if err != nil {
-				why = fmt.Sprintf("terminal %s is gone", m.Terminal)
-			}
-			fmt.Fprintf(r.Stdout, "Could not find the worktree of %s (%s); check it by hand.\n", n, why)
+		machine, cwd := cmp.Or(m.On, crew.MachineOf(m.Terminal)), m.Cwd
+		if cwd == "" && machine != "" {
+			fmt.Fprintf(r.Stdout, "Could not find the worktree of %s on %s; check it there by hand.\n", n, machine)
 			continue
 		}
-		cmd, ok := r.linkedWorktree(t)
+		if cwd == "" {
+			t, err := r.core.Get(r.ctx, m.Terminal)
+			if err != nil || t.Cwd == "" {
+				why := "its terminal does not say where it ran"
+				if err != nil {
+					why = fmt.Sprintf("terminal %s is gone", m.Terminal)
+				}
+				fmt.Fprintf(r.Stdout, "Could not find the worktree of %s (%s); check it by hand.\n", n, why)
+				continue
+			}
+			cwd = t.Cwd
+		}
+		cmd, ok, err := r.linkedWorktree(machine, cwd)
+		if err != nil && machine != "" {
+			fmt.Fprintf(r.Stdout, "Could not ask %s about the worktree of %s at %s (%v); check it there by hand.\n", machine, n, cwd, err)
+			continue
+		}
+		if machine != "" {
+			cmd = "on " + machine + ": " + cmd
+		}
 		if ok && !seen[cmd] {
 			seen[cmd] = true
 			out = append(out, cmd)
@@ -97,15 +125,30 @@ func (r *runner) worktreeRemovals(c *crew.Crew) []string {
 	return out
 }
 
-func (r *runner) linkedWorktree(t hc.Terminal) (string, bool) {
-	got, err := r.Git(r.ctx, "-C", t.Cwd, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir")
-	if err != nil {
-		return "", false
+// linkedWorktree returns the command that removes the linked worktree at cwd on machine ("" for this one).
+// It reports false for a main checkout, and for a folder git does not know when err is nil.
+func (r *runner) linkedWorktree(machine, cwd string) (string, bool, error) {
+	args := []string{"-C", cwd, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir"}
+	var got string
+	if machine == "" {
+		var err error
+		if got, err = r.Git(r.ctx, args...); err != nil {
+			return "", false, nil
+		}
+	} else {
+		res, err := r.core.Exec(r.ctx, hc.ExecSpec{Argv: append([]string{"git"}, args...), On: machine, Timeout: 30})
+		if err != nil {
+			return "", false, err
+		}
+		if res.Code != 0 {
+			return "", false, nil
+		}
+		got = string(res.Stdout)
 	}
 	f := strings.Split(strings.TrimSpace(got), "\n")
 	if len(f) != 3 || f[1] == f[2] {
-		return "", false // the main checkout, which is not a worktree to remove
+		return "", false, nil // the main checkout, which is not a worktree to remove
 	}
 	main := strings.TrimSuffix(f[2], "/.git")
-	return fmt.Sprintf("git -C %s worktree remove %s", shellQuote(main), shellQuote(f[0])), true
+	return fmt.Sprintf("git -C %s worktree remove %s", shellQuote(main), shellQuote(f[0])), true, nil
 }

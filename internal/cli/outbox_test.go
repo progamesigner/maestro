@@ -136,3 +136,61 @@ func TestOutboxRoutingDoesNotDependOnRegistrationOrder(t *testing.T) {
 		t.Fatalf("cue said %q", out)
 	}
 }
+
+// Every command is classified for a machine with a copy of the crew: queued, run on the copy, or refused.
+// A new command fails this test until it is put in one of the three.
+func TestOutboxClassifiesEveryCommand(t *testing.T) {
+	refused := map[string]bool{"init": true, "close": true, "courier": true, "kill": true, "revive": true, "remove": true}
+	for name := range commands {
+		n := 0
+		for _, in := range []bool{queued[name] != nil, onCopy[name], refused[name]} {
+			if in {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("baton %s is in %d of queued, onCopy and refused; put it in one", name, n)
+		}
+	}
+	for name := range refused {
+		h, _, _, c := remoteHarness(t)
+		before := h.core.Doc("maestro-" + c.ID)
+		if _, errs, code := h.run(name, "pm", "--crew", c.ID); code != 1 || !strings.Contains(errs, "run it on the hub") {
+			t.Errorf("baton %s under MAESTRO_OUTBOX: exit %d, %q", name, code, errs)
+		}
+		if h.core.Doc("maestro-"+c.ID) != before || len(h.core.Runs) != 0 {
+			t.Errorf("baton %s changed this machine's copy", name)
+		}
+	}
+}
+
+func TestOutboxQueuesTaskChanges(t *testing.T) {
+	h, s, _, c := remoteHarness(t)
+	ctx := context.Background()
+	if _, err := s.AddTask(ctx, c.ID, "pm", "write the API", ""); err != nil {
+		t.Fatal(err)
+	}
+	s.Mirror(ctx, c, "lap")
+	h.ok("task", "claim", "1")
+	h.ok("task", "done", "1", "--note", "shipped")
+	h.ok("task", "add", "review", "it", "--to", "pm")
+	if out := h.ok("task", "list"); !strings.Contains(out, "write the API") || strings.Contains(out, "review it") {
+		t.Fatalf("lap's copy changed before draining:\n%s", out)
+	}
+	if n, err := s.Drain(ctx, c, "lap", "lap"); err != nil || n != 3 {
+		t.Fatalf("drain = %d, %v", n, err)
+	}
+	c, _ = s.Load(ctx, c.ID)
+	if t1, t2 := c.Task(1), c.Task(2); t1.State != crew.Done || t1.Owner != "lap" || t1.Note != "shipped" || t2 == nil || t2.Owner != "pm" {
+		t.Fatalf("tasks = %+v", c.Tasks)
+	}
+	posts, _ := s.Posts(ctx, c, 0)
+	if len(posts) != 2 || !strings.Contains(posts[0].Text, "@pm task #1 done: shipped") || !strings.Contains(posts[1].Text, "@pm task #2: review it") {
+		t.Fatalf("posts = %+v", posts)
+	}
+	// A change the hub refuses is reported, not retried for ever.
+	h.ok("task", "claim", "9")
+	if n, err := s.Drain(ctx, c, "lap", "lap"); err != nil || n != 1 {
+		t.Fatalf("refused drain = %d, %v", n, err)
+	}
+}

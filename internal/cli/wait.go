@@ -242,15 +242,15 @@ func orName(member string) string {
 }
 
 // startCourier runs `baton courier` for a crew in its own herdr terminal, which outlives the one that started it.
-func (r *runner) startCourier(id string) (hc.Terminal, error) {
+func (r *runner) startCourier(id, baton string) (hc.Terminal, error) {
 	spec := hc.RunSpec{
-		Argv:          []string{r.Executable, "courier", "--crew", id},
+		Argv:          []string{baton, "courier", "--crew", id},
 		Labels:        map[string]string{crew.LabelCrew: id, crew.LabelKind: "courier"},
 		Name:          crew.CourierName(id),
 		OutliveParent: true,
 	}
 	for _, k := range []string{"BATON_HC", "MAESTRO_REMOTE_BATON"} {
-		if v := r.Getenv(k); v != "" {
+		if v := r.Getenv(k); v != "" && r.Getenv("MAESTRO_HUB") == "" { // both name paths on this machine
 			if spec.Env == nil {
 				spec.Env = map[string]string{}
 			}
@@ -261,10 +261,10 @@ func (r *runner) startCourier(id string) (hc.Terminal, error) {
 }
 
 // courierCommand is how a person starts a crew's courier by hand.
-func (r *runner) courierCommand(id string) string {
+func (r *runner) courierCommand(id, baton string) string {
 	return strings.Join([]string{"hc run --bg --outlive-parent --name", crew.CourierName(id),
 		"--label", crew.LabelCrew + "=" + id, "--label", crew.LabelKind + "=courier",
-		shellQuote(r.Executable), "courier --crew", id}, " ")
+		shellQuote(baton), "courier --crew", id}, " ")
 }
 
 // courierStatus says whether a crew's courier is live and, if not, how to start one.
@@ -276,5 +276,8 @@ func (r *runner) courierStatus(id string) string {
 	case len(live) > 0:
 		return fmt.Sprintf("Courier: live in %s", live[0].Address)
 	}
-	return "Courier: not running; posts reach members only when sent. Start one with:\n  " + r.courierCommand(id)
+	if hub := r.Getenv("MAESTRO_HUB"); hub != "" {
+		return "Courier: not running; posts reach members only when sent. Start one on " + hub + " with:\n  " + r.courierCommand(id, "baton")
+	}
+	return "Courier: not running; posts reach members only when sent. Start one with:\n  " + r.courierCommand(id, r.Executable)
 }
