@@ -157,7 +157,7 @@ func (r *runner) leaseCheck(args []string) int {
 		fmt.Fprintln(r.Stderr, "baton: usage: baton lease check --staged|--push|--tool")
 		return 2
 	}
-	if *id == "" && r.Getenv("MAESTRO_MEMBER") == "" && r.Getenv("HC_TERMINAL_ID") == "" {
+	if *id == "" && r.Getenv("MAESTRO_MEMBER") == "" && r.terminalID() == "" {
 		return 0
 	}
 	var paths []string

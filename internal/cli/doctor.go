@@ -378,7 +378,7 @@ func (d *doctorRun) checkCourier(id string) check {
 	case err != nil:
 		c.State, c.Detail = checkFail, "cannot list terminals: "+err.Error()
 	case len(live) == 0:
-		c.State, c.Detail, c.Fix = checkFail, "no courier runs, so posts to busy members are not delivered when they become idle", d.courierCommand(id)
+		c.State, c.Detail, c.Fix = checkFail, "no courier runs, so posts to busy members are not delivered when they become idle", d.courierCommand(id, d.Executable)
 	default:
 		c.State, c.Detail = checkOK, "runs in "+live[0].Address
 	}
@@ -399,10 +399,11 @@ func (d *doctorRun) checkMember(m *crew.Member) check {
 		return c
 	}
 	addr := m.Terminal
-	if hub := d.Getenv("MAESTRO_HUB"); hub != "" && crew.MachineOf(addr) == "" {
-		addr = hub + "/" + addr // the crew's addresses are relative to the hub
+	hub := d.Getenv("MAESTRO_HUB")
+	if hub != "" && crew.MachineOf(addr) == "" {
+		addr = hub + "/" + addr // shown as this machine names it; the hub connection routes the call
 	}
-	t, err := bounded(d, func() (hc.Terminal, error) { return d.core.Get(d.ctx, addr) })
+	t, err := bounded(d, func() (hc.Terminal, error) { return d.core.Get(d.ctx, m.Terminal) })
 	he, _ := errors.AsType[*hc.Error](err)
 	switch {
 	case he != nil && he.Kind == "not_found":
@@ -412,7 +413,9 @@ func (d *doctorRun) checkMember(m *crew.Member) check {
 	case err != nil:
 		// An unreachable machine is not a gone terminal: reviving now could start a second copy later.
 		c.State, c.Detail, c.Fix = checkWarn, "cannot check "+addr+": "+err.Error(), ""
-		if mach := crew.MachineOf(addr); mach != "" {
+		if errors.Is(err, hc.ErrUnreachable) {
+			c.Fix = "on " + hub + ": baton doctor"
+		} else if mach := crew.MachineOf(addr); mach != "" {
 			c.Fix = "hc machine ls"
 		}
 	case t.State != "live":

@@ -27,6 +27,9 @@ type harness struct {
 	// answer replies to a prompt; nil means nobody can answer, as when stdin is not a terminal
 	answer func(question string) bool
 	asked  []string
+	// conn wraps each connection Dial makes; dialErr, when set, may fail a dial instead.
+	conn    func(hc.Full) hc.Full
+	dialErr func() error
 }
 
 func newHarness(t *testing.T) *harness {
@@ -45,8 +48,19 @@ func (h *harness) with(stdout, stderr io.Writer) Env {
 	return Env{
 		Getenv: func(k string) string { return h.env[k] },
 		Stdout: stdout, Stderr: stderr, Executable: "/opt/maestro/bin/baton",
-		Now:  func() time.Time { return time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC) },
-		Dial: func(context.Context, string) (hc.Full, func(), error) { return h.core, func() {}, nil },
+		Now: func() time.Time { return time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC) },
+		Dial: func(_ context.Context, on string) (hc.Full, func(), error) {
+			if h.dialErr != nil {
+				if err := h.dialErr(); err != nil {
+					return nil, nil, err
+				}
+			}
+			var f hc.Full = h.core
+			if h.conn != nil {
+				f = h.conn(f)
+			}
+			return hubConn(f, on), func() {}, nil
+		},
 		Confirm: func(q string) (bool, error) {
 			h.asked = append(h.asked, q)
 			if h.answer == nil {
@@ -88,11 +102,14 @@ func (h *harness) git(args ...string) {
 	}
 }
 
-// crew starts a crew led by pm at t1, with engineer at t2.
-func (h *harness) crew() string {
+// crew starts a crew led by pm at t1, with engineer at t2, and no courier.
+func (h *harness) crew() string { return h.crewWith("--no-courier") }
+
+// crewWith starts the crew of h.crew with more init flags.
+func (h *harness) crewWith(flags ...string) string {
 	h.env["HC_TERMINAL_ID"] = "t1"
 	h.core.AddTerminal("t1", nil)
-	out := h.ok("init", "--title", "Checkout", "--lead-self", "--name", "pm", "--agent", "claude", "--no-courier")
+	out := h.ok(append([]string{"init", "--title", "Checkout", "--lead-self", "--name", "pm", "--agent", "claude"}, flags...)...)
 	id := regexp.MustCompile(`Crew ([a-z0-9]{6})`).FindStringSubmatch(out)
 	if id == nil {
 		h.t.Fatalf("init said %q", out)
@@ -302,4 +319,15 @@ func TestUnknownCommandAndHelp(t *testing.T) {
 	if _, errs, code := h.run("status"); code != 1 || !strings.Contains(errs, "no crew is open") {
 		t.Fatalf("status without a crew: %d %s", code, errs)
 	}
+}
+
+// started lists the programs Run started, leaving out couriers.
+func (h *harness) started() []hctest.Started {
+	var out []hctest.Started
+	for _, r := range h.core.Runs {
+		if r.Spec.Labels[crew.LabelKind] != "courier" {
+			out = append(out, r)
+		}
+	}
+	return out
 }

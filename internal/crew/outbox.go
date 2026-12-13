@@ -119,7 +119,7 @@ func opsAfter(ops []Op, after int) []Op {
 			out = append(out, op)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].N < out[j].N })
+	sort.SliceStable(out, func(i, j int) bool { return out[i].N < out[j].N })
 	return out
 }
 
@@ -147,6 +147,9 @@ const keepFailed = 20
 type execer interface {
 	Exec(ctx context.Context, spec hc.ExecSpec) (hc.ExecResult, error)
 }
+
+// ErrNoBaton says the machine's shell found no baton to run the outbox wait with.
+var ErrNoBaton = errors.New("baton not found")
 
 // Drain waits on machine for ops that member queued, applies each on the hub once and in order, acknowledges
 // them, and mirrors the result back. It returns how many ops it applied; zero when the wait timed out.
@@ -178,6 +181,9 @@ func (s *Store) Drain(ctx context.Context, c *Crew, machine, member string) (int
 	if res.Code == 3 {
 		return 0, s.remirror(ctx, c.ID, machine) // the hub may have changed while nothing was queued
 	}
+	if res.Code == 127 && !res.TimedOut {
+		return 0, fmt.Errorf("%w: %s on %s exited 127: %s", ErrNoBaton, baton, machine, res.Stderr)
+	}
 	if res.Code != 0 || res.TimedOut {
 		return 0, fmt.Errorf("baton outbox wait on %s exited %d: %s", machine, res.Code, res.Stderr)
 	}
@@ -187,13 +193,29 @@ func (s *Store) Drain(ctx context.Context, c *Crew, machine, member string) (int
 	}
 	n, recorded := 0, last.Op
 	var stopped error
+	// Look for an op's earlier post from where the record stood when this drain read it. last.Seq moves past
+	// posts that a racing drainer, or a run whose record was lost, may already have made for the ops ahead.
+	since := last.Seq
 	for _, op := range opsAfter(ops, last.Op) {
+		if op.N <= last.Op {
+			continue // a second op under a number already applied: only the first counts
+		}
+		// Another drainer may have applied this op since the wait began; the crew may have moved on since.
+		now, _, err := get[applied](ctx, s.Core, appliedDoc(c.ID))
+		if err != nil {
+			stopped = err
+			break
+		}
+		if m := now.Members[member]; m != nil && m.Op >= op.N {
+			last = *m
+			continue
+		}
 		cur, err := s.Load(ctx, c.ID)
 		if err != nil {
 			stopped = err
 			break
 		}
-		seq, applyErr := s.apply(ctx, cur, member, op, last.Seq)
+		seq, applyErr := s.apply(ctx, cur, member, op, since)
 		if applyErr != nil && !errors.As(applyErr, new(refusal)) {
 			// Not applied: leave it queued and unrecorded, so the next drain retries it.
 			stopped = fmt.Errorf("apply #%d from %s: %w", op.N, member, applyErr)
@@ -444,26 +466,9 @@ func (s *Store) tell(ctx context.Context, c *Crew, member, text string) {
 	}
 }
 
-// PullLoop keeps a remote member's outbox drained until ctx ends, and keeps the machine's mirror current
-// when the crew changes on the hub. It backs off while the machine cannot be reached.
-func (s *Store) PullLoop(ctx context.Context, c *Crew, machine, member string) {
-	go s.mirrorLoop(ctx, c, machine)
-	backoff := time.Second
-	for ctx.Err() == nil {
-		if _, err := s.Drain(ctx, c, machine, member); err != nil {
-			if !sleep(ctx, backoff) {
-				break
-			}
-			backoff = min(2*backoff, 30*time.Second)
-			continue
-		}
-		backoff = time.Second
-	}
-}
-
-// mirrorLoop copies the crew to machine whenever it changes on the hub. It subscribes again when the event
+// MirrorLoop copies the crew to machine whenever it changes on the hub. It subscribes again when the event
 // stream ends and retries a failed copy, each with backoff, until ctx ends.
-func (s *Store) mirrorLoop(ctx context.Context, c *Crew, machine string) {
+func (s *Store) MirrorLoop(ctx context.Context, c *Crew, machine string) {
 	ev, ok := s.Core.(hc.Events)
 	if !ok {
 		return

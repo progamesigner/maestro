@@ -157,7 +157,7 @@ The panel loop: snapshot, then `wait --changed <token>`, then snapshot again. Wh
 Rules:
 
 - `crew` is null and `members`, `posts`, `tasks`, `leases`, `needs_you` are empty arrays when no crew is open. Arrays are never null.
-- `status` is `idle`, `working`, `done`, `blocked`, `error`, `gone` (terminal not found or finished) or `""` (no terminal, or it reports nothing).
+- `status` is `idle`, `working`, `done`, `blocked`, `error`, `gone` (terminal not found or finished) or `""` (no terminal, it reports nothing, or it is on a machine this panel reaches only through the hub).
 - `kind`, `msg` and `progress` come from the agent's OSC 7501 report and may be empty or null.
 - `undelivered` counts posts addressed to that member after its delivery cursor.
 - `needs_you` is already sorted: blocked, then posts to `you` that are newer than the newest post from `you`, then members idle or done for over 5 minutes with no claimed task and nothing undelivered, then gone or error members. Each need's `since` is when that state began (for a post, when it was posted); the panel shows it as "waiting 12m".

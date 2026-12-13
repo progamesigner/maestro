@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/progamesigner/maestro/internal/hc"
@@ -66,7 +67,8 @@ type Member struct {
 	Cwd   string `json:"cwd,omitempty"`
 	On    string `json:"on,omitempty"`
 	Model string `json:"model,omitempty"`
-	Base  string `json:"base,omitempty"` // the commit a worktree member branched from
+	Base  string `json:"base,omitempty"`  // the commit a worktree member branched from
+	Baton string `json:"baton,omitempty"` // baton's path on machine On, when it is not "baton"
 }
 
 // MemberNames returns the member names in order.
@@ -115,6 +117,8 @@ type Store struct {
 	// Poll makes waits and couriers also re-check this often, for a core whose events they cannot hear
 	// (MAESTRO_HUB: reads go to the hub, but events come only from the local core).
 	Poll time.Duration
+
+	mirrorMu sync.Mutex // one Mirror at a time through this Store
 }
 
 func (s *Store) now() time.Time {
