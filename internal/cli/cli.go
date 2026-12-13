@@ -57,6 +57,7 @@ func System(getenv func(string) string, stdout, stderr io.Writer, executable str
 const usage = `baton leads a Maestro crew of coding agents in herdr.
 
   baton init --title T [--goal G] [--lead-self --name N --agent A]
+  baton init --shape pair|trio --title T --goal G [--agent-lead A] [--agent-impl A] [--agent-review A] [--cwd DIR]
   baton add NAME --agent A [--role R] [--mode shared|worktree|readonly] [--terminal T]
   baton add NAME --agent A --spawn [--cwd DIR] [--on MACHINE] [--model M]   start a new agent
   baton kill NAME [--force]    end a member's terminal; it stays in the crew
@@ -70,8 +71,8 @@ const usage = `baton leads a Maestro crew of coding agents in herdr.
   baton pass NAME              hand the lead to NAME (or you)
   baton lease GLOB [--ttl 1h]  reserve paths in a shared checkout
   baton unlease [GLOB]         drop one lease, or all of yours
-  baton lease check --staged   used by the pre-commit hook
-  baton hook install|uninstall
+  baton lease check --staged|--push|--tool   used by the git and Claude Code hooks
+  baton hook install|uninstall [--claude]   git hooks, or with --claude the Claude Code hook
   baton task add "title" [--to NAME] | claim N | done N [--note T] | drop N | list [--json]
   baton snapshot [--json] [--posts 100]   what the panel shows
   baton close [--cleanup]      close the crew; --cleanup stops its courier
@@ -210,8 +211,27 @@ func (r *runner) init(args []string) error {
 	agent := fs.String("agent", "", "your agent with --lead-self (claude, codex, agy, pi…)")
 	role := fs.String("role", "lead", "your role with --lead-self")
 	noCourier := fs.Bool("no-courier", false, "do not start a courier terminal")
+	sh := shapeFlags(fs)
 	if _, err := parse(fs, args); err != nil {
 		return err
+	}
+	if *sh.name != "" {
+		if *self {
+			return errors.New("use either --shape or --lead-self")
+		}
+		var selfOnly []string
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name == "agent" || f.Name == "name" || f.Name == "role" {
+				selfOnly = append(selfOnly, "--"+f.Name)
+			}
+		})
+		if len(selfOnly) > 0 {
+			return fmt.Errorf("%s go with --lead-self; with --shape use --agent-lead, --agent-impl and --agent-review", strings.Join(selfOnly, ", "))
+		}
+		return r.initShape(*title, *goal, sh, *noCourier)
+	}
+	if sh.given() {
+		return errors.New("--agent-lead, --agent-impl, --agent-review and --cwd need --shape")
 	}
 	lead := crew.You
 	var first *crew.Member
@@ -233,14 +253,8 @@ func (r *runner) init(args []string) error {
 		}
 	}
 	fmt.Fprintf(r.Stdout, "Crew %s (%s) started; %s leads it.\n", c.ID, c.Title, c.Lead)
-	if hub := r.Getenv("MAESTRO_HUB"); hub != "" && !*noCourier {
-		fmt.Fprintf(r.Stdout, "No courier started: the crew lives on %s. Run this there:\n  %s\n", hub, r.courierCommand(c.ID))
-	} else if !*noCourier {
-		if t, err := r.startCourier(c.ID); err != nil {
-			fmt.Fprintf(r.Stderr, "baton: could not start the courier: %v\nStart it with: %s\n", err, r.courierCommand(c.ID))
-		} else {
-			fmt.Fprintf(r.Stdout, "Its courier runs in %s.\n", t.Address)
-		}
+	if !*noCourier {
+		r.launchCourier(c.ID)
 	}
 	fmt.Fprintf(r.Stdout, "Add members with: baton add NAME --agent claude --terminal t7\n")
 	return nil
@@ -271,7 +285,8 @@ func (r *runner) add(args []string) error {
 		if *terminal != "" {
 			return errors.New("use either --terminal or --spawn")
 		}
-		return r.spawn(c, crew.Member{Name: pos[0], Agent: *agent, Role: *role, Mode: *mode, On: *on, Model: *model}, *cwd)
+		_, err := r.spawn(c, crew.Member{Name: pos[0], Agent: *agent, Role: *role, Mode: *mode, On: *on, Model: *model}, *cwd)
+		return err
 	}
 	if *cwd != "" || *on != "" || *model != "" {
 		return errors.New("--cwd, --on and --model need --spawn")

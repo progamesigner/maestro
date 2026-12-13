@@ -26,7 +26,7 @@ func Brief(c *Crew, m *Member) string {
 	case You:
 		line("The person at the keyboard (@you) leads the crew.")
 	default:
-		line("%s leads the crew.", lead)
+		line("@%s leads the crew.", lead)
 	}
 	where := m.Cwd
 	if where == "" {

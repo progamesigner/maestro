@@ -12,7 +12,7 @@ func TestBriefCarriesTheOnboarding(t *testing.T) {
 	for _, want := range []string{
 		`You are engineer, the implementer in the Maestro crew "Checkout" (crew abc123).`,
 		"Goal: Ship the cart behind a flag",
-		"pm leads the crew.",
+		"@pm leads the crew.",
 		"Workspace: shared mode in /src/shop.",
 		"take a lease: baton lease",
 		"baton read --me",
