@@ -99,6 +99,9 @@ type IndexEntry struct {
 type Store struct {
 	Core hc.Core
 	Now  func() time.Time
+	// Poll makes waits and couriers also re-check this often, for a core whose events they cannot hear
+	// (MAESTRO_HUB: reads go to the hub, but events come only from the local core).
+	Poll time.Duration
 }
 
 func (s *Store) now() time.Time {

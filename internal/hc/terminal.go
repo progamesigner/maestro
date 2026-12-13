@@ -151,18 +151,6 @@ func (e Event) DocName() string {
 	return d.Name
 }
 
-// StatusWord returns the agent status a status event reports, or "".
-func (e Event) StatusWord() string {
-	var d struct {
-		Status *AgentStatus `json:"status"`
-	}
-	json.Unmarshal(e.Data, &d)
-	if d.Status == nil {
-		return ""
-	}
-	return d.Status.State
-}
-
 // Watch selects events: documents by name (a trailing * is a prefix) and terminals carrying all Labels.
 type Watch struct {
 	Docs   []string          `json:"docs,omitempty"`

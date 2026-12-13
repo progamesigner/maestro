@@ -78,13 +78,72 @@ func TestWaitTimesOutWithExit3(t *testing.T) {
 	h := newHarness(t)
 	h.crew()
 	h.ok("cue", "@engineer old")
-	for _, args := range [][]string{
-		{"wait", "--timeout", "20ms"},
-		{"wait", "--changed", "", "--timeout", "20ms"}, // an empty token means plain wait
-	} {
-		if out, errs, code := h.run(args...); code != 3 || out != "" || !strings.Contains(errs, "timed out") {
-			t.Errorf("%v: exit %d, %q, %q", args, code, out, errs)
+	if out, errs, code := h.run("wait", "--timeout", "20ms"); code != 3 || out != "" || !strings.Contains(errs, "timed out") {
+		t.Errorf("exit %d, %q, %q", code, out, errs)
+	}
+}
+
+func TestWaitChangedFlags(t *testing.T) {
+	h := newHarness(t)
+	h.crew()
+	// An empty token, as from a failed snapshot, gets the current token at once.
+	if out := h.ok("wait", "--changed", ""); len(strings.TrimSpace(out)) != 16 {
+		t.Fatalf("empty token: %q", out)
+	}
+	for _, extra := range []string{"--me", "--since=3"} {
+		if _, errs, code := h.run("wait", "--changed", "x", extra); code != 1 || !strings.Contains(errs, "does not take") {
+			t.Errorf("%s: exit %d %q", extra, code, errs)
 		}
+	}
+}
+
+func TestWaitChangedWithNoCrewWakesOnInit(t *testing.T) {
+	h := newHarness(t)
+	tok := strings.TrimSpace(h.ok("wait", "--changed", "stale"))
+	if _, _, code := h.run("wait", "--changed", tok, "--timeout", "20ms"); code != 3 {
+		t.Fatalf("no crew, same token: exit %d", code)
+	}
+	w := h.start("wait", "--changed", tok)
+	h.listening(1)
+	(&crew.Store{Core: h.core}).Init(context.Background(), "First", "", "", nil)
+	if code := <-w.code; code != 0 {
+		t.Fatalf("exit %d: %s", code, w.errs.String())
+	}
+	if got := strings.TrimSpace(w.out.String()); got == tok || len(got) != 16 {
+		t.Fatalf("new token %q", got)
+	}
+}
+
+func TestWaitChangedPicksTheNewestOfSeveralCrews(t *testing.T) {
+	h := newHarness(t)
+	h.crew()
+	st := &crew.Store{Core: h.core, Now: func() time.Time { return time.Date(2026, 12, 13, 11, 0, 0, 0, time.UTC) }}
+	c, _ := st.Init(context.Background(), "Newer", "", "", nil)
+	delete(h.env, "HC_TERMINAL_ID")
+	want, _ := st.CrewToken(c.ID)(context.Background())
+	if out := h.ok("wait", "--changed", "stale"); out != want+"\n" {
+		t.Fatalf("token %q, want the newest crew's %q", out, want)
+	}
+}
+
+func TestHubPolls(t *testing.T) {
+	h := newHarness(t)
+	id := h.crew()
+	h.env["MAESTRO_HUB"] = "vps"
+	if out := h.ok("init", "--title", "Remote"); !strings.Contains(out, "No courier started: the crew lives on vps") || len(h.core.Runs) != 1 {
+		t.Fatalf("init under a hub said %q, runs %d", out, len(h.core.Runs))
+	}
+	defer func(d time.Duration) { hubPoll = d }(hubPoll)
+	hubPoll = 10 * time.Millisecond
+	h.core.Mute(true) // the hub's events never reach this machine
+	h.env["HC_TERMINAL_ID"] = "t2"
+	w := h.start("wait", "--crew", id, "--timeout", "5s")
+	h.listening(1)
+	st := &crew.Store{Core: h.core}
+	c, _ := st.Load(context.Background(), id)
+	st.Post(context.Background(), c, "pm", "@engineer polled")
+	if code := <-w.code; code != 0 || !strings.Contains(w.out.String(), "polled") {
+		t.Fatalf("exit %d: %q %q", code, w.out.String(), w.errs.String())
 	}
 }
 
@@ -120,7 +179,7 @@ func TestInitStartsACourier(t *testing.T) {
 	run := h.core.Runs[0]
 	spec := run.Spec
 	if strings.Join(spec.Argv, " ") != "/opt/maestro/bin/baton courier --crew "+id || spec.Name != "maestro-"+id+"-courier" ||
-		!spec.OutliveParent || spec.Labels["maestro.crew"] != id || spec.Labels["maestro.role"] != "courier" {
+		!spec.OutliveParent || spec.Labels["maestro.crew"] != id || spec.Labels["maestro.kind"] != "courier" {
 		t.Fatalf("courier spec = %+v", spec)
 	}
 	if doc := h.core.Doc("maestro-" + id); strings.Contains(doc, run.Address) {
@@ -131,7 +190,7 @@ func TestInitStartsACourier(t *testing.T) {
 	}
 	h.core.Kill(context.Background(), run.Address)
 	st := h.ok("status")
-	if !strings.Contains(st, "Courier: not running") || !strings.Contains(st, "--label maestro.role=courier '/opt/maestro/bin/baton' courier --crew "+id) {
+	if !strings.Contains(st, "Courier: not running") || !strings.Contains(st, "--label maestro.kind=courier '/opt/maestro/bin/baton' courier --crew "+id) {
 		t.Fatalf("status:\n%s", st)
 	}
 
