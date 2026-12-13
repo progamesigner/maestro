@@ -24,6 +24,7 @@ Your commands:
 - baton task done N --note "what came of it": finish task N; the lead is told.
 - baton lease 'src/cart/**' --ttl 1h: reserve files before editing; baton unlease drops them. If someone else holds them, ask them or work on something else.
 - baton status: who is in the crew, who leads, and who holds which files.
+baton help lists the rest.
 When your piece is done, tell the lead with baton cue; baton status shows who leads.
 Start now: run baton read --me.`
 	if got := Brief(c, m); got != want {
@@ -47,6 +48,7 @@ Your commands:
 - baton task add "title" --to NAME: give a member a task; it is told at once.
 - baton lease 'src/cart/**' --ttl 1h: reserve files before editing; baton unlease drops them. If someone else holds them, ask them or work on something else.
 - baton status: who is in the crew, who leads, and who holds which files.
+baton help lists the rest.
 Start now: run baton read --me.`
 	if got := Brief(c, &Member{Name: "pm", Role: "lead", Mode: Shared, Cwd: "/src/shop"}); got != want {
 		t.Errorf("brief:\n%s\nwant:\n%s", got, want)
@@ -137,5 +139,21 @@ func TestAgentArgv(t *testing.T) {
 	}
 	if _, err := AgentArgv("gemini", "", "hi"); err == nil || !strings.Contains(err.Error(), "known agents: agy, claude, codex, pi") {
 		t.Errorf("unknown agent: %v", err)
+	}
+}
+
+func TestNoticesStayOneSentence(t *testing.T) {
+	for title, want := range map[string]string{
+		"Fix the cart":       "Fix the cart.",
+		"Fix the cart.":      "Fix the cart.",
+		"Why is it slow?":    "Why is it slow?",
+		"Ship it!":           "Ship it!",
+		"Fix\nthe  cart\n":   "Fix the cart.",
+		"  spaced  title.  ": "spaced title.",
+	} {
+		got := TaskNotice("qa", 1, title)
+		if !strings.HasPrefix(got, "@qa task #1 is yours: "+want+" When it is done") || strings.Contains(got, "\n") {
+			t.Errorf("TaskNotice(%q) = %q", title, got)
+		}
 	}
 }

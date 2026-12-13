@@ -6,7 +6,7 @@ import (
 )
 
 // Brief is a spawned member's first message: its whole onboarding to the crew. It teaches the five commands
-// the member needs and how posts reach it; baton help has the rest.
+// the member needs and how posts reach it, and points to baton help for the rest.
 func Brief(c *Crew, m *Member) string {
 	var b strings.Builder
 	line := func(format string, a ...any) { fmt.Fprintf(&b, format+"\n", a...) }
@@ -54,6 +54,7 @@ func Brief(c *Crew, m *Member) string {
 		line("- baton lease 'src/cart/**' --ttl 1h: reserve files before editing; baton unlease drops them. If someone else holds them, ask them or work on something else.")
 	}
 	line("- baton status: who is in the crew, who leads, and who holds which files.")
+	line("baton help lists the rest.")
 	if lead != m.Name {
 		line("When your piece is done, tell the lead with baton cue; baton status shows who leads.")
 	}
@@ -82,7 +83,17 @@ func RestartBrief(c *Crew, m *Member) string {
 
 // TaskNotice is the post that tells a member it was given a task.
 func TaskNotice(owner string, id int, title string) string {
-	return fmt.Sprintf("@%s task #%d is yours: %s. When it is done, run baton task done %d --note \"what came of it\".", owner, id, title, id)
+	return fmt.Sprintf("@%s task #%d is yours: %s When it is done, run baton task done %d --note \"what came of it\".", owner, id, Sentence(title), id)
+}
+
+// Sentence puts s on one line and ends it with one period, unless it already ends in a period, ! or ?.
+// A newline typed into an agent's prompt can submit a post halfway.
+func Sentence(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if s == "" || strings.ContainsAny(s[len(s)-1:], ".!?") {
+		return s
+	}
+	return s + "."
 }
 
 // TaskDoneNotice is the post that tells the lead a task is done; what is the note, or the title without one.

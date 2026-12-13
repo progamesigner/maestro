@@ -153,3 +153,21 @@ func TestShapeFailureEndsWhatItStarted(t *testing.T) {
 		t.Errorf("crew not closed: %s", h.core.Doc("maestro-index"))
 	}
 }
+
+func TestShapeKickoffIsOneLineWhateverTheGoal(t *testing.T) {
+	h := newHarness(t)
+	h.getwd = h.dir
+	id := crewID(t, h.ok("init", "--shape", "pair", "--title", "T", "--goal", "Fix the cart!\nThen ship it", "--no-courier"))
+	var posts []crew.Post
+	json.Unmarshal([]byte(h.ok("read", "--json", "--crew", id)), &posts)
+	if len(posts) != 1 || !strings.Contains(posts[0].Text, "Goal: Fix the cart! Then ship it. Members:") || strings.Contains(posts[0].Text, "\n") {
+		t.Fatalf("posts = %+v", posts)
+	}
+	h2 := newHarness(t)
+	h2.getwd = h2.dir
+	id = crewID(t, h2.ok("init", "--shape", "pair", "--title", "T", "--goal", "Why is it slow?", "--no-courier"))
+	json.Unmarshal([]byte(h2.ok("read", "--json", "--crew", id)), &posts)
+	if !strings.Contains(posts[0].Text, "Goal: Why is it slow? Members:") {
+		t.Fatalf("post = %q", posts[0].Text)
+	}
+}
