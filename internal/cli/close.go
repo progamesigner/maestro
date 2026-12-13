@@ -30,7 +30,12 @@ func (r *runner) close(args []string) error {
 	c, err := r.crew(*id)
 	if errors.Is(err, crew.ErrNoCrew) && *id == "" && (*cleanup || *stop) {
 		// Cleaning up after a plain close: the crew is closed already, so take the last one closed here.
-		c, err = r.st.LastClosed(r.ctx, r.Getenv("HC_TERMINAL_ID"))
+		var here bool
+		c, here, err = r.st.LastClosed(r.ctx, r.Getenv("HC_TERMINAL_ID"))
+		if err == nil && !here && *stop {
+			// --stop ends agents, so it does not act on a guess; --cleanup alone only stops couriers.
+			return fmt.Errorf("no crew is open, and none closed here; the last crew closed on this core is %s (%s); add --crew %[1]s", c.ID, c.Title)
+		}
 	}
 	if err != nil {
 		return err
@@ -41,7 +46,8 @@ func (r *runner) close(args []string) error {
 	}
 
 	members := map[string]bool{}
-	var started, others []*crew.Member // running terminals baton started, and those it did not
+	var started, others []*crew.Member // running terminals baton started for this crew, and those it did not
+	var moved []string                 // terminals now in another crew: never stopped, never offered to kill
 	for _, n := range c.MemberNames() {
 		m := c.Members[n]
 		if m.Terminal == "" {
@@ -51,9 +57,13 @@ func (r *runner) close(args []string) error {
 		if !crew.Running(r.ctx, r.core, m) {
 			continue
 		}
-		if *stop && m.Cwd != "" {
+		ours, owner := crew.Ours(r.ctx, r.core, c.ID, m)
+		switch {
+		case owner != "":
+			moved = append(moved, fmt.Sprintf("%s (%s, now in crew %s)", m.Name, m.Terminal, owner))
+		case *stop && ours:
 			started = append(started, m)
-		} else {
+		default:
 			others = append(others, m)
 		}
 	}
@@ -62,7 +72,10 @@ func (r *runner) close(args []string) error {
 	slices.SortStableFunc(started, func(a, b *crew.Member) int { return cmpBool(a.Terminal == here, b.Terminal == here) })
 	if len(started) > 0 && !*yes {
 		question := fmt.Sprintf("Stop %s in crew %s (%s)? Their folders and uncommitted work stay.", listMembers(started), c.ID, c.Title)
-		ok, err := r.confirm(question)
+		ok, err := false, errNoPrompt
+		if me == crew.You {
+			ok, err = r.confirm(question) // members are agents: a prompt could hang one, so they must say --yes
+		}
 		if err != nil {
 			return fmt.Errorf("--stop ends %s; nobody can answer a prompt here, so run it again with --yes", listMembers(started))
 		}
@@ -105,6 +118,9 @@ func (r *runner) close(args []string) error {
 				fmt.Fprintln(r.Stdout, "  "+cmd)
 			}
 		}
+	}
+	if len(moved) > 0 {
+		fmt.Fprintf(r.Stdout, "Left running, because they are in another crew now: %s.\n", strings.Join(moved, ", "))
 	}
 	if len(others) > 0 {
 		what := "Left running"

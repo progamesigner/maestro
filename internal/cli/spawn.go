@@ -168,7 +168,8 @@ func (r *runner) remove(args []string) error {
 	}
 	// An agent baton did not start is the person's own: it is unbound and keeps running.
 	running := crew.Running(r.ctx, r.core, m)
-	if running && m.Cwd != "" {
+	ours, owner := crew.Ours(r.ctx, r.core, c.ID, m)
+	if ours {
 		if err := r.core.Kill(r.ctx, m.Terminal); err != nil {
 			return err
 		}
@@ -177,7 +178,9 @@ func (r *runner) remove(args []string) error {
 		return err
 	}
 	fmt.Fprintf(r.Stdout, "Removed %s from crew %s and released its leases.\n", m.Name, c.ID)
-	if running && m.Cwd == "" {
+	if running && owner != "" {
+		fmt.Fprintf(r.Stdout, "Its terminal %s keeps running: it is in crew %s now.\n", m.Terminal, owner)
+	} else if running && !ours {
 		if err := r.core.Label(r.ctx, m.Terminal, map[string]string{crew.LabelCrew: "", crew.LabelMember: "", crew.LabelRole: ""}); err != nil {
 			fmt.Fprintf(r.Stderr, "baton: could not unlabel %s: %v\n", m.Terminal, err)
 		}

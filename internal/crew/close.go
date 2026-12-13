@@ -50,11 +50,12 @@ func (s *Store) Close(ctx context.Context, id, by string) (*Crew, error) {
 }
 
 // LastClosed returns the most recently closed crew that has a member at terminal, else the most recently closed
-// crew on this core. It lets `baton close --cleanup` run again after the crew was closed.
-func (s *Store) LastClosed(ctx context.Context, terminal string) (*Crew, error) {
+// crew on this core; here says whether it was the first kind. It lets `baton close --cleanup` run again after the
+// crew was closed.
+func (s *Store) LastClosed(ctx context.Context, terminal string) (c *Crew, here bool, err error) {
 	ix, _, err := get[index](ctx, s.Core, indexDoc)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	var ids []string
 	for id, e := range ix.Crews {
@@ -85,14 +86,14 @@ func (s *Store) LastClosed(ctx context.Context, terminal string) (*Crew, error) 
 			continue
 		}
 		if c.MemberAt(terminal) != nil {
-			return c, nil
+			return c, true, nil
 		}
 		if newest == nil {
 			newest = c
 		}
 	}
 	if newest == nil {
-		return nil, ErrNoCrew
+		return nil, false, ErrNoCrew
 	}
-	return newest, nil
+	return newest, false, nil
 }

@@ -322,11 +322,18 @@ func undelivered(posts []Post, cur cursors, name string) int {
 
 // Undelivered counts, for each member of c, the posts addressed to it that have not reached it yet.
 func (s *Store) Undelivered(ctx context.Context, c *Crew) (map[string]int, error) {
-	posts, err := s.Posts(ctx, c, 0)
+	cur, _, err := get[cursors](ctx, s.Core, cursorDoc(c.ID))
 	if err != nil {
 		return nil, err
 	}
-	cur, _, err := get[cursors](ctx, s.Core, cursorDoc(c.ID))
+	lowest := -1
+	for name := range c.Members {
+		if lowest < 0 || cur[name] < lowest {
+			lowest = cur[name]
+		}
+	}
+	// Only the segments past the furthest-behind member matter.
+	posts, err := s.tail(ctx, c, max(lowest, 0))
 	if err != nil {
 		return nil, err
 	}

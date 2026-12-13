@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -76,7 +77,15 @@ func TestCloseStopEndsWhatBatonStartedAfterAsking(t *testing.T) {
 
 	h.env["HC_TERMINAL_ID"] = "t2"
 	h.fails("only the lead (pm) or you", "close", "--stop", "--yes")
+	// The lead is an agent: it is never asked, even where a prompt could be answered.
 	h.env["HC_TERMINAL_ID"] = "t1"
+	h.answer = func(string) bool { return true }
+	h.fails("run it again with --yes", "close", "--stop")
+	if len(h.asked) != 0 {
+		t.Fatalf("asked the lead %q", h.asked)
+	}
+	h.env["HC_TERMINAL_ID"] = ""
+	h.answer = nil
 	h.fails("run it again with --yes", "close", "--stop")
 	h.answer = func(string) bool { return false }
 	h.fails("nothing was stopped or closed", "close", "--stop")
@@ -149,4 +158,68 @@ func TestCleanupAfterCloseFindsTheClosedCrew(t *testing.T) {
 		t.Fatalf("cleanup as you said:\n%s", out)
 	}
 	h.fails("no crew is open", "close")
+}
+
+func TestCloseStopSparesATerminalThatNowBelongsToAnotherCrew(t *testing.T) {
+	h := newHarness(t)
+	h.getwd = h.dir
+	a := h.crew()
+	h.repo(true)
+	h.ok("add", "dev", "--agent", "pi", "--spawn")
+	h.ok("add", "qa", "--agent", "pi", "--spawn")
+	dev, qa := h.core.Runs[0].Address, h.core.Runs[1].Address
+	// dev starts crew B from its own terminal, which relabels it.
+	h.env["HC_TERMINAL_ID"] = dev
+	out := h.ok("init", "--title", "Inner", "--lead-self", "--name", "dev", "--agent", "pi", "--no-courier")
+	b := regexp.MustCompile(`Crew ([a-z0-9]{6})`).FindStringSubmatch(out)[1]
+
+	h.env["HC_TERMINAL_ID"] = "t1"
+	out = h.ok("close", "--crew", a, "--stop", "--yes")
+	if got, _ := h.core.Get(t.Context(), dev); got.State != "live" {
+		t.Fatalf("close --stop of crew %s ended %s, the lead of crew %s:\n%s", a, dev, b, out)
+	}
+	if !strings.Contains(out, "dev ("+dev+", now in crew "+b+")") {
+		t.Errorf("close --stop does not say where dev went:\n%s", out)
+	}
+	if got, _ := h.core.Get(t.Context(), qa); got.State != "finished" {
+		t.Errorf("qa, still crew %s's, is %s", a, got.State)
+	}
+}
+
+func TestRemoveSparesATerminalThatNowBelongsToAnotherCrew(t *testing.T) {
+	h := newHarness(t)
+	h.getwd = h.dir
+	a := h.crew()
+	h.repo(true)
+	h.ok("add", "dev", "--agent", "pi", "--spawn")
+	dev := h.core.Runs[0].Address
+	h.env["HC_TERMINAL_ID"] = dev
+	h.ok("init", "--title", "Inner", "--lead-self", "--name", "dev", "--agent", "pi", "--no-courier")
+	h.env["HC_TERMINAL_ID"] = "t1"
+	h.ok("remove", "dev", "--crew", a)
+	if got, _ := h.core.Get(t.Context(), dev); got.State != "live" {
+		t.Fatalf("remove from crew %s ended %s, which leads another crew", a, dev)
+	}
+}
+
+func TestCloseStopAfterCloseNeedsTheCrewUnlessClosedHere(t *testing.T) {
+	h := newHarness(t)
+	h.getwd = h.dir
+	id := h.crew()
+	h.repo(true)
+	h.ok("add", "dev", "--agent", "pi", "--spawn")
+	dev := h.core.Runs[0].Address
+	h.ok("close")
+	h.env["HC_TERMINAL_ID"] = ""
+	h.fails("none closed here; the last crew closed on this core is "+id+" (Checkout); add --crew "+id, "close", "--stop", "--yes")
+	if got, _ := h.core.Get(t.Context(), dev); got.State != "live" {
+		t.Fatal("a guessed --stop ended dev")
+	}
+	if out := h.ok("close", "--cleanup"); !strings.HasPrefix(out, "Crew "+id+" (Checkout) was already closed.") {
+		t.Fatalf("--cleanup alone still guesses: %q", out)
+	}
+	h.env["HC_TERMINAL_ID"] = "t1"
+	if out := h.ok("close", "--stop", "--yes"); !strings.Contains(out, "Stopped dev ("+dev+").") {
+		t.Fatalf("--stop from the closed crew's terminal said:\n%s", out)
+	}
 }

@@ -42,8 +42,10 @@ func System(getenv func(string) string, stdout, stderr io.Writer, executable str
 	return Env{
 		Getenv: getenv, Stdout: stdout, Stderr: stderr, Executable: executable, Now: time.Now, Getwd: os.Getwd,
 		Confirm: func(question string) (bool, error) {
-			if fi, err := os.Stdin.Stat(); err != nil || fi.Mode()&os.ModeCharDevice == 0 {
-				return false, errNoPrompt
+			for _, f := range []*os.File{os.Stdin, os.Stderr} {
+				if fi, err := f.Stat(); err != nil || fi.Mode()&os.ModeCharDevice == 0 {
+					return false, errNoPrompt
+				}
 			}
 			fmt.Fprint(stderr, question+" [y/N] ")
 			line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
