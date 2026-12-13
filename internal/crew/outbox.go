@@ -119,7 +119,7 @@ func opsAfter(ops []Op, after int) []Op {
 			out = append(out, op)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].N < out[j].N })
+	sort.SliceStable(out, func(i, j int) bool { return out[i].N < out[j].N })
 	return out
 }
 
@@ -188,6 +188,9 @@ func (s *Store) Drain(ctx context.Context, c *Crew, machine, member string) (int
 	n := 0
 	var stopped error
 	for _, op := range opsAfter(ops, last.Op) {
+		if op.N <= last.Op {
+			continue // a second op under a number already applied: only the first counts
+		}
 		cur, err := s.Load(ctx, c.ID)
 		if err != nil {
 			stopped = err
