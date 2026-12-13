@@ -4,7 +4,7 @@ This is for people working on `baton`. The README covers how to use it.
 
 ## State in herdr-core documents
 
-The board lives in herdr-core shared documents (`doc.get` and `doc.set`), not in a database file. A document is versioned JSON of at most 1 MiB. A write must carry the version it read, so two writers never overwrite each other silently, and every write emits an event that `hc events --doc` can follow. Maestro needs no daemon of its own, no database file, and no write access outside the agent's working folder.
+The board lives in herdr-core shared documents (`doc.get` and `doc.set`), not in a database file. A document is versioned JSON of at most 1 MiB. A write must carry the version it read, so two writers never overwrite each other silently, and every write emits an event that `hc events --doc` can follow. Maestro needs no daemon of its own and no database file.
 
 One crew uses these documents:
 
