@@ -142,6 +142,29 @@ func TestCloseStopEndsItsOwnTerminalLast(t *testing.T) {
 	}
 }
 
+func TestCloseCleanupStopsACourierThatQuitOnTheClose(t *testing.T) {
+	h := newHarness(t)
+	id := h.crew()
+	h.core.AddTerminal("t7", map[string]string{"maestro.crew": id, "maestro.kind": "courier"})
+	// A real courier ends as soon as it reads the closed crew, which can be before close lists couriers.
+	h.core.AfterSet = func(name string) {
+		if c, err := (&crew.Store{Core: h.core}).Load(context.Background(), id); name == "maestro-"+id && err == nil && c.Closed {
+			h.core.Kill(context.Background(), "t7")
+		}
+	}
+	// The core may refuse to kill a terminal that has already ended; that courier still counts as stopped.
+	h.core.FailKill = func(term string) error {
+		if got, _ := h.core.Get(context.Background(), term); got.State == "finished" {
+			return &hc.Error{Message: "terminal " + term + " has finished", Kind: "finished"}
+		}
+		return nil
+	}
+	out, errs, code := h.run("close", "--cleanup")
+	if code != 0 || !strings.Contains(out, "Stopped courier t7.") || errs != "" {
+		t.Fatalf("close --cleanup lost the courier that quit on the close: %d\n%s\n%s", code, out, errs)
+	}
+}
+
 func TestCleanupAfterCloseFindsTheClosedCrew(t *testing.T) {
 	h := newHarness(t)
 	old := h.crew()

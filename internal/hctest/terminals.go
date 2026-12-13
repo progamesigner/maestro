@@ -135,6 +135,11 @@ func (c *Core) Run(_ context.Context, spec hc.RunSpec) (hc.Terminal, error) {
 }
 
 func (c *Core) Kill(_ context.Context, terminal string) error {
+	if fail := c.FailKill; fail != nil {
+		if err := fail(terminal); err != nil {
+			return err
+		}
+	}
 	c.mu.Lock()
 	c.init()
 	t, ok := c.terms[terminal]
