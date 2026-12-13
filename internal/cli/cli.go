@@ -37,7 +37,8 @@ func System(getenv func(string) string, stdout, stderr io.Writer, executable str
 		Getenv: getenv, Stdout: stdout, Stderr: stderr, Executable: executable, Now: time.Now, Getwd: os.Getwd,
 		Dial: func(ctx context.Context, on string) (hc.Full, func(), error) {
 			bin := getenv("BATON_HC")
-			c, err := hc.Dial(ctx, bin, on)
+			// hc connect outlives Ctrl-C, so a delivery can still commit and release its claim; close ends it.
+			c, err := hc.Dial(context.WithoutCancel(ctx), bin, on)
 			if err != nil {
 				return nil, nil, err
 			}
