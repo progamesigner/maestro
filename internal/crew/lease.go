@@ -111,7 +111,7 @@ func (c *Crew) heldByOther(member, glob string, now time.Time) error {
 	g := cleanPath(glob)
 	for _, o := range c.Live(now) {
 		if o.Glob == g && o.Member != member {
-			return fmt.Errorf("%s holds %s until %s", o.Member, o.Glob, o.Expires.Local().Format("15:04"))
+			return fmt.Errorf("%s holds %s until %s; ask: baton cue \"@%[1]s may I take %[2]s?\"", o.Member, o.Glob, o.Expires.Local().Format("15:04"))
 		}
 	}
 	return nil

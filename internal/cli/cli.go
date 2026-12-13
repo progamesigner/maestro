@@ -329,14 +329,25 @@ func (r *runner) cue(args []string, prefix string) error {
 	if err != nil {
 		return err
 	}
+	r.reportPost(p, r.st.Notify(r.ctx, c, p))
+	return nil
+}
+
+// reportPost says where a new post went: delivered now, or waiting, and why, with the way out for an ended terminal.
+func (r *runner) reportPost(p crew.Post, ds []crew.Delivery) {
 	var sent, queued []string
-	for _, d := range r.st.Notify(r.ctx, c, p) {
+	busy := false
+	for _, d := range ds {
+		var e *hc.Error
 		switch {
 		case d.Posts > 0:
 			sent = append(sent, d.Member)
+		case errors.As(d.Err, &e) && (e.Kind == "finished" || e.Kind == "not_found"):
+			queued = append(queued, fmt.Sprintf("%s (its terminal has ended; baton revive %[1]s)", d.Member))
 		case d.Err != nil:
 			queued = append(queued, fmt.Sprintf("%s (%v)", d.Member, d.Err))
 		default:
+			busy = busy || d.Status != ""
 			queued = append(queued, fmt.Sprintf("%s (%s)", d.Member, orNone(d.Status)))
 		}
 	}
@@ -346,9 +357,11 @@ func (r *runner) cue(args []string, prefix string) error {
 	}
 	if len(queued) > 0 {
 		fmt.Fprintf(r.Stdout, " Waiting: %s.", strings.Join(queued, ", "))
+		if busy {
+			fmt.Fprint(r.Stdout, " The courier delivers it once they are idle.")
+		}
 	}
 	fmt.Fprintln(r.Stdout)
-	return nil
 }
 
 func orNone(s string) string {
