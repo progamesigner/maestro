@@ -85,7 +85,7 @@ The lead has a baton mark next to its name. A member with undelivered posts show
 
 - No crew: a short explanation, "Start a crew", and two starting shapes: "Pair" (a lead and an implementer) and "Trio" (lead, implementer, reviewer). When an agent leads, the panel runs one `baton init --shape pair|trio --title T --goal G --agent-lead A --agent-impl A [--agent-review A] --json`, which starts the agents and posts the goal to the lead; the goal is required then. When you lead, it runs `baton init` and then `baton add … --spawn` for each member, and the goal is optional.
 - Several crews: a switcher in the header.
-- `baton` missing or the core unreachable: one line saying which, with the command that fixes it. The panel never shows a stack trace.
+- `baton` missing or the core unreachable: one line saying which, with the command that fixes it. The panel never shows a stack trace. A missing `baton` fails to start. Any other failure exits 1 with `baton: …` on stderr, the core included; there is no separate exit code, so the panel shows that line and suggests `baton doctor`.
 
 ## The contract with baton
 
@@ -104,6 +104,8 @@ baton cue / tutti / pass / task / add / kill / revive …  every action
 ```
 
 The panel loop: snapshot, then `wait --changed <token>`, then snapshot again. When `wait` times out (exit 3), the panel also takes a fresh snapshot rather than waiting again on the same token, because some changes come from time alone: an idle member passing 5 minutes, or a lease expiring. Actions run `baton` and then take a fresh snapshot at once.
+
+Without `--crew`, `snapshot` and `wait --changed` pick this terminal's crew, else the newest open crew, even when several are open. With no crew open, the token is the index token, so `wait --changed` wakes when a crew starts.
 
 ### Snapshot format (version 1)
 

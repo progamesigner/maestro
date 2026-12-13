@@ -1,0 +1,42 @@
+# Maestro design notes
+
+This is for people working on `baton`. The README covers how to use it.
+
+## State in herdr-core documents
+
+The board lives in herdr-core shared documents (`doc.get` and `doc.set`), not in a database file. A document is versioned JSON of at most 1 MiB. A write must carry the version it read, so two writers never overwrite each other silently, and every write emits an event that `hc events --doc` can follow. Maestro needs no daemon of its own and no database file.
+
+One crew uses these documents:
+
+| Document | Holds |
+| --- | --- |
+| `maestro-index` | The crews on this core, with their title and whether each is closed |
+| `maestro-<id>` | Goal, members, lead, tasks and leases |
+| `maestro-<id>-log-0001`, `-0002`, … | Posts, at most 200 posts or 512 KB per segment |
+| `maestro-<id>-att-<key>` | The full body of a long post; the key is random |
+| `maestro-<id>-cur` | How far delivery has got for each member |
+| `maestro-<id>-out-<member>` | A remote member's outbox |
+| `maestro-<id>-mirror` | On the hub: which version of each document was copied to each machine |
+| `maestro-<id>-applied` | On the hub: the last outbox op applied from each remote member, and the ones that failed |
+
+Splitting the log keeps each write small: a new post rewrites only the last segment.
+
+Member status is not stored. herdr-core already knows whether each agent is idle, working, done or blocked (OSC 7501), and Maestro reads it from there.
+
+## Delivery
+
+A post is written by reading the last segment, assigning the next sequence number and writing the segment back with the version it read, retrying on conflict. The writer then tries to deliver to each recipient that is idle or done, and the courier delivers the rest when they become idle or done. Both move the member's cursor with a versioned write before typing, so a post is delivered once even when they race; a failed send moves the cursor back.
+
+`hc events` cannot follow another machine's documents. That is why the hub collects a remote outbox with `baton outbox wait`, which blocks on the remote core's document events, run through `machine.exec` on the existing SSH line.
+
+## Lease hooks: details
+
+- The `pre-commit` hook runs `baton lease check --staged`, which reads the staged paths (`git diff --cached --name-only -z`). A shared checkout shares one index, so one agent can stage another's files; the hook checks every staged path, not only the ones the committer edited.
+- The `pre-push` hook runs `baton lease check --push`. It reads the refs git is about to push from standard input and lists the files changed by the commits the remote does not have yet. For a new branch that is the commits no remote branch has; deleting a branch pushes nothing. The first push from a clone with no remote-tracking branches at all checks every commit in its history. The check uses the leases held at push time, not those held when the commits were made.
+- An existing `pre-commit` or `pre-push` hook is kept: `baton` renames it to `pre-commit.maestro-prev` or `pre-push.maestro-prev` and calls it first, with the same arguments and standard input. If `core.hooksPath` is set (Husky and similar tools), `baton hook install` prints the lines to add to those hooks instead of changing them.
+- Worktrees share the repository's hooks folder, so one install covers every worktree. In `worktree` mode the check passes, because each member commits only its own tree.
+- The Claude Code hook (`--claude`) is a `PreToolUse` hook for `Edit`, `Write`, `MultiEdit` and `NotebookEdit` in the repository's `.claude/settings.local.json`. It merges into the file and never writes `settings.json`. `baton lease check --tool` reads the hook input, takes `tool_input.file_path` (or `notebook_path`), makes it relative to the root of the repository that holds the file, and blocks the call with exit 2 and the reason on standard error. It only checks files in the repository that installed it. If `baton` creates `settings.local.json`, it adds the file to `.git/info/exclude`, because the file holds the path to `baton`. `baton hook uninstall --claude` removes only its own entry, even if the file is then `{}`.
+
+## Talking to herdr-core
+
+`baton` starts `hc connect`, which speaks JSON-RPC on standard input and output, so it does not depend on the core's socket protocol. Unit tests run against an in-memory fake of the core (`internal/hctest`). End-to-end checks run a real core in its own `HC_SESSION` with scratch XDG paths, so they never touch your running session; stop that core with `hc server stop` when done.
