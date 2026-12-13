@@ -213,10 +213,19 @@ func machineFix(machine string, err error) string {
 	switch {
 	case strings.Contains(msg, "needs_login") || (he != nil && he.Kind == "needs_login"):
 		return "hc machine login " + machine
-	case (he != nil && he.Kind == "not_found") || strings.Contains(msg, "unknown") || strings.Contains(msg, "no machine"):
+	case (he != nil && he.Kind == "not_found") || strings.Contains(msg, "unknown machine") ||
+		strings.Contains(msg, "machine "+strings.ToLower(machine)+" is unknown") || strings.Contains(msg, "no machine"):
 		return "hc machine add " + machine
 	}
 	return "hc machine ls"
+}
+
+// restartFix is the fix for a core that runs but stopped answering; its programs stay alive across a restart.
+func (d *doctorRun) restartFix() string {
+	if hub := d.Getenv("MAESTRO_HUB"); hub != "" {
+		return "on " + hub + ": hc server restart"
+	}
+	return "hc server restart"
 }
 
 // checkCore dials the core and reads the crew index, giving up after probeTimeout. The returned close func also
@@ -236,10 +245,8 @@ func (d *doctorRun) checkCore() (hc.Full, func(), check) {
 	if _, err := bounded(d, func() (hc.Doc, error) { return core.DocGet(d.ctx, "maestro-index") }); err != nil {
 		c.State, c.Detail = checkFail, "herdr-core does not answer: "+err.Error()
 		switch {
-		case d.dead && hub != "":
-			c.Fix = "on " + hub + ": hc server restart"
 		case d.dead:
-			c.Fix = "hc server restart" // the core runs but does not answer; its programs stay alive
+			c.Fix = d.restartFix()
 		case hub != "":
 			c.Fix = machineFix(hub, err)
 		default:
@@ -328,7 +335,7 @@ func (d *doctorRun) checkCrew(id string) []check {
 	case errors.Is(err, crew.ErrNoCrew):
 		return []check{{Name: "crew", State: checkOK, Detail: "no crew is open"}}
 	case d.dead:
-		return []check{{Name: "crew", State: checkFail, Detail: "herdr-core stopped answering: " + err.Error(), Fix: "hc server restart"}}
+		return []check{{Name: "crew", State: checkFail, Detail: "herdr-core stopped answering: " + err.Error(), Fix: d.restartFix()}}
 	case err != nil:
 		return []check{{Name: "crew", State: checkWarn, Detail: err.Error(), Fix: "baton doctor --crew ID"}}
 	}
@@ -343,6 +350,13 @@ func (d *doctorRun) checkCrew(id string) []check {
 		if m := cr.Members[n]; m.On != "" && !slices.Contains(machines, m.On) {
 			machines = append(machines, m.On)
 		}
+	}
+	if hub := d.Getenv("MAESTRO_HUB"); hub != "" {
+		// machine.exec runs from this core, but members' machines and folders are the hub's.
+		for _, m := range machines {
+			out = append(out, check{Name: "remote " + m, State: checkWarn, Detail: "not checked from here: the hub reaches " + m, Fix: "on " + hub + ": baton doctor"})
+		}
+		return append(out, check{Name: "hooks", State: checkWarn, Detail: "not checked from here: shared members work on " + hub, Fix: "on " + hub + ": baton doctor"})
 	}
 	for _, m := range machines {
 		out = append(out, d.checkRemote(m))
@@ -359,6 +373,8 @@ func (d *doctorRun) checkCourier(id string) check {
 	}
 	live, err := bounded(d, func() ([]hc.Terminal, error) { return crew.Couriers(d.ctx, d.core, id) })
 	switch {
+	case d.dead:
+		c.State, c.Detail, c.Fix = checkFail, "herdr-core stopped answering: "+err.Error(), d.restartFix()
 	case err != nil:
 		c.State, c.Detail = checkFail, "cannot list terminals: "+err.Error()
 	case len(live) == 0:
@@ -391,10 +407,12 @@ func (d *doctorRun) checkMember(m *crew.Member) check {
 	switch {
 	case he != nil && he.Kind == "not_found":
 		c.State, c.Detail = checkFail, addr+" is gone: "+err.Error()
+	case d.dead:
+		c.State, c.Detail, c.Fix = checkFail, "cannot check "+addr+": herdr-core stopped answering: "+err.Error(), d.restartFix()
 	case err != nil:
 		// An unreachable machine is not a gone terminal: reviving now could start a second copy later.
 		c.State, c.Detail, c.Fix = checkWarn, "cannot check "+addr+": "+err.Error(), ""
-		if mach := crew.MachineOf(addr); mach != "" && !d.dead {
+		if mach := crew.MachineOf(addr); mach != "" {
 			c.Fix = "hc machine ls"
 		}
 	case t.State != "live":
@@ -500,7 +518,7 @@ func (d *doctorRun) checkHooks(cr *crew.Crew) []check {
 	}
 	for _, mach := range remote {
 		out = append(out, check{Name: "hooks " + mach, State: checkWarn,
-			Detail: "not checked: shared members on " + mach + " commit there", Fix: "on " + mach + ": baton doctor"})
+			Detail: "shared mode works only on the hub; give members on " + mach + " worktree or readonly mode"})
 	}
 	return out
 }
