@@ -52,20 +52,29 @@ func (o shapeOpts) given() bool {
 	return false
 }
 
-// initShape starts a crew of new agents. It checks every agent before it starts anything; if a member fails
+// initShape starts a crew of new agents. Once they all run, it returns them even when a later step fails. It checks every agent before it starts anything; if a member fails
 // to start, it ends the members it started and closes the crew.
-func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) error {
+func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) (initDone, error) {
+	var done initDone
 	base, ok := shapes[*o.name]
 	if !ok {
-		return fmt.Errorf("shape %q: use pair or trio", *o.name)
+		return done, fmt.Errorf("shape %q: use pair or trio", *o.name)
+	}
+	var missing []string
+	if title == "" {
+		missing = append(missing, "--title")
 	}
 	if goal == "" {
-		return errors.New("--shape needs --goal; the lead's first post carries it")
+		missing = append(missing, "--goal (the lead's first post carries it)")
+	}
+	if len(missing) > 0 {
+		return done, fmt.Errorf(`--shape %s needs %s; for example: baton init --shape %[1]s --title "Checkout revamp" --goal "Ship the cart behind a flag"`,
+			*o.name, strings.Join(missing, " and "))
 	}
 	plan := make([]crew.Member, len(base))
 	copy(plan, base)
 	if len(plan) < 3 && *o.agents["review"] != "" {
-		return errors.New("a pair has no reviewer; use --shape trio")
+		return done, errors.New("a pair has no reviewer; use --shape trio")
 	}
 	for i := range plan {
 		if a := *o.agents[plan[i].Name]; a != "" {
@@ -74,19 +83,19 @@ func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) erro
 	}
 	for _, m := range plan {
 		if _, err := crew.AgentArgv(m.Agent, "", ""); err != nil {
-			return err
+			return done, err
 		}
 	}
 	cwd, err := r.abs(*o.cwd)
 	if err != nil {
-		return err
+		return done, err
 	}
 	if info, err := os.Stat(cwd); err != nil || !info.IsDir() {
-		return fmt.Errorf("--cwd %s is not a folder here", cwd)
+		return done, fmt.Errorf("--cwd %s is not a folder here", cwd)
 	}
 	c, err := r.st.Init(r.ctx, title, goal, crew.You, nil)
 	if err != nil {
-		return err
+		return done, err
 	}
 	lead := plan[0].Name
 	briefs := *c
@@ -101,15 +110,16 @@ func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) erro
 			}
 		}
 		if err != nil {
-			return r.abandon(c, started, m.Name, err)
+			return done, r.abandon(c, started, m.Name, err)
 		}
 	}
-	fmt.Fprintf(r.Stdout, "Crew %s (%s) started as a %s; %s leads it.\n", c.ID, c.Title, *o.name, lead)
+	fmt.Fprintf(r.Stdout, "Crew %s (%s) started as a %s, led by %s.\n", c.ID, c.Title, *o.name, lead)
+	done = initDone{id: c.ID, title: c.Title, lead: lead, members: started}
 	if !noCourier {
-		r.launchCourier(c.ID)
+		done.courier = r.launchCourier(c.ID)
 	}
 	if c, err = r.st.Load(r.ctx, c.ID); err != nil {
-		return err
+		return done, fmt.Errorf("crew %s runs, but reading it back for the goal post failed: %w", done.id, err)
 	}
 	var roster []string
 	for _, m := range started[1:] {
@@ -120,11 +130,13 @@ func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) erro
 		lead, goal, strings.Join(roster, ", "))
 	p, err := r.st.Post(r.ctx, c, crew.You, text)
 	if err != nil {
-		return fmt.Errorf("the crew runs, but the goal post to %s failed: %w", lead, err)
+		return done, fmt.Errorf("crew %s runs, but the goal post to %s failed: %w", done.id, lead, err)
 	}
 	r.st.Notify(r.ctx, c, p)
 	fmt.Fprintf(r.Stdout, "Posted the goal to %s (#%d).\n", lead, p.Seq)
-	return nil
+	fmt.Fprintf(r.Stdout, "Next: baton status to watch the crew, baton log to read the board, hc attach %s to see %s work.\n",
+		r.hcAddr(started[0].Terminal), lead)
+	return done, nil
 }
 
 // abandon undoes a shape that failed while starting member name: it ends the members started so far and closes the crew.

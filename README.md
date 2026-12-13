@@ -50,6 +50,8 @@ A post longer than 600 bytes is stored in full in `maestro-<id>-att-<seq>`. The 
 
 This keeps terminals readable, avoids pasting kilobytes into a prompt, and lets the agent read the body when it is ready. `baton read 123` prints the whole post.
 
+To follow the board from a plain terminal, `baton log` prints the newest 50 posts, one line each and oldest first: `#12 10:41 pm -> engineer: the cart is yours`. A long post ends with `[long, 4.2 KB: baton read 123]`. `--from`, `--to` (which counts `@all`; `--to all` shows only `@all` posts; a removed member's name still filters, with a note, but leaves out `@all` posts), `--since`, `--grep` and `-n` narrow it, and a post from another day shows its date, and `--json` prints the posts as `baton read --json` does. It reads only the log segments it shows.
+
 ## Leading the crew
 
 - An agent starts a crew and leads it: `baton init --lead-self --title "Checkout revamp"`.
@@ -90,7 +92,7 @@ A crew lives on one core, its hub: the machine where it was created. Members can
 - The hub starts remote members with `hc run --on <machine>` and delivers to them at `<machine>/t7`.
 - A remote member writes to the hub directly when its own machine has the hub added (`MAESTRO_HUB=<name>`, then `doc.set` with `on`).
 - When it cannot reach the hub, which is common for a laptop that the hub reaches over SSH but not the other way round, `baton` writes to an outbox document on the member's own core. The hub's courier collects it by running `baton outbox wait` on that machine through `hc exec --on`. That call blocks on the remote core's document events and returns when the outbox changes, so the hub waits on the existing SSH line instead of polling.
-- In that case the hub also copies the crew document, the log, long posts and the cursors to the member's core under the same names, sending only what changed, so `baton read` and `baton status` there read a local copy. The hub starts such a member with `MAESTRO_OUTBOX=1` and `MAESTRO_MEMBER`; then `cue`, `tutti`, `lease`, `unlease` and `pass` print "Queued #n for the hub" and the hub applies each op once, in order, even if it crashes halfway. An op the hub refuses, such as a lease someone else took first, is recorded and typed into the member's terminal.
+- In that case the hub also copies the crew document, the log, long posts and the cursors to the member's core under the same names, sending only what changed, so `baton read` and `baton status` there read a local copy. The hub starts such a member with `MAESTRO_OUTBOX=1` and `MAESTRO_MEMBER`; then `cue`, `tutti`, `lease`, `unlease`, `pass` and `task add|claim|done|drop` print "Queued #n for the hub" and the hub applies each op once, in order, even if it crashes halfway. An op the hub refuses, such as a lease someone else took first, is recorded and typed into the member's terminal.
 - Remote members cannot share a checkout with the hub, so they use `worktree` or `readonly` mode. Leases still apply, and the hooks run on each machine.
 - The panel can run on any machine that has the hub added; it reads with `on`.
 
@@ -101,12 +103,13 @@ A crew lives on one core, its hub: the machine where it was created. Members can
 Commands marked * are not built yet.
 
 ```text
-baton init --title T [--goal G] [--lead-self --name N --agent A]
-baton init --shape pair|trio --title T --goal G [--agent-lead A] [--agent-impl A] [--agent-review A] [--cwd DIR]
+baton init --title T [--goal G] [--lead-self --name N --agent A] [--json]
+baton init --shape pair|trio --title T --goal G [--agent-lead A] [--agent-impl A] [--agent-review A] [--cwd DIR] [--json]
 baton add NAME --agent A [--role R] [--mode shared|worktree|readonly] [--terminal T]
 baton add NAME --agent A --spawn [--cwd DIR] [--on MACHINE] [--model M]
 baton cue "@a @b text"        baton tutti "text"
 baton read [N] [--me] [--since N] [--json]
+baton log [--from NAME] [--to NAME] [--since N] [--grep TEXT] [-n 50] [--json]
 baton status                  baton pass NAME
 baton lease GLOB [--ttl D]    baton unlease [GLOB]
 baton hook install|uninstall [--claude]
@@ -116,14 +119,19 @@ baton courier                 baton outbox wait
 baton task add|claim|done|drop|list    baton snapshot [--json]
 baton diff NAME [--stat]      baton kill NAME [--force]
 baton revive NAME             baton remove NAME
+baton peek NAME [--lines N] [--json]
 baton close [--cleanup]
 ```
 
 Every command takes `--crew ID`. Without it, `baton` uses `MAESTRO_CREW`, then the crew whose member runs in this terminal, then the only open crew. It acts as `MAESTRO_MEMBER`, else the member at this terminal, else you. Agents learn the commands from their first brief and from `baton help`. Maestro does not write to any agent's own configuration (`~/.claude`, `~/.codex`, `~/.gemini` and so on).
 
+`baton init --json` prints one JSON object on stdout: `{crew, title, lead, members, courier}`. Warnings go to stderr, such as a courier that did not start or a terminal that could not be labeled, so read stderr as well. If a step fails after the agents are running, the JSON is still printed and the exit code is non-zero.
+
 ## The panel
 
-Narrow, it docks as a sidebar with tabs: Crew, Board, Tasks. Wide, it shows three columns: members on the left, the board in the middle, and the selected member's terminal preview, tasks and diff on the right. A member blocked on a prompt raises a "waiting for you" banner that jumps to its terminal.
+Open it from the command palette (any "Maestro:" command) or with `herdr-app do pane.split --direction right --mod maestro`.
+
+It puts what needs you first: blocked agents, posts to you, idle members and ended terminals, each one step from its action. Below that are the crew with each member's status and the board, where `@name …` posts to members. Under 640 px it is one column. Wider, it shows three columns: needs you and the crew, the board, and the selected member's terminal preview, task, leases and diff. With no crew open, it offers to start a pair or a trio. `?` lists the keys. [docs/panel.md](docs/panel.md) has the design and the snapshot contract it reads.
 
 ## Install
 
@@ -157,8 +165,10 @@ It runs `uname -sm` there through `hc` and picks the matching build. It then wri
 
 ```sh
 CGO_ENABLED=0 go build ./cmd/baton
-go test ./...
+make test       # go vet, go test -race, and the panel's node tests
 ```
+
+The panel's own tests run with `node --test 'mod/test/*.test.js'`. `mod/dev/fake-baton` stands in for `baton` while you work on the panel: link it as `mods/maestro/bin/baton`, then `fake-baton use busy|needs|longpost|overflow|hostile|empty` picks a fixture, and `fake-baton log` lists the actions the panel ran.
 
 `baton` talks to herdr-core by starting `hc connect`, which speaks JSON-RPC on standard input and output, so it does not depend on the core's socket protocol. Unit tests run against an in-memory fake of the core. End-to-end checks run a real core in its own `HC_SESSION` with scratch XDG paths, so they never touch your running session; stop that core with `hc server stop` when done.
 

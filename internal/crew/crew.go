@@ -292,7 +292,7 @@ func (s *Store) Resolve(ctx context.Context, id, terminal string) (*Crew, error)
 }
 
 // ErrNoCrew means no crew is open on this core.
-var ErrNoCrew = errors.New("no crew is open; start one with baton init")
+var ErrNoCrew = errors.New(`no crew is open; start one with: baton init --shape trio --title "T" --goal "G"`)
 
 func checkMember(m *Member) error {
 	if !namePattern.MatchString(m.Name) || m.Name == You || m.Name == "all" {

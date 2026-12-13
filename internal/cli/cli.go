@@ -56,28 +56,43 @@ func System(getenv func(string) string, stdout, stderr io.Writer, executable str
 
 const usage = `baton leads a Maestro crew of coding agents in herdr.
 
-  baton init --title T [--goal G] [--lead-self --name N --agent A]
-  baton init --shape pair|trio --title T --goal G [--agent-lead A] [--agent-impl A] [--agent-review A] [--cwd DIR]
+Start here:
+  baton init --shape trio --title "Checkout revamp" --goal "Ship the cart behind a flag"
+  baton status                 then watch the crew; baton log shows the board
+
+Start a crew and its members:
+  baton init --title T [--goal G] [--lead-self --name N --agent A] [--json]
+  baton init --shape pair|trio --title T --goal G [--agent-lead A] [--agent-impl A] [--agent-review A] [--cwd DIR] [--json]
   baton add NAME --agent A [--role R] [--mode shared|worktree|readonly] [--terminal T]
   baton add NAME --agent A --spawn [--cwd DIR] [--on MACHINE] [--model M]   start a new agent
+  baton pass NAME              hand the lead to NAME (or you)
+
+Talk and read:
+  baton cue "@name text"       post to members; @all or @you work too
+  baton tutti "text"           post to everyone
+  baton log [--from NAME] [--to NAME] [--since N] [--grep TEXT] [-n 50] [--json]   the board, one line a post
+  baton read [N] [--me] [--since N] [--json]   one post in full, or every post
+  baton wait [--since N] [--me] [--timeout 10m]   block until new posts arrive; exit 3 on timeout
+
+Watch and steer members:
+  baton status                 members, their status, the lead and leases
+  baton diff NAME [--stat]     what a member changed in its folder
+  baton peek NAME [--lines 40] [--json]   a member's recent screen (at most 2000 lines)
   baton kill NAME [--force]    end a member's terminal; it stays in the crew
   baton revive NAME            start a killed member again
   baton remove NAME            drop a member; end its terminal if baton started it
-  baton diff NAME [--stat]     what a member changed in its folder
-  baton cue "@name text"       post to members; @all or @you work too
-  baton tutti "text"           post to everyone
-  baton read [N] [--me] [--since N] [--json]
-  baton status                 members, their status, the lead and leases
-  baton pass NAME              hand the lead to NAME (or you)
+
+Work:
+  baton task add "title" [--to NAME] | claim N | done N [--note T] | drop N | list [--json]
   baton lease GLOB [--ttl 1h]  reserve paths in a shared checkout
   baton unlease [GLOB]         drop one lease, or all of yours
-  baton lease check --staged|--push|--tool   used by the git and Claude Code hooks
   baton hook install|uninstall [--claude]   git hooks, or with --claude the Claude Code hook
-  baton task add "title" [--to NAME] | claim N | done N [--note T] | drop N | list [--json]
-  baton snapshot [--json] [--posts 100]   what the panel shows
   baton close [--cleanup]      close the crew; --cleanup stops its courier
-  baton wait [--since N] [--me] [--timeout 10m]   block until new posts arrive; exit 3 on timeout
+
+Used by the panel, hooks and other machines:
+  baton snapshot [--json] [--posts 100]   what the panel shows
   baton wait --changed TOKEN [--timeout 25s]      block until the snapshot token moves
+  baton lease check --staged|--push|--tool   used by the git and Claude Code hooks
   baton courier                delivers posts as members become idle; baton init starts one
   baton outbox wait --crew ID --member NAME --after N [--timeout 25s]   the hub collects a remote outbox
   baton mod install [--dir D] [--link] [--from MOD]  install the herdr-app mod
@@ -210,9 +225,14 @@ func (r *runner) init(args []string) error {
 	agent := fs.String("agent", "", "your agent with --lead-self (claude, codex, agy, pi…)")
 	role := fs.String("role", "lead", "your role with --lead-self")
 	noCourier := fs.Bool("no-courier", false, "do not start a courier terminal")
+	asJSON := fs.Bool("json", false, "print only one JSON object describing the new crew")
 	sh := shapeFlags(fs)
 	if _, err := parse(fs, args); err != nil {
 		return err
+	}
+	out := r.Stdout
+	if *asJSON {
+		r.Stdout = io.Discard // the JSON object is the only output
 	}
 	if *sh.name != "" {
 		if *self {
@@ -227,7 +247,14 @@ func (r *runner) init(args []string) error {
 		if len(selfOnly) > 0 {
 			return fmt.Errorf("%s go with --lead-self; with --shape use --agent-lead, --agent-impl and --agent-review", strings.Join(selfOnly, ", "))
 		}
-		return r.initShape(*title, *goal, sh, *noCourier)
+		done, err := r.initShape(*title, *goal, sh, *noCourier)
+		if *asJSON && done.id != "" {
+			// Agents run, so stdout names the crew even when a later step failed.
+			if perr := printInit(out, done); err == nil {
+				err = perr
+			}
+		}
+		return err
 	}
 	if sh.given() {
 		return errors.New("--agent-lead, --agent-impl, --agent-review and --cwd need --shape")
@@ -251,12 +278,48 @@ func (r *runner) init(args []string) error {
 			fmt.Fprintln(r.Stderr, "baton: could not label your terminal:", err)
 		}
 	}
-	fmt.Fprintf(r.Stdout, "Crew %s (%s) started; %s leads it.\n", c.ID, c.Title, c.Lead)
+	fmt.Fprintf(r.Stdout, "Crew %s (%s) started, led by %s.\n", c.ID, c.Title, c.Lead)
+	done := initDone{id: c.ID, title: c.Title, lead: c.Lead}
+	if first != nil {
+		done.members = []crew.Member{*c.Members[first.Name]}
+	}
 	if !*noCourier {
-		r.launchCourier(c.ID)
+		done.courier = r.launchCourier(c.ID)
 	}
 	fmt.Fprintf(r.Stdout, "Add members with: baton add NAME --agent claude --terminal t7\n")
+	if *asJSON {
+		return printInit(out, done)
+	}
 	return nil
+}
+
+// initDone is what baton init started: the crew, its members in start order and its courier terminal.
+type initDone struct {
+	id, title, lead, courier string
+	members                  []crew.Member
+}
+
+type initMember struct {
+	Name     string `json:"name"`
+	Agent    string `json:"agent"`
+	Role     string `json:"role"`
+	Mode     string `json:"mode"`
+	Terminal string `json:"terminal"`
+}
+
+// printInit writes `baton init --json`: {crew, title, lead, members, courier}.
+func printInit(w io.Writer, d initDone) error {
+	members := []initMember{}
+	for _, m := range d.members {
+		members = append(members, initMember{m.Name, m.Agent, m.Role, m.Mode, m.Terminal})
+	}
+	return json.NewEncoder(w).Encode(struct {
+		Crew    string       `json:"crew"`
+		Title   string       `json:"title"`
+		Lead    string       `json:"lead"`
+		Members []initMember `json:"members"`
+		Courier string       `json:"courier"`
+	}{d.id, d.title, d.lead, members, d.courier})
 }
 
 func (r *runner) add(args []string) error {
@@ -315,18 +378,32 @@ func (r *runner) cue(args []string, prefix string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(r.Stdout, "Posted #%d.%s\n", p.Seq, deliveryNote(p, r.st.Notify(r.ctx, c, p)))
+	r.reportPost(c, p, r.st.Notify(r.ctx, c, p))
 	return nil
 }
 
+// reportPost says what became of a new post for each recipient and, when some wait until idle, who will
+// deliver it then.
+func (r *runner) reportPost(c *crew.Crew, p crew.Post, ds []crew.Delivery) {
+	fmt.Fprintf(r.Stdout, "Posted #%d.%s\n", p.Seq, deliveryNote(p, ds, func() string {
+		if live, err := crew.Couriers(r.ctx, r.core, c.ID); err == nil && len(live) > 0 {
+			return " The courier delivers it once they are idle."
+		}
+		return " No courier runs, so send it again once they are idle, or start one: baton courier."
+	}))
+}
+
 // deliveryNote says what became of a new post for each recipient, in the order Delivered, Already delivered,
-// Queued behind another delivery, Queued until idle, Waiting.
-func deliveryNote(p crew.Post, ds []crew.Delivery) string {
+// Queued behind another delivery, Queued until idle (followed by idleHint), Waiting.
+func deliveryNote(p crew.Post, ds []crew.Delivery, idleHint func() string) string {
 	var sent, already, behind, busy, waiting []string
 	for _, d := range ds {
+		var e *hc.Error
 		switch {
 		case d.Posts > 0 && d.Cursor >= p.Seq:
 			sent = append(sent, d.Member)
+		case errors.As(d.Err, &e) && (e.Kind == "finished" || e.Kind == "not_found"):
+			waiting = append(waiting, fmt.Sprintf("%s (its terminal has ended; baton revive %[1]s)", d.Member))
 		case d.Err != nil:
 			waiting = append(waiting, fmt.Sprintf("%s (%v)", d.Member, d.Err))
 		case d.Cursor >= p.Seq:
@@ -344,15 +421,19 @@ func deliveryNote(p crew.Post, ds []crew.Delivery) string {
 		head string
 		who  []string
 		tail string
+		then func() string
 	}{
-		{" Delivered to ", sent, "."},
-		{" Already delivered to ", already, " by the courier or another baton."},
-		{" Queued behind another delivery: ", behind, "."},
-		{" Queued until idle: ", busy, "."},
-		{" Waiting: ", waiting, "."},
+		{" Delivered to ", sent, ".", nil},
+		{" Already delivered to ", already, " by the courier or another baton.", nil},
+		{" Queued behind another delivery: ", behind, ".", nil},
+		{" Queued until idle: ", busy, ".", idleHint},
+		{" Waiting: ", waiting, ".", nil},
 	} {
 		if len(part.who) > 0 {
 			b.WriteString(part.head + strings.Join(part.who, ", ") + part.tail)
+			if part.then != nil {
+				b.WriteString(part.then())
+			}
 		}
 	}
 	return b.String()
@@ -391,7 +472,7 @@ func (r *runner) read(args []string) error {
 			p.Text, p.Att = full, ""
 			return json.NewEncoder(r.Stdout).Encode(p)
 		}
-		fmt.Fprintf(r.Stdout, "#%d from %s to %s, %s\n\n%s\n", p.Seq, p.From, strings.Join(p.To, ", "), p.At.Local().Format("15:04"), full)
+		fmt.Fprintf(r.Stdout, "#%d from %s to %s, %s\n\n%s\n", p.Seq, p.From, strings.Join(p.To, ", "), clock(p.At, r.now()), full)
 		return nil
 	}
 	posts, err := r.st.Posts(r.ctx, c, *since)
@@ -412,7 +493,7 @@ func (r *runner) read(args []string) error {
 		return json.NewEncoder(r.Stdout).Encode(out)
 	}
 	for _, p := range out {
-		fmt.Fprintf(r.Stdout, "%s  %s\n", p.At.Local().Format("15:04"), p.Line())
+		fmt.Fprintf(r.Stdout, "%s  %s\n", clock(p.At, r.now()), p.Line())
 	}
 	return nil
 }
@@ -431,8 +512,15 @@ func (r *runner) status(args []string) error {
 		fmt.Fprintf(r.Stdout, "Goal: %s\n", c.Goal)
 	}
 	tw := tabwriter.NewWriter(r.Stdout, 0, 0, 2, ' ', 0)
+	if len(c.Members) > 0 {
+		fmt.Fprintln(tw, "  NAME\tAGENT\tROLE\tMODE\tTERMINAL\tSTATUS")
+	}
 	for _, n := range c.MemberNames() {
 		m := c.Members[n]
+		lead := ""
+		if n == c.Lead {
+			lead = "\t<- lead"
+		}
 		st := "-"
 		if m.Terminal != "" {
 			if s, err := r.core.Status(r.ctx, m.Terminal); err != nil {
@@ -441,7 +529,7 @@ func (r *runner) status(args []string) error {
 				st = orDash(s)
 			}
 		}
-		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\t%s\n", n, orDash(m.Agent), orDash(m.Role), m.Mode, orDash(m.Terminal), st)
+		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\t%s%s\n", n, orDash(m.Agent), orDash(m.Role), m.Mode, orDash(m.Terminal), st, lead)
 	}
 	tw.Flush()
 	if live := c.Live(r.now()); len(live) > 0 {
@@ -452,7 +540,20 @@ func (r *runner) status(args []string) error {
 		tw.Flush()
 	}
 	fmt.Fprintln(r.Stdout, r.courierStatus(c.ID))
+	if len(c.Members) == 0 {
+		fmt.Fprintln(r.Stdout, `Next: add a member with baton add NAME --agent claude --spawn`)
+	} else {
+		fmt.Fprintln(r.Stdout, `Next: baton log to read the board, baton cue "@name text" to post.`)
+	}
 	return nil
+}
+
+// hcAddr is a terminal address for an hc command typed here: under MAESTRO_HUB the terminal is on the hub.
+func (r *runner) hcAddr(addr string) string {
+	if hub := r.Getenv("MAESTRO_HUB"); hub != "" && !strings.Contains(addr, "/") {
+		return hub + "/" + addr
+	}
+	return addr
 }
 
 func orDash(s string) string {
@@ -486,13 +587,17 @@ func (r *runner) pass(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(r.Stdout, "%s now leads crew %s.\n", c.Lead, c.ID)
-	if c.Lead != crew.You {
-		p, err := r.st.Post(r.ctx, c, r.me(c), "@"+c.Lead+" You lead this crew now. Run baton status and baton read to catch up.")
-		if err == nil {
-			r.st.Notify(r.ctx, c, p)
-		}
+	if c.Lead == crew.You {
+		fmt.Fprintf(r.Stdout, "You lead crew %s now.\n", c.ID)
+		return nil
 	}
+	fmt.Fprintf(r.Stdout, "%s now leads crew %s.", c.Lead, c.ID)
+	p, err := r.st.Post(r.ctx, c, r.me(c), "@"+c.Lead+" You lead this crew now. Run baton status and baton read to catch up.")
+	if err == nil {
+		r.st.Notify(r.ctx, c, p)
+		fmt.Fprintf(r.Stdout, " Told %s in #%d.", c.Lead, p.Seq)
+	}
+	fmt.Fprintln(r.Stdout)
 	return nil
 }
 

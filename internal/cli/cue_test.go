@@ -31,7 +31,7 @@ func TestCueSaysWhatBecameOfEachRecipient(t *testing.T) {
 		}
 	}
 	out := h.ok("cue", "@engineer @qa @ux hello")
-	want := "Posted #1. Already delivered to engineer by the courier or another baton. Queued until idle: qa (working). Waiting: ux (no terminal or status).\n"
+	want := "Posted #1. Already delivered to engineer by the courier or another baton. Queued until idle: qa (working). No courier runs, so send it again once they are idle, or start one: baton courier. Waiting: ux (no terminal or status).\n"
 	if out != want {
 		t.Fatalf("cue said %q\nwant      %q", out, want)
 	}

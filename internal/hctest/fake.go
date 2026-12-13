@@ -33,6 +33,8 @@ type Core struct {
 	Runs []Started
 	// Screens is what Read returns for a terminal, before the texts sent to it.
 	Screens map[string]string
+	// ReadHook, when set, sees how many lines each Read asks for.
+	ReadHook func(lines int)
 	// FailRun, when set, can refuse a Run before the fake starts anything.
 	FailRun func(spec hc.RunSpec) error
 	// ExecFunc answers Exec.

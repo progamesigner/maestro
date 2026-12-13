@@ -168,6 +168,9 @@ func (c *Core) Label(_ context.Context, terminal string, labels map[string]strin
 }
 
 func (c *Core) Read(_ context.Context, terminal string, lines int) (string, error) {
+	if hook := c.ReadHook; hook != nil {
+		hook(lines)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	var out []string

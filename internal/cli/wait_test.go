@@ -130,8 +130,8 @@ func TestHubPolls(t *testing.T) {
 	h := newHarness(t)
 	id := h.crew()
 	h.env["MAESTRO_HUB"] = "vps"
-	if out := h.ok("init", "--title", "Remote"); !strings.Contains(out, "No courier started: the crew lives on vps") || len(h.core.Runs) != 0 {
-		t.Fatalf("init under a hub said %q, runs %d", out, len(h.core.Runs))
+	if _, errs, code := h.run("init", "--title", "Remote"); code != 0 || !strings.Contains(errs, "no courier started: the crew lives on vps") || len(h.core.Runs) != 0 {
+		t.Fatalf("init under a hub: exit %d, stderr %q, runs %d", code, errs, len(h.core.Runs))
 	}
 	defer func(d time.Duration) { hubPoll = d }(hubPoll)
 	hubPoll = 10 * time.Millisecond

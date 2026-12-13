@@ -79,7 +79,11 @@ func (c *Crew) CheckPost(from, text string) ([]string, error) {
 	}
 	to := Recipients(text)
 	if len(to) == 0 {
-		return nil, errors.New(`start the message with @name, @you or @all, for example: baton cue "@engineer the cart is yours"`)
+		example := "@you"
+		if names := c.MemberNames(); len(names) > 0 {
+			example = "@" + names[0]
+		}
+		return nil, fmt.Errorf(`start the message with @name, @you or @all, for example: baton cue "%s the cart is yours"; baton tutti "text" posts to everyone`, example)
 	}
 	for _, n := range to {
 		if n != "all" && n != You && c.Members[n] == nil {
