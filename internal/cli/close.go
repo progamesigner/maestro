@@ -81,6 +81,11 @@ func (r *runner) worktreeRemovals(c *crew.Crew) []string {
 		}
 		t, err := r.core.Get(r.ctx, m.Terminal)
 		if err != nil || t.Cwd == "" {
+			why := "its terminal does not say where it ran"
+			if err != nil {
+				why = fmt.Sprintf("terminal %s is gone", m.Terminal)
+			}
+			fmt.Fprintf(r.Stdout, "Could not find the worktree of %s (%s); check it by hand.\n", n, why)
 			continue
 		}
 		cmd, ok := r.linkedWorktree(t)

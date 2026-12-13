@@ -23,6 +23,8 @@ func TestCloseCleanup(t *testing.T) {
 	h.git("worktree", "add", "-q", "-b", "shared", filepath.Join(h.dir, "shared"))
 	helper, _ := h.core.Run(t.Context(), hc.RunSpec{Argv: []string{"pi"}, Cwd: filepath.Join(h.dir, "shared")})
 	h.ok("add", "helper", "--agent", "pi", "--terminal", helper.Address)
+	// A worktree member whose terminal the core no longer knows gets a line to check by hand.
+	h.ok("add", "ghost", "--agent", "pi", "--mode", "worktree", "--terminal", "t66")
 	h.core.AddTerminal("t7", map[string]string{"maestro.crew": id, "maestro.role": "courier"})
 	// A member terminal that somehow carries the courier label is still never killed.
 	h.core.Label(t.Context(), "t2", map[string]string{"maestro.role": "courier"})
@@ -37,6 +39,7 @@ func TestCloseCleanup(t *testing.T) {
 		"Crew " + id + " (Checkout) is closed.",
 		"Stopped courier t7.",
 		"worktree remove '" + filepath.Join(h.dir, "wt") + "'",
+		"Could not find the worktree of ghost (terminal t66 is gone); check it by hand.",
 		"Left running: builder (" + builder.Address + "), engineer (t2), helper (" + helper.Address + "), pm (t1).",
 	} {
 		if !strings.Contains(out, want) {
