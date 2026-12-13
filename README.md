@@ -116,6 +116,7 @@ baton courier                 baton outbox wait
 baton task add|claim|done|drop|list    baton snapshot [--json]
 baton diff NAME [--stat]      baton kill NAME [--force]
 baton revive NAME             baton remove NAME
+baton peek NAME [--lines N] [--json]
 baton close [--cleanup]
 ```
 

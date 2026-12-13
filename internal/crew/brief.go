@@ -49,6 +49,7 @@ func Brief(c *Crew, m *Member) string {
 		line("- When your piece is done, report to the lead: baton cue \"@%s ...\".", lead)
 	}
 	line("- Ask @you when you need a decision only the person can make.")
+	line("- If a member seems stuck, see its recent screen: baton peek NAME.")
 	line("- baton status shows the crew; baton help lists every command.")
 	line("Start now: run baton read --me.")
 	return strings.TrimSuffix(b.String(), "\n")
