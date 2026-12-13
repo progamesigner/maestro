@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -127,6 +128,25 @@ type Core struct {
 	Baton   string   // path of the baton binary
 	home    string
 	run     string // XDG_RUNTIME_DIR
+
+	pathOnce sync.Once
+	pathErr  string // why agent names may not resolve to stand-ins, if they may not
+}
+
+// With returns the core for use in subtest t, so its helpers fail t rather than the parent test.
+func (c *Core) With(t *testing.T) *Core {
+	cc := &Core{t: t, Session: c.Session, Dir: c.Dir, Env: c.Env, Baton: c.Baton, home: c.home, run: c.run}
+	return cc
+}
+
+// Stays checks for d that a terminal's screen shows want exactly n times, failing as soon as it shows more.
+func (c *Core) Stays(addr, want string, n int, d time.Duration) {
+	c.t.Helper()
+	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(pollEvery) {
+		if got := strings.Count(c.Screen(addr), want); got != n {
+			c.t.Fatalf("%s shows %q %d times, want %d", addr, want, got, n)
+		}
+	}
 }
 
 // Agent is a stand-in agent in a terminal of the core. Its status follows its control file.
@@ -188,7 +208,8 @@ func scrubbed(env []string) []string {
 	var out []string
 	for _, kv := range env {
 		k, _, _ := strings.Cut(kv, "=")
-		if k == "HOME" || strings.HasPrefix(k, "XDG_") || strings.HasPrefix(k, "HC_") ||
+		// ZDOTDIR, BASH_ENV and ENV would make the core's login shell read the user's own startup files.
+		if k == "HOME" || k == "ZDOTDIR" || k == "BASH_ENV" || k == "ENV" || strings.HasPrefix(k, "XDG_") || strings.HasPrefix(k, "HC_") ||
 			strings.HasPrefix(k, "MAESTRO_") || strings.HasPrefix(k, "BATON_") || strings.HasPrefix(k, "GIT_") {
 			continue
 		}
@@ -284,16 +305,6 @@ func (c *Core) Go(as string, args ...string) *Proc {
 		p.out, p.err = c.Run("", as, c.Baton, args...)
 	}()
 	return p
-}
-
-// Done reports whether the command has ended.
-func (p *Proc) Done() bool {
-	select {
-	case <-p.done:
-		return true
-	default:
-		return false
-	}
 }
 
 // Wait waits for the command to end and returns what it printed.
@@ -394,6 +405,7 @@ var spawned = regexp.MustCompile(`runs (?:again )?in (\S+?)[,.]`)
 // reporting status, and waits until the stand-in runs and reports it.
 func (c *Core) Spawn(as, name, agent, status string, args ...string) *Agent {
 	c.t.Helper()
+	c.agentsOnPath()
 	a := c.control(name)
 	a.write(status)
 	out := c.Do(as, append([]string{"add", name, "--agent", agent, "--spawn"}, args...)...)
@@ -404,6 +416,28 @@ func (c *Core) Spawn(as, name, agent, status string, args ...string) *Agent {
 	a.Addr = m[1]
 	a.Started(agent, status)
 	return a
+}
+
+// agentsOnPath skips the test unless every agent name resolves to a stand-in on the core's PATH, so a
+// spawn can never start a real agent (a login shell that skips our profiles, such as fish, would).
+func (c *Core) agentsOnPath() {
+	c.t.Helper()
+	c.pathOnce.Do(func() {
+		script := `for a in "$@"; do command -v "$a" || echo "$a: not found"; done`
+		out, err := c.Run("", "", "hc", append([]string{"exec", "sh", "-c", script, "sh"}, agentNames...)...)
+		if err != nil {
+			c.pathErr = err.Error()
+			return
+		}
+		for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+			if filepath.Dir(line) != filepath.Join(bins, "agents") {
+				c.pathErr = fmt.Sprintf("the core's PATH finds %s, not the stand-in", line)
+			}
+		}
+	})
+	if c.pathErr != "" {
+		c.t.Skipf("baton add --spawn could start a real agent: %s", c.pathErr)
+	}
 }
 
 // Started checks that the agent's terminal runs the stand-in, not a real agent, and reports status.

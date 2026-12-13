@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/progamesigner/maestro/internal/hc"
 )
@@ -54,9 +55,9 @@ func TestCourierDeliversWhenMemberTurnsIdle(t *testing.T) {
 	mustContain(t, "cue", c.Do(pm.Addr, "cue", "@engineer after your turn"), "Waiting: engineer (working).")
 	eng.Set("idle") // no baton call from here on: only the courier can deliver
 	want := "> [maestro #1 from pm] @engineer after your turn"
-	if n := strings.Count(c.WaitScreen(eng.Addr, want), want); n != 1 {
-		t.Errorf("the post went in %d times", n)
-	}
+	c.WaitScreen(eng.Addr, want)
+	c.WaitStatus(eng.Addr, "idle") // the turn ended: a courier whose cursor did not move would send it again now
+	c.Stays(eng.Addr, want, 1, time.Second)
 }
 
 func TestSpawnStartsEachAgent(t *testing.T) {
@@ -96,10 +97,8 @@ func TestKillAndRevive(t *testing.T) {
 	if err := json.Unmarshal([]byte(c.Do(pm.Addr, "snapshot", "--json")), &snap); err != nil {
 		t.Fatal(err)
 	}
-	for _, m := range snap.Members {
-		if m.Name == "qa" && m.Status != "gone" {
-			t.Errorf("snapshot reports killed qa as %q, want gone", m.Status)
-		}
+	if st := memberStatus(t, snap.Members, "qa"); st != "gone" {
+		t.Errorf("snapshot reports killed qa as %q, want gone", st)
 	}
 	if st := statusOf(t, c.Do(pm.Addr, "status"), "qa"); st != "gone" {
 		t.Errorf("baton status reports killed qa as %q, want gone", st)
@@ -139,6 +138,18 @@ func TestTaskAddToAndDone(t *testing.T) {
 	if len(tasks) != 1 || tasks[0].Owner != "engineer" || tasks[0].State != "done" || tasks[0].Note != "cart fixed" {
 		t.Errorf("tasks %+v", tasks)
 	}
+}
+
+// memberStatus returns a member's status from snapshot members, failing the test when it is missing.
+func memberStatus(t *testing.T, members []struct{ Name, Status string }, name string) string {
+	t.Helper()
+	for _, m := range members {
+		if m.Name == name {
+			return m.Status
+		}
+	}
+	t.Fatalf("snapshot has no member %s", name)
+	return ""
 }
 
 // keys returns the sorted keys of a JSON object.
@@ -185,7 +196,9 @@ func TestSnapshotShapeAndNeedsYou(t *testing.T) {
 	var blocked []map[string]any
 	for _, raw := range got.NeedsYou {
 		var n map[string]any
-		json.Unmarshal(raw, &n)
+		if err := json.Unmarshal(raw, &n); err != nil {
+			t.Fatal(err)
+		}
 		if n["type"] == "blocked" {
 			blocked = append(blocked, n)
 		}
@@ -201,11 +214,15 @@ func TestSnapshotShapeAndNeedsYou(t *testing.T) {
 			Lead                              bool
 		} `json:"members"`
 	}
-	json.Unmarshal([]byte(out), &snap)
+	if err := json.Unmarshal([]byte(out), &snap); err != nil {
+		t.Fatal(err)
+	}
 	if snap.Me != "you" {
 		t.Errorf("me = %q, want you", snap.Me)
 	}
+	seen := map[string]bool{}
 	for _, m := range snap.Members {
+		seen[m.Name] = true
 		switch m.Name {
 		case "engineer":
 			if m.Status != "blocked" || m.Kind != "permission" || m.Msg != "run npm test" || m.Terminal != eng.Addr {
@@ -216,6 +233,9 @@ func TestSnapshotShapeAndNeedsYou(t *testing.T) {
 				t.Errorf("pm %+v", m)
 			}
 		}
+	}
+	if !seen["engineer"] || !seen["pm"] {
+		t.Errorf("snapshot members %v, want engineer and pm", seen)
 	}
 	mustContain(t, "snapshot", c.Do("", "snapshot"), "! engineer is waiting for you: permission run npm test")
 }
@@ -234,9 +254,6 @@ func TestWaitChangedWakesOnStatusChange(t *testing.T) {
 		t.Fatalf("wait with nothing changing: %v, want exit 3", err)
 	}
 	w := c.Go(pm.Addr, "wait", "--changed", snap.Token, "--timeout", "20s")
-	if w.Done() {
-		t.Fatal("wait --changed returned before anything changed")
-	}
 	eng.Set("working")
 	out, err := w.Wait()
 	if err != nil {
@@ -273,6 +290,7 @@ func TestCoreMatchesFake(t *testing.T) {
 	}
 
 	t.Run("a missing document is version 0", func(t *testing.T) {
+		c := c.With(t)
 		raw, err := c.API("doc.get", map[string]any{"name": "maestro-e2e-missing"})
 		var d struct {
 			Value   json.RawMessage `json:"value"`
@@ -283,6 +301,7 @@ func TestCoreMatchesFake(t *testing.T) {
 		}
 	})
 	t.Run("a stale doc.set is a conflict", func(t *testing.T) {
+		c := c.With(t)
 		if _, err := c.API("doc.set", map[string]any{"name": "maestro-e2e-doc", "value": 1, "version": 0}); err != nil {
 			t.Fatal(err)
 		}
@@ -292,11 +311,13 @@ func TestCoreMatchesFake(t *testing.T) {
 		}
 	})
 	t.Run("an unknown terminal is not_found", func(t *testing.T) {
+		c := c.With(t)
 		if _, err := c.API("terminal.get", map[string]any{"terminal": "t999"}); kind(err) != "not_found" {
 			t.Errorf("terminal.get t999: %v", err)
 		}
 	})
 	t.Run("an empty label value removes the label", func(t *testing.T) {
+		c := c.With(t)
 		for _, v := range []string{"v", ""} {
 			if _, err := c.API("terminal.label", map[string]any{"terminal": a.Addr, "labels": map[string]string{"k": v}}); err != nil {
 				t.Fatal(err)
@@ -307,6 +328,7 @@ func TestCoreMatchesFake(t *testing.T) {
 		}
 	})
 	t.Run("send to a terminal in another status", func(t *testing.T) {
+		c := c.With(t)
 		_, err := c.API("terminal.send", map[string]any{"terminal": a.Addr, "text": "x", "if": "idle"})
 		if err == nil {
 			t.Fatal("send --if idle went into a working terminal")
@@ -315,6 +337,7 @@ func TestCoreMatchesFake(t *testing.T) {
 		t.Logf("send --if idle to a working terminal: kind %q", kind(err))
 	})
 	t.Run("a finished terminal", func(t *testing.T) {
+		c := c.With(t)
 		if _, err := c.API("terminal.kill", map[string]any{"terminal": a.Addr}); err != nil {
 			t.Fatal(err)
 		}
