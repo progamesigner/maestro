@@ -323,9 +323,22 @@ export function viaText(p) {
   return typeof p?.via === "string" && p.via ? `via ${p.via}` : "";
 }
 
-// The failure to ask baton doctor about: the error's text, or null when there is none or baton is missing.
-export function doctorFailure(err, text) {
-  return err && !err.missing && text ? text : null;
+// What baton doctor said about the failure on screen. key names the failure (crew and text); gen counts
+// failures, so an answer about an earlier one, even with the same text, is dropped.
+export const DOCTOR_IDLE = { key: null, gen: 0, problems: null };
+
+// After a refresh: the next state, and ask, the gen of a doctor run to start for crew, or null.
+// No failure, or a missing baton (no doctor to ask), clears it; the same failure again asks nothing.
+export function doctorOnRefresh(d, err, text, crew) {
+  if (!err || err.missing || !text) return { next: { key: null, gen: d.gen + 1, problems: null }, ask: null };
+  const key = `${crew ?? ""}\n${text}`;
+  if (key === d.key) return { next: d, ask: null };
+  return { next: { key, gen: d.gen + 1, problems: null }, ask: d.gen + 1 };
+}
+
+// Doctor's answer for run gen, kept only while that failure is still the one on screen.
+export function doctorOnAnswer(d, gen, problems) {
+  return gen === d.gen && d.key !== null && problems?.length ? { ...d, problems } : d;
 }
 
 // The checks of `baton doctor --json` worth showing beside an error: failures first, then warnings.

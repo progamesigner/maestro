@@ -24,6 +24,7 @@ export default class MaestroPanel extends View {
   init(_props, cx) {
     this.snap = null;
     this.err = null;
+    this.doc = L.DOCTOR_IDLE; // what baton doctor said about this.err
     this.notice = null;
     this.busy = false;
     this.gen = 0;
@@ -174,10 +175,11 @@ export default class MaestroPanel extends View {
 
   async refresh(cx) {
     const gen = ++this.gen;
+    const crew = this.crewId; // doctor checks the crew this snapshot asked for
     let next = null;
     let err = null;
     try {
-      const r = await this.baton(L.withCrew(["snapshot"], this.crewId, ["--json"]));
+      const r = await this.baton(L.withCrew(["snapshot"], crew, ["--json"]));
       if (r.code !== 0) err = r;
       else {
         try {
@@ -193,28 +195,21 @@ export default class MaestroPanel extends View {
     if (gen !== this.gen) return !err;
     this.err = err ? L.explainFailure(err) : null;
     // Once per failure, ask baton doctor what is wrong; a missing baton has no doctor to ask.
-    const failure = L.doctorFailure(err, this.err?.text);
-    if (failure === null) {
-      this.doctorFor = null;
-      this.doctor = null;
-    } else if (this.doctorFor !== failure) {
-      this.doctorFor = failure;
-      this.doctor = null; // what doctor said about another failure
-      cx.spawn(async (cx) => this.runDoctor(cx, this.doctorFor));
-    }
+    const { next: doc, ask } = L.doctorOnRefresh(this.doc, err, this.err?.text, crew);
+    this.doc = doc;
+    if (ask !== null) cx.spawn(async (cx) => this.runDoctor(cx, ask, crew));
     if (!err) this.apply(next);
     cx.notify();
     return !err;
   }
 
-  async runDoctor(cx, failure) {
+  async runDoctor(cx, gen, crew) {
     let problems = null;
     try {
-      const r = await this.baton(["doctor", "--json"], 60000);
+      const r = await this.baton(L.withCrew(["doctor"], crew, ["--json"]), 60000);
       problems = L.doctorProblems(r.stdout);
     } catch {}
-    // Keep the answer only while the failure it was asked about is still on screen.
-    if (this.doctorFor === failure && problems?.length) this.doctor = problems;
+    this.doc = L.doctorOnAnswer(this.doc, gen, problems);
     cx.notify();
   }
 
@@ -641,11 +636,12 @@ export default class MaestroPanel extends View {
   doctorView(t) {
     return v_flex().id("doctor").px(10).py(5).gap(3).bg(t.raised).border_b(1).border_color(t.border).flex_none()
       .child(div().text_size(10.5).font_semibold().text_color(t.dim).child("BATON DOCTOR"))
-      .children(this.doctor.slice(0, 6).map((c, i) => v_flex().id(`doc-${i}`).gap(1)
+      .child(v_flex().id("doctor-list").max_h(ROW * 6).overflow_y_scrollbar().gap(3)
+      .children(this.doc.problems.map((c, i) => v_flex().id(`doc-${i}`).gap(1)
         .child(h_flex().gap(6).items_center()
           .child(div().w(10).flex_none().text_size(12).text_color(c.state === "fail" ? t.blocked : t.muted).child(c.state === "fail" ? "✕" : "!"))
           .child(div().flex_1().min_w(0).text_size(12).text_color(t.foreground).child(c.detail ? `${c.name}: ${c.detail}` : c.name)))
-        .when(!!c.fix, (el) => el.child(div().ml(16).text_size(11).font_family("JetBrains Mono").text_color(t.muted).child(c.fix)))));
+        .when(!!c.fix, (el) => el.child(div().ml(16).text_size(11).font_family("JetBrains Mono").text_color(t.muted).child(c.fix))))));
   }
 
   banner(t, id, text, fix, onClose) {
@@ -1112,7 +1108,7 @@ export default class MaestroPanel extends View {
       })
       .child(this.header(t))
       .when(!!this.err, (el) => el.child(this.banner(t, "err", this.err.text, this.err.fix)))
-      .when(!!this.err && !!this.doctor, (el) => el.child(this.doctorView(t)))
+      .when(!!this.err && !!this.doc.problems, (el) => el.child(this.doctorView(t)))
       .when(!!this.notice, (el) => el.child(this.banner(t, "notice", this.notice, "", () => { this.notice = null; })))
       .when(!!drawer, (el) => el.child(drawer))
       .child(body);

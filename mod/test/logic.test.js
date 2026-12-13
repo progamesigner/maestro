@@ -197,11 +197,40 @@ test("via is shown as 'via t7' only when baton sent one", () => {
   assert.equal(L.viaText({}), "");
 });
 
-test("doctor is asked about each new failure, never about a missing baton", () => {
-  assert.equal(L.doctorFailure(null, "x"), null, "no failure");
-  assert.equal(L.doctorFailure({ missing: true }, "baton is not installed"), null, "no baton to ask");
-  assert.equal(L.doctorFailure({ code: 1 }, "cannot reach herdr-core"), "cannot reach herdr-core");
-  assert.notEqual(L.doctorFailure({ code: 1 }, "no crew 9f9f9f"), L.doctorFailure({ code: 1 }, "cannot reach herdr-core"), "a new failure asks again");
+test("doctor is asked once per failure of a crew, never about a missing baton", () => {
+  const fail = { code: 1 };
+  let { next: d, ask } = L.doctorOnRefresh(L.DOCTOR_IDLE, fail, "cannot reach herdr-core", "a1");
+  assert.equal(ask, 1, "a new failure asks");
+  ({ next: d, ask } = L.doctorOnRefresh(d, fail, "cannot reach herdr-core", "a1"));
+  assert.equal(ask, null, "the same failure again does not");
+  ({ ask } = L.doctorOnRefresh(d, fail, "cannot reach herdr-core", "b2"));
+  assert.notEqual(ask, null, "the same text for another crew asks again");
+  ({ ask } = L.doctorOnRefresh(d, fail, "no crew a1", "a1"));
+  assert.notEqual(ask, null, "another failure asks again");
+  const gone = L.doctorOnRefresh(d, { missing: true }, "baton was not found.", "a1");
+  assert.equal(gone.ask, null, "no baton to ask");
+  assert.equal(gone.next.key, null);
+});
+
+test("an answer about an earlier failure never replaces the current one, even with the same text", () => {
+  const fail = { code: 1 };
+  const old = [{ state: "fail", name: "core", detail: "old", fix: "" }];
+  const fresh = [{ state: "fail", name: "core", detail: "fresh", fix: "" }];
+  // Failure F asks run 1; a good refresh clears it; F again asks run 2; run 2 answers before run 1.
+  let { next: d, ask: first } = L.doctorOnRefresh(L.DOCTOR_IDLE, fail, "F", "a1");
+  ({ next: d } = L.doctorOnRefresh(d, null, "", "a1"));
+  let second;
+  ({ next: d, ask: second } = L.doctorOnRefresh(d, fail, "F", "a1"));
+  assert.notEqual(first, second);
+  d = L.doctorOnAnswer(d, second, fresh);
+  d = L.doctorOnAnswer(d, first, old);
+  assert.deepEqual(d.problems, fresh);
+  // An answer after the failure cleared is dropped too, and so is an empty one.
+  let late;
+  ({ next: d, ask: late } = L.doctorOnRefresh(d, fail, "G", "a1"));
+  ({ next: d } = L.doctorOnRefresh(d, null, "", "a1"));
+  assert.equal(L.doctorOnAnswer(d, late, fresh).problems, null);
+  assert.equal(L.doctorOnAnswer(L.doctorOnRefresh(d, fail, "H", "a1").next, d.gen + 1, []).problems, null);
 });
 
 test("doctor --json gives its failures first, cleaned, and nothing for other output", () => {

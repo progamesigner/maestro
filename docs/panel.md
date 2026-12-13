@@ -87,7 +87,7 @@ On the board, a post's header shows `via t7`, the terminal it was sent from, whi
 
 - No crew: a short explanation, "Start a crew", and two starting shapes: "Pair" (a lead and an implementer) and "Trio" (lead, implementer, reviewer). When an agent leads, the panel runs one `baton init --shape pair|trio --title T --goal G --agent-lead A --agent-impl A [--agent-review A] --json`, which starts the agents and posts the goal to the lead; the goal is required then. When you lead, it runs `baton init` and then `baton add … --spawn` for each member, and the goal is optional.
 - Several crews: a switcher in the header.
-- `baton` missing or the core unreachable: one line saying which, with the command that fixes it. The panel never shows a stack trace. A missing `baton` fails to start. Any other failure exits 1 with `baton: …` on stderr, the core included; there is no separate exit code, so the panel shows that line. It then runs `baton doctor --json` once for that failure and lists, under the line, each check that fails or warns with its fix. It asks again only when the failure changes.
+- `baton` missing or the core unreachable: one line saying which, with the command that fixes it. The panel never shows a stack trace. A missing `baton` fails to start. Any other failure exits 1 with `baton: …` on stderr, the core included; there is no separate exit code, so the panel shows that line. It then runs `baton doctor --json`, with the same `--crew` as the snapshot, once for that failure, and lists under the line every check that fails or warns, with its fix; a long list scrolls. It asks again only for a new failure, and drops an answer about an earlier one.
 
 ## The contract with baton
 
