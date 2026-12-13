@@ -62,7 +62,8 @@ func TestLogPrintsTheBoardCompactly(t *testing.T) {
 		{[]string{"--since", "1"}, "#2 #3"},
 		{[]string{"-n", "1"}, "#3"},
 		{[]string{"-n", "0", "--from", "you", "--grep", "standup"}, "#3"},
-		{[]string{"--from", "qa"}, ""},
+		{[]string{"--from", "engineer", "--to", "pm", "--grep", "nothing like this"}, ""},
+		{[]string{"--to", "all"}, "#3"},
 	} {
 		if got := only(tc.args...); got != tc.want {
 			t.Errorf("log %v = %q, want %q", tc.args, got, tc.want)
@@ -73,11 +74,19 @@ func TestLogPrintsTheBoardCompactly(t *testing.T) {
 	if err := json.Unmarshal([]byte(h.ok("log", "--json", "--from", "engineer")), &posts); err != nil || len(posts) != 1 || posts[0].Att == "" {
 		t.Fatalf("json = %+v, %v", posts, err)
 	}
-	if out := h.ok("log", "--json", "--from", "qa"); out != "[]\n" {
+	if out := h.ok("log", "--json", "--grep", "nothing like this"); out != "[]\n" {
 		t.Fatalf("empty json = %q", out)
 	}
 	if _, errs, code := h.run("log", "3"); code != 1 || !strings.Contains(errs, "baton read 3") {
 		t.Fatalf("log 3: exit %d, %s", code, errs)
+	}
+	for _, args := range [][]string{{"--to", "egnineer"}, {"--from", "nobody"}, {"--from", "all"}} {
+		if _, errs, code := h.run(append([]string{"log"}, args...)...); code != 1 || !strings.Contains(errs, "not in the crew; members: engineer, pm") {
+			t.Errorf("log %v: exit %d, %s", args, code, errs)
+		}
+	}
+	if _, errs, code := h.run("log", "-n", "-3"); code != 1 || !strings.Contains(errs, "-n -3") {
+		t.Fatalf("log -n -3: exit %d, %s", code, errs)
 	}
 }
 
@@ -93,5 +102,38 @@ func TestLogReadsTheMirrorUnderTheOutbox(t *testing.T) {
 	s.Mirror(ctx, c, "lap")
 	if out := h.ok("log"); !strings.Contains(out, "#1 ") || !strings.Contains(out, "pm -> lap: @lap rebase on main") {
 		t.Fatalf("log on lap = %q", out)
+	}
+}
+
+func TestLogLineFitsWideTextInColumns(t *testing.T) {
+	now := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
+	p := crew.Post{Seq: 1, From: "pm", To: []string{"you"}, Text: strings.Repeat("貓", 150), At: now}
+	line := logLine(p, now)
+	_, text, _ := strings.Cut(line, ": ")
+	if want := strings.Repeat("貓", logWidth/2) + "…"; text != want {
+		t.Fatalf("text = %q (%d runes), want %d wide runes and …", text, len([]rune(text)), logWidth/2)
+	}
+	mixed, cut := fitColumns("ab貓c", 3)
+	if mixed != "ab" || !cut {
+		t.Fatalf("fitColumns = %q, %v", mixed, cut)
+	}
+	if s, cut := fitColumns("short", 10); s != "short" || cut {
+		t.Fatalf("fitColumns short = %q, %v", s, cut)
+	}
+}
+
+func TestClockAddsTheDateForOtherDays(t *testing.T) {
+	now := time.Date(2026, 12, 13, 22, 0, 0, 0, time.Local)
+	for _, tc := range []struct {
+		at   time.Time
+		want string
+	}{
+		{time.Date(2026, 12, 13, 9, 5, 0, 0, time.Local), "09:05"},
+		{time.Date(2026, 12, 12, 23, 59, 0, 0, time.Local), "Dec 12 23:59"},
+		{time.Date(2025, 12, 13, 9, 5, 0, 0, time.Local), "2025-12-13 09:05"},
+	} {
+		if got := clock(tc.at, now); got != tc.want {
+			t.Errorf("clock(%v) = %q, want %q", tc.at, got, tc.want)
+		}
 	}
 }

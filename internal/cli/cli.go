@@ -371,7 +371,7 @@ func (r *runner) read(args []string) error {
 			p.Text, p.Att = full, ""
 			return json.NewEncoder(r.Stdout).Encode(p)
 		}
-		fmt.Fprintf(r.Stdout, "#%d from %s to %s, %s\n\n%s\n", p.Seq, p.From, strings.Join(p.To, ", "), p.At.Local().Format("15:04"), full)
+		fmt.Fprintf(r.Stdout, "#%d from %s to %s, %s\n\n%s\n", p.Seq, p.From, strings.Join(p.To, ", "), clock(p.At, r.now()), full)
 		return nil
 	}
 	posts, err := r.st.Posts(r.ctx, c, *since)
@@ -392,7 +392,7 @@ func (r *runner) read(args []string) error {
 		return json.NewEncoder(r.Stdout).Encode(out)
 	}
 	for _, p := range out {
-		fmt.Fprintf(r.Stdout, "%s  %s\n", p.At.Local().Format("15:04"), p.Line())
+		fmt.Fprintf(r.Stdout, "%s  %s\n", clock(p.At, r.now()), p.Line())
 	}
 	return nil
 }
