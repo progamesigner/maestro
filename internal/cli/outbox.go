@@ -26,9 +26,9 @@ var queued = map[string]func(r *runner, args []string) error{
 	},
 }
 
-// onCopy lists the commands that also run as they are when MAESTRO_OUTBOX=1: they only read the crew, or
-// work on this machine. Run refuses every other command that queued does not replace.
-var onCopy = map[string]bool{"read": true, "status": true, "snapshot": true, "wait": true, "outbox": true, "diff": true}
+// onCopy lists the commands that also run as they are when MAESTRO_OUTBOX=1: they only read the crew. Run
+// refuses every other command that queued does not replace. diff is refused: the hub names its folders.
+var onCopy = map[string]bool{"read": true, "status": true, "snapshot": true, "wait": true, "outbox": true}
 
 func init() { commands["outbox"] = (*runner).outbox }
 

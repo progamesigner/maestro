@@ -140,7 +140,7 @@ func TestOutboxRoutingDoesNotDependOnRegistrationOrder(t *testing.T) {
 // Every command is classified for a machine with a copy of the crew: queued, run on the copy, or refused.
 // A new command fails this test until it is put in one of the three.
 func TestOutboxClassifiesEveryCommand(t *testing.T) {
-	refused := map[string]bool{"init": true, "close": true, "courier": true, "kill": true, "revive": true, "remove": true}
+	refused := map[string]bool{"init": true, "close": true, "courier": true, "kill": true, "revive": true, "remove": true, "diff": true}
 	for name := range commands {
 		n := 0
 		for _, in := range []bool{queued[name] != nil, onCopy[name], refused[name]} {
