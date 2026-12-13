@@ -158,6 +158,9 @@ type execer interface {
 	Exec(ctx context.Context, spec hc.ExecSpec) (hc.ExecResult, error)
 }
 
+// ErrNoBaton says the machine's shell found no baton to run the outbox wait with.
+var ErrNoBaton = errors.New("baton not found")
+
 // Drain waits on machine for ops that member queued, applies each on the hub once and in order, acknowledges
 // them, and mirrors the result back. It returns how many ops it applied; zero when the wait timed out.
 func (s *Store) Drain(ctx context.Context, c *Crew, machine, member string) (int, error) {
@@ -187,6 +190,9 @@ func (s *Store) Drain(ctx context.Context, c *Crew, machine, member string) (int
 	}
 	if res.Code == 3 {
 		return 0, s.remirror(ctx, c.ID, machine) // the hub may have changed while nothing was queued
+	}
+	if res.Code == 127 && !res.TimedOut {
+		return 0, fmt.Errorf("%w: %s on %s exited 127: %s", ErrNoBaton, baton, machine, res.Stderr)
 	}
 	if res.Code != 0 || res.TimedOut {
 		return 0, fmt.Errorf("baton outbox wait on %s exited %d: %s", machine, res.Code, res.Stderr)

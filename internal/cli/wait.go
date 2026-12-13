@@ -183,7 +183,18 @@ func (r *runner) loops(remote string, logf func(string, ...any)) crew.Loops {
 					return
 				}
 				logf("collecting %s's outbox on %s with %s", m.Name, machine, st.RemoteBaton)
-				st.DrainLoop(ctx, c, machine, m.Name)
+				for retry(ctx, logf, m.Name, func() error {
+					_, err := st.Drain(ctx, c, machine, m.Name)
+					if errors.Is(err, crew.ErrNoBaton) && want == "" {
+						// Installed since the last probe, perhaps: look again, so no courier restart is needed.
+						if p, perr := crew.BatonOn(ctx, core, machine, ""); perr == nil && p != st.RemoteBaton {
+							st.RemoteBaton = p
+							logf("collecting %s's outbox on %s with %s", m.Name, machine, p)
+						}
+					}
+					return err
+				}) {
+				}
 				if r.ctx.Err() == nil {
 					logf("stopped collecting %s's outbox on %s", m.Name, machine)
 				}

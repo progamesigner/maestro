@@ -198,3 +198,51 @@ func TestReviveOnAMachineKeepsTheBatonNote(t *testing.T) {
 		t.Fatalf("qa at %s, ran %s", m.Terminal, run.Address)
 	}
 }
+
+// An outbox wait that finds no baton is logged once, not swallowed, and the next probe's path is used.
+func TestCourierLogsAMissingBatonAndProbesAgain(t *testing.T) {
+	fastLoops(t)
+	h := newHarness(t)
+	id := h.crew()
+	h.core.AddMachine("lap")
+	remoteMember(h, id, "")
+	var mu sync.Mutex
+	probes, missing := 0, 0
+	var ran []string
+	h.core.ExecFunc = func(ctx context.Context, spec hc.ExecSpec) (hc.ExecResult, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if spec.Argv[0] == "sh" {
+			if probes++; probes < 4 { // installed only after a few failed waits
+				return hc.ExecResult{Code: 1}, nil
+			}
+			return hc.ExecResult{Stdout: []byte("/home/me/.local/bin/baton")}, nil
+		}
+		ran = append(ran, spec.Argv[0])
+		if spec.Argv[0] == "baton" {
+			missing++
+			return hc.ExecResult{Code: 127, Stderr: []byte("sh: baton: not found")}, nil
+		}
+		mu.Unlock()
+		<-ctx.Done()
+		mu.Lock()
+		return hc.ExecResult{}, ctx.Err()
+	}
+	k := h.start("courier", "--crew", id)
+	defer k.stop()
+	soon(t, k, "an outbox wait with the installed baton", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Contains(ran, "/home/me/.local/bin/baton")
+	})
+	mu.Lock()
+	n := missing
+	mu.Unlock()
+	out := k.out.String()
+	if n < 2 || strings.Count(out, "baton not found") != 1 || !strings.Contains(out, "sh: baton: not found") {
+		t.Fatalf("after %d failed waits the courier said %q", n, out)
+	}
+	if !strings.Contains(out, "outbox on lap with /home/me/.local/bin/baton") {
+		t.Fatalf("courier said %q", out)
+	}
+}
