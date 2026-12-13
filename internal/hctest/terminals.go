@@ -146,6 +146,11 @@ func (c *Core) Kill(_ context.Context, terminal string) error {
 }
 
 func (c *Core) Label(_ context.Context, terminal string, labels map[string]string) error {
+	if fail := c.FailLabel; fail != nil {
+		if err := fail(terminal); err != nil {
+			return err
+		}
+	}
 	c.mu.Lock()
 	c.init()
 	t, ok := c.terms[terminal]

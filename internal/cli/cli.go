@@ -502,14 +502,14 @@ func (r *runner) reportPost(c *crew.Crew, p crew.Post, ds []crew.Delivery) {
 		var e *hc.Error
 		switch {
 		case d.Posts > 0:
-			sent = append(sent, d.Member)
+			sent = append(sent, crew.Flat(d.Member))
 		case errors.As(d.Err, &e) && (e.Kind == "finished" || e.Kind == "not_found"):
-			queued = append(queued, fmt.Sprintf("%s (its terminal has ended; baton revive %[1]s)", d.Member))
+			queued = append(queued, fmt.Sprintf("%s (its terminal has ended; baton revive %[1]s)", crew.Flat(d.Member)))
 		case d.Err != nil:
-			queued = append(queued, fmt.Sprintf("%s (%v)", d.Member, d.Err))
+			queued = append(queued, fmt.Sprintf("%s (%s)", crew.Flat(d.Member), crew.Flat(d.Err.Error())))
 		default:
 			busy = busy || d.Status != ""
-			queued = append(queued, fmt.Sprintf("%s (%s)", d.Member, orNone(d.Status)))
+			queued = append(queued, fmt.Sprintf("%s (%s)", crew.Flat(d.Member), crew.Flat(orNone(d.Status))))
 		}
 	}
 	fmt.Fprintf(r.Stdout, "Posted #%d.", p.Seq)

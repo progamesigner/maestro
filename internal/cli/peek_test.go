@@ -14,10 +14,10 @@ func TestPeekShowsTheLastLines(t *testing.T) {
 	addr := h.core.Runs[0].Address
 	h.core.SetStatus(addr, "working")
 	h.core.Screens[addr] = "one\ntwo\r\nthree\n\n   \n\n"
-	if out := h.ok("peek", "dev"); out != "one\ntwo\nthree\n" {
+	if out := h.ok("peek", "dev"); out != "  | one\n  | two\n  | three\n" {
 		t.Errorf("peek = %q", out)
 	}
-	if out := h.ok("peek", "dev", "--lines", "2"); out != "two\nthree\n" {
+	if out := h.ok("peek", "dev", "--lines", "2"); out != "  | two\n  | three\n" {
 		t.Errorf("peek --lines 2 = %q", out)
 	}
 	var got struct {
@@ -71,7 +71,7 @@ func TestPeekOffTheHub(t *testing.T) {
 	h.env["MAESTRO_OUTBOX"] = "1"
 	h.env["MAESTRO_MEMBER"] = "qa"
 
-	if out := h.ok("peek", "dev"); out != "dev here\n" {
+	if out := h.ok("peek", "dev"); out != "  | dev here\n" {
 		t.Errorf("same machine = %q", out)
 	}
 	// Without MAESTRO_HUB a hub member cannot be named from box, so peek refuses instead of reading box's t2.
@@ -83,7 +83,7 @@ func TestPeekOffTheHub(t *testing.T) {
 	h.fails("cannot see vpsdev's screen", "peek", "vpsdev")
 
 	h.env["MAESTRO_HUB"] = "hub"
-	if out := h.ok("peek", "engineer"); out != "engineer here\n" {
+	if out := h.ok("peek", "engineer"); out != "  | engineer here\n" {
 		t.Errorf("hub member = %q", out)
 	}
 	h.fails("cannot see vpsdev's screen", "peek", "vpsdev")
@@ -95,7 +95,7 @@ func TestPeekOffTheHub(t *testing.T) {
 	// On the hub nothing is rewritten.
 	delete(h.env, "MAESTRO_HUB")
 	h.core.Screens["t2"] = "local engineer"
-	if out := h.ok("peek", "engineer"); out != "local engineer\n" {
+	if out := h.ok("peek", "engineer"); out != "  | local engineer\n" {
 		t.Errorf("on the hub = %q", out)
 	}
 }

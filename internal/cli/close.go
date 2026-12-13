@@ -81,7 +81,7 @@ func (r *runner) close(args []string) error {
 	here := r.terminalID()
 	slices.SortStableFunc(started, func(a, b *crew.Member) int { return cmpBool(a.Terminal == here, b.Terminal == here) })
 	if len(started) > 0 && !*yes {
-		question := fmt.Sprintf("Stop %s in crew %s (%s)? Their folders and uncommitted work stay.", listMembers(started), c.ID, c.Title)
+		question := fmt.Sprintf("Stop %s in crew %s (%s)? Their folders and uncommitted work stay.", listMembers(started), c.ID, crew.Flat(c.Title))
 		ok, err := false, errNoPrompt
 		if me == crew.You {
 			ok, err = r.confirm(question) // members are agents: a prompt could hang one, so they must say --yes
