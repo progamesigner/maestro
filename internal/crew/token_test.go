@@ -1,10 +1,14 @@
 package crew
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/progamesigner/maestro/internal/hc"
+	"github.com/progamesigner/maestro/internal/hctest"
 )
 
 func TestTokenFollowsStatusDetailsAndTheIndex(t *testing.T) {
@@ -41,5 +45,60 @@ func TestTokenFollowsStatusDetailsAndTheIndex(t *testing.T) {
 	}
 	if token() != prev {
 		t.Error("token changed with nothing changing")
+	}
+}
+
+// racingCore runs change just before the nth read of one document returns, as if another writer landed there.
+type racingCore struct {
+	*hctest.Core
+	name   string
+	n      int
+	reads  int
+	change func()
+}
+
+func (r *racingCore) DocGet(ctx context.Context, name string) (hc.Doc, error) {
+	if name == r.name {
+		if r.reads++; r.reads == r.n {
+			r.change()
+		}
+	}
+	return r.Core.DocGet(ctx, name)
+}
+
+// A snapshot may be newer than its token (the panel's wait then wakes at once) but never older: a token that
+// already counts a change must come with a snapshot that shows it.
+func TestSnapshotIsNeverOlderThanItsToken(t *testing.T) {
+	ctx := context.Background()
+	for _, doc := range []string{"crew", indexDoc} {
+		for n := 1; n <= 4; n++ {
+			t.Run(fmt.Sprintf("%s read %d", doc, n), func(t *testing.T) {
+				s, core, c, _ := snapshotCrew(t)
+				name := doc
+				if doc == "crew" {
+					name = crewDoc(c.ID)
+				}
+				changed := false
+				rc := &racingCore{Core: core, name: name, n: n, change: func() {
+					changed = true
+					if doc == "crew" {
+						s.AddTask(ctx, c.ID, "pm", "Landed in between", "")
+					} else {
+						s.Init(ctx, "Landed in between", "", You, nil)
+					}
+				}}
+				racing := &Store{Core: rc, Now: s.Now}
+				snap, err := racing.Snapshot(ctx, rc, SnapshotOptions{Crew: c.ID})
+				if err != nil {
+					t.Fatal(err)
+				}
+				fresh, _ := s.Snapshot(ctx, core, SnapshotOptions{Crew: c.ID})
+				got, _ := json.Marshal(snap)
+				want, _ := json.Marshal(fresh)
+				if changed && snap.Token == fresh.Token && !bytes.Equal(got, want) {
+					t.Fatalf("token %s already counts the change, but the snapshot misses it:\n%s\nfresh:\n%s", snap.Token, got, want)
+				}
+			})
+		}
 	}
 }
