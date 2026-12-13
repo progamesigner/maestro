@@ -47,6 +47,8 @@ type Crew struct {
 	Lead     string             `json:"lead"`
 	Members  map[string]*Member `json:"members"`
 	Leases   []Lease            `json:"leases,omitempty"`
+	Tasks    []Task             `json:"tasks,omitempty"`
+	NextTask int                `json:"next_task,omitempty"`
 	Segments int                `json:"segments"`
 	Created  time.Time          `json:"created"`
 	Closed   bool               `json:"closed,omitempty"`
@@ -160,7 +162,8 @@ func get[T any](ctx context.Context, core hc.Core, name string) (T, bool, error)
 	return v, true, nil
 }
 
-func randomHex(n int) string {
+// randomHex makes crew ids and attachment keys. Tests replace it to get stable output.
+var randomHex = func(n int) string {
 	b := make([]byte, n)
 	rand.Read(b)
 	return hex.EncodeToString(b)[:n]

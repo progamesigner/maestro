@@ -32,10 +32,12 @@ type Core struct {
 	// ExecFunc answers Exec.
 	ExecFunc func(ctx context.Context, spec hc.ExecSpec) (hc.ExecResult, error)
 
-	terms map[string]*hc.Terminal
-	subs  []*sub
-	seq   uint64
-	next  int
+	terms    map[string]*hc.Terminal
+	reports  map[string]hc.AgentStatus
+	statusMS map[string]int64
+	subs     []*sub
+	seq      uint64
+	next     int
 }
 
 func New() *Core {

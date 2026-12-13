@@ -54,7 +54,11 @@ func (c *Core) termLocked(address string) hc.Terminal {
 	out := *t
 	if s, ok := c.Statuses[address]; ok && s != "" {
 		out.Status = &hc.AgentStatus{State: s}
+		if r, ok := c.reports[address]; ok && r.State == s {
+			out.Status = &r
+		}
 	}
+	out.StatusMS = c.statusMS[address]
 	return out
 }
 
