@@ -185,7 +185,7 @@ func (r *runner) startCourier(id string) (hc.Terminal, error) {
 // It returns the courier's terminal, or "" when none started.
 func (r *runner) launchCourier(id string) string {
 	if hub := r.Getenv("MAESTRO_HUB"); hub != "" {
-		fmt.Fprintf(r.Stdout, "No courier started: the crew lives on %s. Run this there:\n  %s\n", hub, r.courierCommand(id))
+		fmt.Fprintf(r.Stderr, "baton: no courier started: the crew lives on %s. Run this there:\n  %s\n", hub, r.courierCommand(id))
 		return ""
 	}
 	t, err := r.startCourier(id)

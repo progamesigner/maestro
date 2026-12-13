@@ -3,8 +3,12 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
+
+	"github.com/progamesigner/maestro/internal/crew"
+	"github.com/progamesigner/maestro/internal/hc"
 )
 
 type initJSON struct {
@@ -79,8 +83,81 @@ func TestInitJSONPlainAndLeadSelf(t *testing.T) {
 	// On a remote member's machine no courier starts, and its how-to note stays off stdout.
 	h.env["MAESTRO_HUB"] = "hub"
 	delete(h.env, "HC_TERMINAL_ID")
-	if got, _ = h.initJSON("--title", "Remote"); *got.Courier != "" {
-		t.Errorf("courier = %q", *got.Courier)
+	out, errs, code := h.run("init", "--json", "--title", "Remote")
+	if code != 0 || !strings.Contains(out, `"courier":""`) || !strings.Contains(errs, "the crew lives on hub") || !strings.Contains(errs, "courier --crew") {
+		t.Errorf("hub init: exit %d, stdout %q, stderr %q", code, out, errs)
+	}
+}
+
+func TestInitJSONFailures(t *testing.T) {
+	courier := func(s hc.RunSpec) error {
+		if s.Labels[crew.LabelKind] == "courier" {
+			return errors.New("no room for a courier")
+		}
+		return nil
+	}
+	review := func(s hc.RunSpec) error {
+		if s.Labels[crew.LabelMember] == "review" {
+			return errors.New("no codex here")
+		}
+		return nil
+	}
+	trio := []string{"--shape", "trio", "--title", "T", "--goal", "G"}
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		failRun func(hc.RunSpec) error
+		failLog bool
+		code    int
+		members int // -1: stdout must be empty
+		stderr  []string
+	}{
+		{"plain courier fails", []string{"--title", "T"}, courier, false, 0, 0, []string{"could not start the courier", "no room for a courier", "courier --crew"}},
+		{"shape courier fails", trio, courier, false, 0, 3, []string{"could not start the courier"}},
+		{"rollback", trio, review, false, 1, -1, []string{"could not start review", "closed crew"}},
+		{"goal post fails", trio, nil, true, 1, 3, []string{"runs, but the goal post to lead failed"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.getwd = h.dir
+			h.core.FailRun = tc.failRun
+			if tc.failLog {
+				h.core.FailSet = func(name string) error {
+					if strings.Contains(name, "-log-") {
+						return errors.New("disk full")
+					}
+					return nil
+				}
+			}
+			out, errs, code := h.run(append([]string{"init", "--json"}, tc.args...)...)
+			if code != tc.code {
+				t.Fatalf("exit %d, want %d; stderr %q", code, tc.code, errs)
+			}
+			for _, want := range tc.stderr {
+				if !strings.Contains(errs, want) {
+					t.Errorf("stderr lacks %q: %s", want, errs)
+				}
+			}
+			if tc.members < 0 {
+				if out != "" {
+					t.Errorf("stdout = %q, want nothing", out)
+				}
+				return
+			}
+			var got initJSON
+			if strings.Count(out, "\n") != 1 || json.Unmarshal([]byte(out), &got) != nil {
+				t.Fatalf("stdout is not one JSON line: %q", out)
+			}
+			if len(got.Members) != tc.members || got.Crew == "" || got.Courier == nil {
+				t.Fatalf("json = %s", out)
+			}
+			if tc.failLog && !strings.Contains(errs, "crew "+got.Crew+" runs") {
+				t.Errorf("stderr does not name crew %s: %s", got.Crew, errs)
+			}
+			if tc.failRun != nil && *got.Courier != "" {
+				t.Errorf("courier = %q", *got.Courier)
+			}
+		})
 	}
 }
 

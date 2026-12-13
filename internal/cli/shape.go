@@ -52,7 +52,7 @@ func (o shapeOpts) given() bool {
 	return false
 }
 
-// initShape starts a crew of new agents. It checks every agent before it starts anything; if a member fails
+// initShape starts a crew of new agents. Once they all run, it returns them even when a later step fails. It checks every agent before it starts anything; if a member fails
 // to start, it ends the members it started and closes the crew.
 func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) (initDone, error) {
 	var done initDone
@@ -106,15 +106,12 @@ func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) (ini
 		}
 	}
 	fmt.Fprintf(r.Stdout, "Crew %s (%s) started as a %s; %s leads it.\n", c.ID, c.Title, *o.name, lead)
-	done.id = c.ID
-	for _, m := range started {
-		done.order = append(done.order, m.Name)
-	}
+	done = initDone{id: c.ID, title: c.Title, lead: lead, members: started}
 	if !noCourier {
 		done.courier = r.launchCourier(c.ID)
 	}
 	if c, err = r.st.Load(r.ctx, c.ID); err != nil {
-		return done, err
+		return done, fmt.Errorf("crew %s runs, but reading it back for the goal post failed: %w", done.id, err)
 	}
 	var roster []string
 	for _, m := range started[1:] {
@@ -125,7 +122,7 @@ func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) (ini
 		lead, goal, strings.Join(roster, ", "))
 	p, err := r.st.Post(r.ctx, c, crew.You, text)
 	if err != nil {
-		return done, fmt.Errorf("the crew runs, but the goal post to %s failed: %w", lead, err)
+		return done, fmt.Errorf("crew %s runs, but the goal post to %s failed: %w", done.id, lead, err)
 	}
 	r.st.Notify(r.ctx, c, p)
 	fmt.Fprintf(r.Stdout, "Posted the goal to %s (#%d).\n", lead, p.Seq)

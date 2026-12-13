@@ -234,10 +234,13 @@ func (r *runner) init(args []string) error {
 			return fmt.Errorf("%s go with --lead-self; with --shape use --agent-lead, --agent-impl and --agent-review", strings.Join(selfOnly, ", "))
 		}
 		done, err := r.initShape(*title, *goal, sh, *noCourier)
-		if err != nil || !*asJSON {
-			return err
+		if *asJSON && done.id != "" {
+			// Agents run, so stdout names the crew even when a later step failed.
+			if perr := printInit(out, done); err == nil {
+				err = perr
+			}
 		}
-		return r.printInit(out, done)
+		return err
 	}
 	if sh.given() {
 		return errors.New("--agent-lead, --agent-impl, --agent-review and --cwd need --shape")
@@ -262,24 +265,24 @@ func (r *runner) init(args []string) error {
 		}
 	}
 	fmt.Fprintf(r.Stdout, "Crew %s (%s) started; %s leads it.\n", c.ID, c.Title, c.Lead)
-	done := initDone{id: c.ID}
+	done := initDone{id: c.ID, title: c.Title, lead: c.Lead}
 	if first != nil {
-		done.order = []string{first.Name}
+		done.members = []crew.Member{*c.Members[first.Name]}
 	}
 	if !*noCourier {
 		done.courier = r.launchCourier(c.ID)
 	}
 	fmt.Fprintf(r.Stdout, "Add members with: baton add NAME --agent claude --terminal t7\n")
 	if *asJSON {
-		return r.printInit(out, done)
+		return printInit(out, done)
 	}
 	return nil
 }
 
 // initDone is what baton init started: the crew, its members in start order and its courier terminal.
 type initDone struct {
-	id, courier string
-	order       []string
+	id, title, lead, courier string
+	members                  []crew.Member
 }
 
 type initMember struct {
@@ -291,16 +294,10 @@ type initMember struct {
 }
 
 // printInit writes `baton init --json`: {crew, title, lead, members, courier}.
-func (r *runner) printInit(w io.Writer, d initDone) error {
-	c, err := r.st.Load(r.ctx, d.id)
-	if err != nil {
-		return err
-	}
+func printInit(w io.Writer, d initDone) error {
 	members := []initMember{}
-	for _, n := range d.order {
-		if m := c.Members[n]; m != nil {
-			members = append(members, initMember{m.Name, m.Agent, m.Role, m.Mode, m.Terminal})
-		}
+	for _, m := range d.members {
+		members = append(members, initMember{m.Name, m.Agent, m.Role, m.Mode, m.Terminal})
 	}
 	return json.NewEncoder(w).Encode(struct {
 		Crew    string       `json:"crew"`
@@ -308,7 +305,7 @@ func (r *runner) printInit(w io.Writer, d initDone) error {
 		Lead    string       `json:"lead"`
 		Members []initMember `json:"members"`
 		Courier string       `json:"courier"`
-	}{c.ID, c.Title, c.Lead, members, d.courier})
+	}{d.id, d.title, d.lead, members, d.courier})
 }
 
 func (r *runner) add(args []string) error {

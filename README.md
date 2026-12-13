@@ -122,6 +122,8 @@ baton close [--cleanup]
 
 Every command takes `--crew ID`. Without it, `baton` uses `MAESTRO_CREW`, then the crew whose member runs in this terminal, then the only open crew. It acts as `MAESTRO_MEMBER`, else the member at this terminal, else you. Agents learn the commands from their first brief and from `baton help`. Maestro does not write to any agent's own configuration (`~/.claude`, `~/.codex`, `~/.gemini` and so on).
 
+`baton init --json` prints one JSON object on stdout: `{crew, title, lead, members, courier}`. Warnings go to stderr, such as a courier that did not start or a terminal that could not be labeled, so read stderr as well. If a step fails after the agents are running, the JSON is still printed and the exit code is non-zero.
+
 ## The panel
 
 Narrow, it docks as a sidebar with tabs: Crew, Board, Tasks. Wide, it shows three columns: members on the left, the board in the middle, and the selected member's terminal preview, tasks and diff on the right. A member blocked on a prompt raises a "waiting for you" banner that jumps to its terminal.
