@@ -27,10 +27,11 @@ type TaskArgs struct {
 // CheckTask validates a task op against a crew as the local task command would, and returns the task it names.
 func (c *Crew) CheckTask(member, op string, a TaskArgs) (*Task, error) {
 	if op == OpTaskAdd {
-		if strings.TrimSpace(a.Title) == "" {
+		title := strings.TrimSpace(Flat(a.Title))
+		if title == "" {
 			return nil, errors.New("a task needs a title")
 		}
-		if err := capped("the task title", strings.TrimSpace(a.Title), MaxTaskTitle); err != nil {
+		if err := capped("the task title", title, MaxTaskTitle); err != nil {
 			return nil, err
 		}
 		if a.To != "" && !c.isMember(a.To) {
@@ -54,7 +55,7 @@ func (c *Crew) CheckTask(member, op string, a TaskArgs) (*Task, error) {
 		if t.State == Done {
 			return nil, fmt.Errorf("task #%d is already done", a.N)
 		}
-		if err := capped("the note", strings.TrimSpace(a.Note), MaxNote); err != nil {
+		if err := capped("the note", strings.TrimSpace(Clean(a.Note)), MaxNote); err != nil {
 			return nil, err
 		}
 		if err := mayRelease(c, t, member); err != nil {

@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/progamesigner/maestro/internal/hc"
@@ -181,6 +182,7 @@ var randomHex = func(n int) string {
 
 // Init creates a crew. A non-empty lead must be You or a member added in the same call through first.
 func (s *Store) Init(ctx context.Context, title, goal, lead string, first *Member) (*Crew, error) {
+	title, goal = strings.TrimSpace(Flat(title)), strings.TrimSpace(Clean(goal))
 	if title == "" {
 		return nil, errors.New("a crew needs a title")
 	}
@@ -310,6 +312,7 @@ func checkMember(m *Member) error {
 	if !slices.Contains([]string{Shared, Worktree, Readonly}, m.Mode) {
 		return fmt.Errorf("mode %q: use shared, worktree or readonly", m.Mode)
 	}
+	m.Role = strings.TrimSpace(Flat(m.Role))
 	return errors.Join(capped("agent", m.Agent, MaxMemberWord), capped("model", m.Model, MaxMemberWord),
 		capped("terminal", m.Terminal, MaxMemberWord), capped("machine", m.On, MaxMemberWord),
 		capped("role", m.Role, MaxRole), capped("folder", m.Cwd, MaxCwd))

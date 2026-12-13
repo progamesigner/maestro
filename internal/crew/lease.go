@@ -33,6 +33,9 @@ func ValidGlob(glob string) error {
 	if err := capped("the pattern", glob, MaxGlob); err != nil {
 		return err
 	}
+	if Flat(glob) != glob {
+		return fmt.Errorf("pattern %q has a control, format or line-break character", glob)
+	}
 	g := cleanPath(glob)
 	if g == "" || g == "." {
 		return errors.New("lease an actual path or pattern, for example 'src/ui/**'")

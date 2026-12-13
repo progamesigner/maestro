@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/progamesigner/maestro/internal/hc"
@@ -292,7 +293,7 @@ func (s *Store) apply(ctx context.Context, c *Crew, member string, op Op, since 
 		if err := json.Unmarshal(op.Args, &a); err != nil {
 			return 0, refuse(err)
 		}
-		if _, err := c.CheckPost(member, a.Text); err != nil {
+		if _, err := c.CheckPost(member, strings.TrimSpace(Clean(a.Text))); err != nil {
 			return 0, refuse(err)
 		}
 		p, err := s.postOnce(ctx, c, member, a.Text, key, since)
@@ -450,7 +451,7 @@ func (s *Store) tell(ctx context.Context, c *Crew, member, text string) {
 		return
 	}
 	if st, err := s.Core.Status(ctx, m.Terminal); err == nil && Deliverable(st) {
-		s.Core.Send(ctx, m.Terminal, text, st)
+		s.Core.Send(ctx, m.Terminal, Flat(text), st)
 	}
 }
 

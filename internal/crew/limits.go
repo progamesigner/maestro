@@ -76,25 +76,27 @@ func (c *Crew) taskRoom() error {
 	return nil
 }
 
-// pruneDone drops the oldest done tasks, all but the last KeepDone and task keep, once the crew document
-// passes TaskBudget. Done tasks are history; open and claimed ones are never dropped.
+// pruneDone drops the oldest done tasks, other than task keep, once the crew document passes TaskBudget:
+// all but the last KeepDone, and more while it is still over. Open and claimed tasks are never dropped.
 func (c *Crew) pruneDone(keep int) {
-	if b, err := json.Marshal(c); err != nil || len(b) <= TaskBudget {
+	b, err := json.Marshal(c)
+	if err != nil || len(b) <= TaskBudget {
 		return
 	}
-	drop := -KeepDone
+	size, done := len(b), 0
 	for _, t := range c.Tasks {
 		c.NextTask = max(c.NextTask, t.ID) // a dropped task's number is never given out again
 		if t.State == Done && t.ID != keep {
-			drop++
+			done++
 		}
 	}
 	c.Tasks = slices.DeleteFunc(c.Tasks, func(t Task) bool {
-		if drop > 0 && t.State == Done && t.ID != keep {
-			drop--
-			return true
+		if t.State != Done || t.ID == keep || (done <= KeepDone && size <= TaskBudget) {
+			return false
 		}
-		return false
+		tb, _ := json.Marshal(t)
+		size, done = size-len(tb)-1, done-1
+		return true
 	})
 }
 

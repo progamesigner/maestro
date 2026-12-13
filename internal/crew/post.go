@@ -254,6 +254,17 @@ func Clean(text string) string {
 	return b.String()
 }
 
+// Flat is Clean for a field printed on one line, such as a title, role or glob: line breaks and tabs
+// become spaces. Every stored field an agent can read goes through it, since hc doc set skips entry checks.
+func Flat(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' {
+			return ' '
+		}
+		return r
+	}, Clean(s))
+}
+
 // Continuation starts every line of a post after its first, so no line of a post can pass for another post.
 const Continuation = "  | "
 

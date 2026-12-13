@@ -56,7 +56,7 @@ func (s *Store) AddTask(ctx context.Context, id, by, title, to string) (Task, er
 }
 
 func (s *Store) addTask(ctx context.Context, id, by, title, to, op string) (Task, error) {
-	title = strings.TrimSpace(title)
+	title = strings.TrimSpace(Flat(title))
 	if title == "" {
 		return Task{}, errors.New("a task needs a title")
 	}
@@ -172,7 +172,8 @@ func (s *Store) FinishTask(ctx context.Context, id string, n int, who, note stri
 }
 
 func (s *Store) finishTask(ctx context.Context, id string, n int, who, note, op string) (Task, *Crew, error) {
-	if err := capped("the note", strings.TrimSpace(note), MaxNote); err != nil {
+	note = strings.TrimSpace(Clean(note))
+	if err := capped("the note", note, MaxNote); err != nil {
 		return Task{}, nil, err
 	}
 	return s.changeTask(ctx, id, n, op, func(c *Crew, t *Task) error {
@@ -185,7 +186,7 @@ func (s *Store) finishTask(ctx context.Context, id string, n int, who, note, op 
 		if t.Owner == "" {
 			t.Owner = who
 		}
-		t.State, t.Note = Done, strings.TrimSpace(note)
+		t.State, t.Note = Done, note
 		return nil
 	})
 }
