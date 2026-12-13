@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	mrand "math/rand/v2"
 	"regexp"
 	"slices"
 	"sort"
@@ -114,7 +115,16 @@ var errStop = errors.New("stop")
 // fn returning errStop ends the update without writing.
 func update[T any](ctx context.Context, core hc.Core, name string, fn func(v *T, exists bool) error) (T, error) {
 	var zero T
-	for range 16 {
+	for attempt := range 64 {
+		if attempt > 0 {
+			// Writers that collided back off for a random while so they stop colliding.
+			backoff := time.Duration(mrand.Int64N(int64(time.Millisecond) << min(attempt, 6)))
+			select {
+			case <-time.After(backoff):
+			case <-ctx.Done():
+				return zero, ctx.Err()
+			}
+		}
 		d, err := core.DocGet(ctx, name)
 		if err != nil {
 			return zero, err
