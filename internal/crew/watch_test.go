@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -89,10 +90,30 @@ func TestWaitPostsTimesOut(t *testing.T) {
 
 func TestWaitPostsRereadsAfterMissed(t *testing.T) {
 	s, core, c := newCrew(t)
+	// The check on "subscribed" reads the log, here slowly, and the muted write must come after that read.
+	var posting atomic.Bool
+	checked := make(chan struct{})
+	var once sync.Once
+	core.BeforeGet = func(name string) {
+		if strings.Contains(name, "-log-") && core.Subscribers() > 0 && !posting.Load() {
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	core.AfterGet = func(name string) {
+		if strings.Contains(name, "-log-") && core.Subscribers() > 0 && !posting.Load() {
+			once.Do(func() { close(checked) })
+		}
+	}
 	done := waitPosts(s, core, c, -1, nil, 5*time.Second)
-	listening(t, core, 1)
+	select {
+	case <-checked:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the waiter never read the log after subscribing")
+	}
 	core.Mute(true)
+	posting.Store(true)
 	s.Post(context.Background(), c, "pm", "@qa nobody heard this write")
+	posting.Store(false)
 	core.Mute(false)
 	select {
 	case w := <-done:

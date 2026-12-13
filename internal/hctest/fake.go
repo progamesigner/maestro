@@ -26,6 +26,8 @@ type Core struct {
 	Sent     []Sent
 	// BeforeGet runs before each DocGet, outside the lock, so a test can write between two reads.
 	BeforeGet func(name string)
+	// AfterGet runs after each DocGet has read, outside the lock, so a test can write only once a read is done.
+	AfterGet func(name string)
 	// BeforeSet runs before each DocSet, outside the lock, so a test can write in between.
 	BeforeSet func(name string)
 	// BeforeSend runs before each Send is checked and recorded, outside the lock, so a test can hold a send in flight.
@@ -68,8 +70,12 @@ func (c *Core) DocGet(_ context.Context, name string) (hc.Doc, error) {
 		hook(name)
 	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	return hc.Doc{Value: c.docs[name], Version: c.versions[name]}, nil
+	d := hc.Doc{Value: c.docs[name], Version: c.versions[name]}
+	c.mu.Unlock()
+	if hook := c.AfterGet; hook != nil {
+		hook(name)
+	}
+	return d, nil
 }
 
 func (c *Core) DocSet(_ context.Context, name string, value any, version uint64) (uint64, error) {
