@@ -1,0 +1,244 @@
+// Pure helpers for the Maestro panel: no herdr or gpui imports, so node --test can load them.
+
+export const NARROW = 640;
+export const SNAPSHOT_VERSION = 1;
+
+// Symbol, word and theme color name for each member status; color is never the only signal.
+export const STATUS = {
+  working: { symbol: "◐", word: "working", color: "working" },
+  blocked: { symbol: "!", word: "waiting for you", color: "blocked" },
+  done: { symbol: "✓", word: "done", color: "done" },
+  idle: { symbol: "○", word: "idle", color: "idle" },
+  error: { symbol: "✕", word: "error", color: "ansi1" },
+  gone: { symbol: "⌀", word: "terminal ended", color: "dim" },
+  "": { symbol: "·", word: "no status", color: "dim" },
+};
+
+export const SPINNER = ["◐", "◓", "◑", "◒"];
+
+export function statusOf(status) {
+  return STATUS[status] ?? STATUS[""];
+}
+
+// The line a roster row shows after the agent name.
+export function memberLine(m, idleSince, now = Date.now()) {
+  const msg = (m.msg ?? "").trim();
+  switch (m.status) {
+    case "working":
+      return msg || "working";
+    case "blocked":
+      return "waiting for you";
+    case "idle":
+      return idleSince ? `idle ${ago(idleSince, now)}` : "idle";
+    case "done":
+      return msg ? `done: ${msg}` : "done";
+    case "error":
+      return msg || "error";
+    case "gone":
+      return "terminal ended";
+    default:
+      return m.terminal ? "no status" : "no terminal";
+  }
+}
+
+export function progressText(p) {
+  if (p == null || !Number.isFinite(Number(p))) return "";
+  return `${Math.max(0, Math.min(100, Math.round(Number(p))))}%`;
+}
+
+export function ago(at, now = Date.now()) {
+  const t = Date.parse(at);
+  if (!Number.isFinite(t)) return "";
+  const s = Math.max(0, Math.round((now - t) / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h`;
+  return `${Math.floor(h / 24)}d`;
+}
+
+export function clock(at) {
+  const d = new Date(at);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+export function size(bytes) {
+  if (!bytes) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  return `${(bytes / 1024).toFixed(1)} KB`;
+}
+
+export function needKey(n) {
+  return n.type === "post" ? `post:${n.seq}` : `${n.type}:${n.member}`;
+}
+
+// The one action that resolves a "needs you" item, and its key hint.
+export function needAction(n, members) {
+  const m = members.find((x) => x.name === n.member);
+  switch (n.type) {
+    case "blocked":
+      return { act: "open", hint: "⏎", label: "Open" };
+    case "post":
+      return { act: "reply", hint: "r", label: "Reply" };
+    case "idle":
+      return { act: "assign", hint: "⏎", label: "Give work" };
+    default:
+      return m?.status === "gone" ? { act: "revive", hint: "⏎", label: "Revive" } : { act: "open", hint: "⏎", label: "Open" };
+  }
+}
+
+export function needText(n, now = Date.now()) {
+  switch (n.type) {
+    case "blocked": {
+      const what = [n.kind && n.kind !== "permission" ? n.kind : "", n.msg].filter(Boolean).join(": ");
+      return n.kind === "permission" ? `${n.member} wants permission${what ? `: ${what}` : ""}` : `${n.member} is waiting for you${what ? `: ${what}` : ""}`;
+    }
+    case "post":
+      return `${n.from}: ${stripMentions(n.text)}`;
+    case "idle":
+      return `${n.member} is idle${n.since ? ` for ${ago(n.since, now)}` : ""}, nothing queued`;
+    default:
+      return `${n.member}: ${n.msg || "error"}`;
+  }
+}
+
+export function stripMentions(text) {
+  return String(text ?? "").replace(/^(\s*@[\w.-]+[\s,]*)+/, "");
+}
+
+// Keeps rows where they are while the pointer is over a list. Unfrozen, the list takes the
+// snapshot's order. Frozen, known rows keep their place, new ones go to the end, and a row
+// that went away leaves a gap (item null) instead of pulling the rows below it up.
+export function stabilize(prevKeys, items, keyOf, frozen) {
+  const byKey = new Map(items.map((it) => [keyOf(it), it]));
+  if (!frozen || !prevKeys) return items.map((it) => ({ key: keyOf(it), item: it }));
+  const rows = prevKeys.map((k) => ({ key: k, item: byKey.get(k) ?? null }));
+  const seen = new Set(prevKeys);
+  for (const it of items) if (!seen.has(keyOf(it))) rows.push({ key: keyOf(it), item: it });
+  return rows;
+}
+
+// Puts "@name " in front of the composer text, replacing the mentions already there.
+export function prefill(text, name) {
+  const rest = stripMentions(text).trimStart();
+  return `@${name} ${rest}`;
+}
+
+export function hasMention(text) {
+  return /(^|\s)@[\w.-]+/.test(text);
+}
+
+// Posts kept across snapshots, by seq, so the oldest do not drop off under a reader.
+export function mergePosts(kept, incoming, limit = 500) {
+  const by = new Map(kept.map((p) => [p.seq, p]));
+  for (const p of incoming) by.set(p.seq, p);
+  const all = [...by.values()].sort((a, b) => a.seq - b.seq);
+  return all.length > limit ? all.slice(all.length - limit) : all;
+}
+
+export function filterPosts(posts, filter, me) {
+  if (filter === "me") return posts.filter((p) => (p.to ?? []).includes(me) || (p.to ?? []).includes("all"));
+  return posts;
+}
+
+export function recipients(p, me) {
+  const to = p.to ?? [];
+  if (!to.length) return "all";
+  return to.map((n) => (n === me ? "you" : n)).join(", ");
+}
+
+// A name for a new member from its role: the role itself, or role-2, role-3 … when taken.
+export function suggestName(role, taken) {
+  const base = String(role ?? "").toLowerCase().trim().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "member";
+  const used = new Set(taken);
+  if (!used.has(base)) return base;
+  for (let i = 2; ; i++) if (!used.has(`${base}-${i}`)) return `${base}-${i}`;
+}
+
+// The shapes "Start a crew" offers. The lead is added only when an agent leads.
+export const SHAPES = {
+  pair: [
+    { name: "lead", role: "lead", mode: "shared", lead: true },
+    { name: "engineer", role: "engineer", mode: "worktree" },
+  ],
+  trio: [
+    { name: "lead", role: "lead", mode: "shared", lead: true },
+    { name: "engineer", role: "engineer", mode: "worktree" },
+    { name: "reviewer", role: "reviewer", mode: "readonly" },
+  ],
+};
+
+// The baton commands that start a crew from the panel, in order.
+export function startCommands({ title, goal, shape, leader, agent }) {
+  const cmds = [["init", "--title", title, ...(goal ? ["--goal", goal] : [])]];
+  for (const m of SHAPES[shape] ?? SHAPES.pair) {
+    if (m.lead && leader === "me") continue;
+    cmds.push(["add", m.name, "--agent", agent, "--role", m.role, "--mode", m.mode, "--spawn"]);
+  }
+  if (leader !== "me") cmds.push(["pass", "lead"]);
+  return cmds;
+}
+
+// Puts --crew right after the subcommand words, before any positional argument.
+export function withCrew(words, crew, rest) {
+  return crew ? [...words, "--crew", crew, ...rest] : [...words, ...rest];
+}
+
+// One line for a failed baton run; never a stack trace.
+export function explainFailure(err) {
+  if (err.missing) return { text: "baton was not found.", fix: "Put it in mods/maestro/bin/ or on PATH, or set its path in ⋯ → Settings." };
+  const first = String(err.stderr || err.stdout || "").split("\n").map((l) => l.trim()).find(Boolean) ?? "";
+  const line = first.replace(/^baton:\s*/, "").slice(0, 160);
+  if (/herdr-core|hc connect|connect|socket|core/i.test(line)) return { text: `herdr-core is not reachable: ${line.replace(/^.*herdr-core:\s*/i, "")}`, fix: "hc server start" };
+  if (err.version != null) return { text: `baton sent snapshot version ${err.version}; this panel reads version ${SNAPSHOT_VERSION}.`, fix: "Update baton and the mod together." };
+  if (err.parse) return { text: "baton printed something that is not a snapshot.", fix: "baton snapshot --json" };
+  return { text: line || `baton exited with code ${err.code}`, fix: "" };
+}
+
+// Checks a snapshot against docs/panel.md and returns the problems found.
+export function validateSnapshot(s) {
+  const bad = [];
+  if (!s || typeof s !== "object") return ["not an object"];
+  if (s.v !== SNAPSHOT_VERSION) bad.push(`v is ${s.v}`);
+  if (typeof s.token !== "string" || !s.token) bad.push("token missing");
+  if (typeof s.me !== "string") bad.push("me missing");
+  for (const k of ["crews", "members", "needs_you", "posts", "tasks", "leases"]) if (!Array.isArray(s[k])) bad.push(`${k} is not an array`);
+  if (bad.length) return bad;
+  if (s.crew === null) {
+    for (const k of ["members", "posts", "tasks", "leases", "needs_you"]) if (s[k].length) bad.push(`${k} not empty without a crew`);
+    return bad;
+  }
+  for (const k of ["id", "title", "lead", "created"]) if (typeof s.crew[k] !== "string") bad.push(`crew.${k} missing`);
+  const names = new Set(s.members.map((m) => m.name));
+  for (const m of s.members) {
+    if (!(m.status in STATUS)) bad.push(`${m.name}: status ${m.status}`);
+    for (const k of ["name", "agent", "role", "mode", "terminal", "kind", "msg"]) if (typeof m[k] !== "string") bad.push(`${m.name}: ${k} not a string`);
+    if (m.progress !== null && typeof m.progress !== "number") bad.push(`${m.name}: progress`);
+    if (typeof m.lead !== "boolean") bad.push(`${m.name}: lead`);
+    if (m.task !== null && typeof m.task !== "number") bad.push(`${m.name}: task`);
+    if (typeof m.undelivered !== "number" || typeof m.leases !== "number") bad.push(`${m.name}: counts`);
+  }
+  const lead = s.members.filter((m) => m.lead).map((m) => m.name);
+  if (s.crew.lead !== s.me && !(lead.length === 1 && lead[0] === s.crew.lead)) bad.push(`lead ${s.crew.lead} not marked`);
+  const rank = { blocked: 0, post: 1, idle: 2, error: 3 };
+  let last = -1;
+  for (const n of s.needs_you) {
+    if (!(n.type in rank)) bad.push(`need type ${n.type}`);
+    if (rank[n.type] < last) bad.push(`needs_you not sorted at ${needKey(n)}`);
+    last = rank[n.type];
+    if (n.type !== "post" && !names.has(n.member)) bad.push(`need for unknown member ${n.member}`);
+  }
+  let seq = 0;
+  for (const p of s.posts) {
+    if (p.seq <= seq) bad.push(`posts not oldest first at ${p.seq}`);
+    seq = p.seq;
+    if (!Array.isArray(p.to)) bad.push(`post ${p.seq}: to`);
+    if (typeof p.att !== "string" || typeof p.size !== "number") bad.push(`post ${p.seq}: att/size`);
+    if (Number.isNaN(Date.parse(p.at))) bad.push(`post ${p.seq}: at`);
+  }
+  if (s.posts.length && s.last_seq < seq) bad.push("last_seq behind posts");
+  for (const t of s.tasks) if (!["open", "claimed", "done", "dropped"].includes(t.state)) bad.push(`task ${t.id}: state ${t.state}`);
+  return bad;
+}
