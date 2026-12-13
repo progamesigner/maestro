@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 
 	"github.com/progamesigner/maestro/internal/crew"
@@ -32,8 +33,8 @@ func (r *runner) spawn(c *crew.Crew, m crew.Member, cwd string) error {
 		if m.Mode == crew.Shared {
 			return errors.New("a member on another machine cannot share this checkout; use --mode worktree or readonly")
 		}
-		if cwd == "" {
-			return errors.New("--on needs --cwd, a folder on that machine")
+		if !path.IsAbs(cwd) {
+			return errors.New("--on needs --cwd with an absolute folder on that machine")
 		}
 	} else {
 		abs, err := r.abs(cwd)
@@ -53,7 +54,10 @@ func (r *runner) spawn(c *crew.Crew, m crew.Member, cwd string) error {
 	}
 	if _, err := r.st.Add(r.ctx, c.ID, m); err != nil {
 		if kerr := r.core.Kill(r.ctx, m.Terminal); kerr != nil {
-			return fmt.Errorf("%w; also could not end %s: %v", err, m.Terminal, kerr)
+			err = fmt.Errorf("%w; also could not end %s: %v", err, m.Terminal, kerr)
+		}
+		if m.Mode == crew.Worktree {
+			err = fmt.Errorf("%w (its worktree stays at %s)", err, m.Cwd)
 		}
 		return err
 	}
@@ -99,6 +103,7 @@ func (r *runner) member(fs *flag.FlagSet, id *string, args []string) (*crew.Crew
 
 func (r *runner) kill(args []string) error {
 	fs, id := r.flags("kill")
+	force := fs.Bool("force", false, "also end an agent that baton did not start; it cannot be revived")
 	_, m, err := r.member(fs, id, args)
 	if err != nil {
 		return err
@@ -106,8 +111,15 @@ func (r *runner) kill(args []string) error {
 	if !crew.Running(r.ctx, r.core, m) {
 		return fmt.Errorf("%s is not running", m.Name)
 	}
+	if m.Cwd == "" && !*force {
+		return fmt.Errorf("baton did not start %s, so it cannot revive it; end it anyway with baton kill %s --force", m.Name, m.Name)
+	}
 	if err := r.core.Kill(r.ctx, m.Terminal); err != nil {
 		return err
+	}
+	if m.Cwd == "" {
+		fmt.Fprintf(r.Stdout, "Ended %s (%s). It stays in the crew; restart its agent yourself.\n", m.Name, m.Terminal)
+		return nil
 	}
 	fmt.Fprintf(r.Stdout, "Ended %s (%s). It stays in the crew; start it again with baton revive %s.\n", m.Name, m.Terminal, m.Name)
 	return nil
@@ -125,10 +137,14 @@ func (r *runner) revive(args []string) error {
 	if m.Cwd == "" {
 		return fmt.Errorf("%s was not started by baton; start its agent yourself, then baton remove and baton add --terminal", m.Name)
 	}
+	old := m.Terminal
 	if err := crew.Start(r.ctx, r.core, c.ID, m, r.Getenv("MAESTRO_HUB"), crew.RestartBrief(c, m)); err != nil {
 		return err
 	}
-	if _, err := r.st.SetTerminal(r.ctx, c.ID, m.Name, m.Terminal); err != nil {
+	if _, err := r.st.SetTerminal(r.ctx, c.ID, m.Name, old, m.Terminal); err != nil {
+		if kerr := r.core.Kill(r.ctx, m.Terminal); kerr != nil {
+			return fmt.Errorf("%w; also could not end %s: %v", err, m.Terminal, kerr)
+		}
 		return err
 	}
 	fmt.Fprintf(r.Stdout, "%s runs again in %s.\n", m.Name, m.Terminal)
@@ -144,7 +160,9 @@ func (r *runner) remove(args []string) error {
 	if c.Lead == m.Name {
 		return fmt.Errorf("%s leads the crew; pass the baton to someone else first", m.Name)
 	}
-	if crew.Running(r.ctx, r.core, m) {
+	// An agent baton did not start is the person's own: it is unbound and keeps running.
+	running := crew.Running(r.ctx, r.core, m)
+	if running && m.Cwd != "" {
 		if err := r.core.Kill(r.ctx, m.Terminal); err != nil {
 			return err
 		}
@@ -153,6 +171,12 @@ func (r *runner) remove(args []string) error {
 		return err
 	}
 	fmt.Fprintf(r.Stdout, "Removed %s from crew %s and released its leases.\n", m.Name, c.ID)
+	if running && m.Cwd == "" {
+		if err := r.core.Label(r.ctx, m.Terminal, map[string]string{crew.LabelCrew: "", crew.LabelMember: "", crew.LabelRole: ""}); err != nil {
+			fmt.Fprintf(r.Stderr, "baton: could not unlabel %s: %v\n", m.Terminal, err)
+		}
+		fmt.Fprintf(r.Stdout, "baton did not start it, so its terminal %s keeps running; end it with hc kill %s.\n", m.Terminal, m.Terminal)
+	}
 	if m.Mode == crew.Worktree && m.Cwd != "" {
 		fmt.Fprintf(r.Stdout, "Its worktree stays at %s on branch %s.\n", m.Cwd, crew.Branch(c.ID, m.Name))
 	}
