@@ -203,6 +203,9 @@ func TestSpawnWorktree(t *testing.T) {
 		t.Errorf("diff = %q", d)
 	}
 	h.fails("not started by baton", "diff", "engineer")
+	if _, errs, _ := h.run("diff", "dev"); strings.Contains(errs, "everyone's") {
+		t.Errorf("a worktree diff carries the shared note: %q", errs)
+	}
 
 	os.WriteFile(filepath.Join(want, "new.go"), []byte("package cart\n"), 0o644)
 	if stat := h.ok("diff", "dev", "--stat"); !strings.Contains(stat, "Untracked, not in the diff:\n  new.go\n") {
@@ -220,6 +223,14 @@ func TestSharedDiffAgainstHead(t *testing.T) {
 	if d := h.ok("diff", "dev"); !strings.Contains(d, "+edit") {
 		t.Errorf("diff = %q", d)
 	}
+	if _, errs, _ := h.run("diff", "dev", "--stat"); !strings.Contains(errs, "dev works in a shared checkout, so this is everyone's uncommitted change") {
+		t.Errorf("shared diff note = %q", errs)
+	}
+	os.WriteFile(filepath.Join(h.dir, "README.md"), []byte("shop\n"), 0o644)
+	if d := h.ok("diff", "dev"); d != "No uncommitted changes in "+h.dir+".\n" {
+		t.Errorf("clean diff = %q", d)
+	}
+	h.fails("nobody is not in the crew; members: dev, engineer, pm", "diff", "nobody")
 }
 
 func TestKillAndRevive(t *testing.T) {

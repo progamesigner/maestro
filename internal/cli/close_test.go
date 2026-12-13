@@ -40,7 +40,7 @@ func TestCloseCleanup(t *testing.T) {
 		"Stopped courier t7.",
 		"worktree remove '" + filepath.Join(h.dir, "wt") + "'",
 		"Could not find the worktree of ghost (terminal t66 is gone); check it by hand.",
-		"Left running: builder (" + builder.Address + "), engineer (t2), helper (" + helper.Address + "), pm (t1).",
+		"Left running: builder (" + builder.Address + "), engineer (t2), helper (" + helper.Address + "), pm (t1). Stop them once their work is saved: hc kill " + builder.Address + "; hc kill t2; hc kill " + helper.Address + "; hc kill t1\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("close lacks %q:\n%s", want, out)
