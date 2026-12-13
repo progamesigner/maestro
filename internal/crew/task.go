@@ -57,9 +57,12 @@ func (s *Store) AddTask(ctx context.Context, id, by, title, to string) (Task, er
 }
 
 func (s *Store) addTask(ctx context.Context, id, by, title, to, op string) (Task, error) {
-	title = strings.TrimSpace(title)
+	title = strings.TrimSpace(Flat(title))
 	if title == "" {
 		return Task{}, refuse(errors.New("a task needs a title"))
+	}
+	if err := capped("the task title", title, MaxTaskTitle); err != nil {
+		return Task{}, err
 	}
 	now := s.now()
 	var t Task
@@ -77,12 +80,16 @@ func (s *Store) addTask(ctx context.Context, id, by, title, to, op string) (Task
 		if to != "" && !c.isMember(to) {
 			return refuse(fmt.Errorf("%s is not in the crew; members: %s", to, strings.Join(c.MemberNames(), ", ")))
 		}
+		if err := c.taskRoom(); err != nil {
+			return err
+		}
 		c.NextTask = max(c.NextTask, len(c.Tasks)) + 1
 		t = Task{ID: c.NextTask, Title: title, State: Open, Created: now, Updated: now, Op: op}
 		if to != "" {
 			t.Owner, t.State = to, Claimed
 		}
 		c.Tasks = append(c.Tasks, t)
+		c.pruneDone(t.ID)
 		return nil
 	})
 	if errors.Is(err, errStop) {
@@ -116,6 +123,7 @@ func (s *Store) changeTask(ctx context.Context, id string, n int, op string, fn 
 			t.LastOp = op
 		}
 		out = *t
+		c.pruneDone(n) // last: it may move t
 		return nil
 	})
 	if errors.Is(err, errStop) {
@@ -163,6 +171,10 @@ func (s *Store) FinishTask(ctx context.Context, id string, n int, who, note stri
 }
 
 func (s *Store) finishTask(ctx context.Context, id string, n int, who, note, op string) (Task, *Crew, error) {
+	note = strings.TrimSpace(Clean(note))
+	if err := capped("the note", note, MaxNote); err != nil {
+		return Task{}, nil, err
+	}
 	return s.changeTask(ctx, id, n, op, func(c *Crew, t *Task) error {
 		if t.State == Done {
 			return refuse(fmt.Errorf("task #%d is already done", n))
@@ -173,7 +185,7 @@ func (s *Store) finishTask(ctx context.Context, id string, n int, who, note, op 
 		if t.Owner == "" {
 			t.Owner = who
 		}
-		t.State, t.Note = Done, strings.TrimSpace(note)
+		t.State, t.Note = Done, note
 		return nil
 	})
 }

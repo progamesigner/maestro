@@ -78,7 +78,7 @@ func (r *runner) spawnMember(c *crew.Crew, m *crew.Member, cwd string) error {
 		}
 		return err
 	}
-	fmt.Fprintf(r.Stdout, "%s joined crew %s: %s runs in %s, %s mode in %s.\n", m.Name, c.ID, m.Agent, m.Terminal, m.Mode, m.Cwd)
+	fmt.Fprintf(r.Stdout, "%s joined crew %s: %s runs in %s, %s mode in %s.\n", m.Name, c.ID, crew.Flat(m.Agent), m.Terminal, m.Mode, crew.Flat(m.Cwd))
 	if m.On != "" {
 		// Its first baton read uses its own core: copy the crew there now, not when the courier gets to it.
 		// The courier may copy at the same time; Mirror's versioned writes keep the newer copy either way.
@@ -141,8 +141,11 @@ func (r *runner) member(fs *flag.FlagSet, id *string, args []string) (*crew.Crew
 func (r *runner) kill(args []string) error {
 	fs, id := r.flags("kill")
 	force := fs.Bool("force", false, "also end an agent that baton did not start; it cannot be revived")
-	_, m, err := r.member(fs, id, args)
+	c, m, err := r.member(fs, id, args)
 	if err != nil {
+		return err
+	}
+	if err := r.admin(c, "end members"); err != nil {
 		return err
 	}
 	if running, err := crew.Running(r.ctx, r.core, m); err != nil {
@@ -157,10 +160,10 @@ func (r *runner) kill(args []string) error {
 		return err
 	}
 	if m.Cwd == "" {
-		fmt.Fprintf(r.Stdout, "Ended %s (%s). It stays in the crew; restart its agent yourself.\n", m.Name, m.Terminal)
+		fmt.Fprintf(r.Stdout, "Ended %s (%s). It stays in the crew; restart its agent yourself.\n", m.Name, crew.Flat(m.Terminal))
 		return nil
 	}
-	fmt.Fprintf(r.Stdout, "Ended %s (%s). It stays in the crew; start it again with baton revive %s.\n", m.Name, m.Terminal, m.Name)
+	fmt.Fprintf(r.Stdout, "Ended %s (%s). It stays in the crew; start it again with baton revive %s.\n", m.Name, crew.Flat(m.Terminal), m.Name)
 	return nil
 }
 
@@ -168,6 +171,9 @@ func (r *runner) revive(args []string) error {
 	fs, id := r.flags("revive")
 	c, m, err := r.member(fs, id, args)
 	if err != nil {
+		return err
+	}
+	if err := r.admin(c, "revive members"); err != nil {
 		return err
 	}
 	if running, err := crew.Running(r.ctx, r.core, m); err != nil {
@@ -203,34 +209,38 @@ func (r *runner) remove(args []string) error {
 	if err != nil {
 		return err
 	}
-	if c.Lead == m.Name {
-		return fmt.Errorf("%s leads the crew; pass the baton to someone else first", m.Name)
+	if err := r.admin(c, "remove members"); err != nil {
+		return err
 	}
+	if _, err := crew.Running(r.ctx, r.core, m); err != nil {
+		return err // removing it unseen would release its leases while its agent may still edit
+	}
+	// Remove first, then act on the member as the write found it, so a concurrent pass or revive is seen.
+	if m, err = r.st.Remove(r.ctx, c.ID, m.Name); err != nil {
+		return err
+	}
+	fmt.Fprintf(r.Stdout, "Removed %s from crew %s and released its leases.\n", crew.Flat(m.Name), c.ID)
 	// An agent baton did not start is the person's own: it is unbound and keeps running.
 	running, err := crew.Running(r.ctx, r.core, m)
 	if err != nil {
-		return err // removing it unseen would release its leases while its agent may still edit
+		return fmt.Errorf("%s is out of the crew, but %w", m.Name, err)
 	}
 	ours, owner := crew.Ours(r.ctx, r.core, c.ID, m)
 	if ours {
 		if err := r.core.Kill(r.ctx, m.Terminal); err != nil {
-			return err
+			return fmt.Errorf("%s is out of the crew, but its terminal %s still runs: %w", m.Name, m.Terminal, err)
 		}
 	}
-	if _, err := r.st.Remove(r.ctx, c.ID, m.Name); err != nil {
-		return err
-	}
-	fmt.Fprintf(r.Stdout, "Removed %s from crew %s and released its leases.\n", m.Name, c.ID)
 	if running && owner != "" {
-		fmt.Fprintf(r.Stdout, "Its terminal %s keeps running: it is in crew %s now.\n", m.Terminal, owner)
+		fmt.Fprintf(r.Stdout, "Its terminal %s keeps running: it is in crew %s now.\n", crew.Flat(m.Terminal), crew.Flat(owner))
 	} else if running && !ours {
 		if err := r.core.Label(r.ctx, m.Terminal, map[string]string{crew.LabelCrew: "", crew.LabelMember: "", crew.LabelRole: ""}); err != nil {
 			fmt.Fprintf(r.Stderr, "baton: could not unlabel %s: %v\n", m.Terminal, err)
 		}
-		fmt.Fprintf(r.Stdout, "Its terminal %s keeps running: baton did not start it, so baton does not end it. End it yourself with hc kill %s.\n", m.Terminal, r.hcAddr(m.Terminal))
+		fmt.Fprintf(r.Stdout, "Its terminal %s keeps running: baton did not start it, so baton does not end it. End it yourself with hc kill %s.\n", crew.Flat(m.Terminal), crew.Flat(r.hcAddr(m.Terminal)))
 	}
 	if m.Mode == crew.Worktree && m.Cwd != "" {
-		fmt.Fprintf(r.Stdout, "Its worktree stays at %s on branch %s.\n", m.Cwd, crew.Branch(c.ID, m.Name))
+		fmt.Fprintf(r.Stdout, "Its worktree stays at %s on branch %s.\n", crew.Flat(m.Cwd), crew.Branch(c.ID, m.Name))
 	}
 	return nil
 }

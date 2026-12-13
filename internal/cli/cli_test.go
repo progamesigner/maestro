@@ -135,7 +135,7 @@ func TestCueReadAndStatus(t *testing.T) {
 		t.Fatalf("tutti said %q", out)
 	}
 	list := h.ok("read")
-	if !strings.Contains(list, "#1 from pm") || !strings.Contains(list, "#2 from engineer] @all done") {
+	if !strings.Contains(list, "#1 from pm") || !strings.Contains(list, "#2 from engineer via t2] @all done") {
 		t.Fatalf("read = %q", list)
 	}
 	st := h.ok("status")
@@ -186,7 +186,7 @@ func TestLongPostReadsByNumber(t *testing.T) {
 	if strings.Contains(typed, "xxxx") || !strings.Contains(typed, "Read it: baton read 1") {
 		t.Fatalf("typed %q", typed)
 	}
-	if out := h.ok("read", "1"); !strings.HasSuffix(out, body+"\n") {
+	if out := h.ok("read", "1"); !strings.HasSuffix(out, "\n  | @engineer plan\n  | "+strings.Repeat("x", 800)+"\n") {
 		t.Fatalf("read 1 = %q", out)
 	}
 }
@@ -234,6 +234,13 @@ func TestLeaseBlocksStagedCommit(t *testing.T) {
 	delete(h.env, "HC_TERMINAL_ID")
 	if _, _, code := h.run("lease", "check", "--staged"); code != 0 {
 		t.Fatal("blocked a commit outside herdr")
+	}
+	// Moving a leased file away changes it too.
+	h.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "start")
+	h.git("mv", "src/ui/cart.tsx", "cart.tsx")
+	h.env["HC_TERMINAL_ID"] = "t1"
+	if _, errs, code := h.run("lease", "check", "--staged"); code != 1 || !strings.Contains(errs, "src/ui/cart.tsx") {
+		t.Fatalf("moving the leased file out: %d %s", code, errs)
 	}
 	h.env["HC_TERMINAL_ID"] = "t2"
 	if out := h.ok("unlease"); out != "Dropped 1 lease(s).\n" {

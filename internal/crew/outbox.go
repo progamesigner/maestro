@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/progamesigner/maestro/internal/hc"
@@ -96,7 +97,7 @@ func (s *Store) OutboxWait(ctx context.Context, id, member string, after int) ([
 			return nil, err
 		}
 		if ops := opsAfter(o.Ops, after); len(ops) > 0 {
-			return ops, nil
+			return batch(ops), nil
 		}
 		select {
 		case _, open := <-ch:
@@ -187,6 +188,9 @@ func (s *Store) Drain(ctx context.Context, c *Crew, machine, member string) (int
 	if res.Code != 0 || res.TimedOut {
 		return 0, fmt.Errorf("baton outbox wait on %s exited %d: %s", machine, res.Code, res.Stderr)
 	}
+	if len(res.Stdout) > MaxBatchBytes {
+		return 0, fmt.Errorf("baton outbox wait on %s sent %d bytes, more than one batch (%d)", machine, len(res.Stdout), MaxBatchBytes)
+	}
 	var ops []Op
 	if err := json.Unmarshal(res.Stdout, &ops); err != nil {
 		return 0, fmt.Errorf("baton outbox wait on %s: %w", machine, err)
@@ -196,7 +200,7 @@ func (s *Store) Drain(ctx context.Context, c *Crew, machine, member string) (int
 	// Look for an op's earlier post from where the record stood when this drain read it. last.Seq moves past
 	// posts that a racing drainer, or a run whose record was lost, may already have made for the ops ahead.
 	since := last.Seq
-	for _, op := range opsAfter(ops, last.Op) {
+	for _, op := range batch(opsAfter(ops, last.Op)) {
 		if op.N <= last.Op {
 			continue // a second op under a number already applied: only the first counts
 		}
@@ -226,7 +230,7 @@ func (s *Store) Drain(ctx context.Context, c *Crew, machine, member string) (int
 			last.Seq = max(last.Seq, end) // the next op is not applied yet, so its post comes after this
 		}
 		if applyErr != nil {
-			last.Failed = append(last.Failed, Failed{N: op.N, Op: op.Op, Err: applyErr.Error(), At: s.now()})
+			last.Failed = append(last.Failed, Failed{N: op.N, Op: op.Op, Err: clip(applyErr.Error(), MaxFailure), At: s.now()})
 			if len(last.Failed) > keepFailed {
 				last.Failed = last.Failed[len(last.Failed)-keepFailed:]
 			}
@@ -247,7 +251,7 @@ func (s *Store) Drain(ctx context.Context, c *Crew, machine, member string) (int
 		}
 		n, recorded = n+1, op.N
 		if applyErr != nil {
-			s.tell(ctx, cur, member, fmt.Sprintf("[maestro] the hub could not apply your queued #%d (%s): %v", op.N, op.Op, applyErr))
+			s.tell(ctx, cur, member, fmt.Sprintf("[maestro] the hub could not apply your queued #%d (%s): %s", op.N, op.Op, clip(applyErr.Error(), MaxFailure)))
 		}
 	}
 	if n > 0 {
@@ -311,7 +315,7 @@ func (s *Store) apply(ctx context.Context, c *Crew, member string, op Op, since 
 		if err := json.Unmarshal(op.Args, &a); err != nil {
 			return 0, refuse(err)
 		}
-		if _, err := c.CheckPost(member, a.Text); err != nil {
+		if _, err := c.CheckPost(member, strings.TrimSpace(Clean(a.Text))); err != nil {
 			return 0, refuse(err)
 		}
 		p, err := s.postOnce(ctx, c, member, a.Text, key, since)
@@ -334,6 +338,9 @@ func (s *Store) apply(ctx context.Context, c *Crew, member string, op Op, since 
 		}
 		if err == nil {
 			err = c.heldByOther(member, a.Glob, s.now())
+		}
+		if err == nil {
+			err = c.leaseRoom(member, cleanPath(a.Glob), s.now())
 		}
 		if err != nil {
 			return 0, refuse(err)
@@ -394,7 +401,11 @@ func (s *Store) postOnce(ctx context.Context, c *Crew, from, text, key string, s
 	if i := slices.IndexFunc(posts, func(p Post) bool { return p.Op == key }); i >= 0 {
 		return posts[i], nil
 	}
-	return s.post(ctx, c, from, text, key)
+	via := ""
+	if m := c.Members[from]; m != nil {
+		via = m.Terminal
+	}
+	return s.post(ctx, c, from, via, text, key)
 }
 
 // tail returns the posts after since, reading only the segments that hold them: it finds the newest
@@ -462,7 +473,7 @@ func (s *Store) tell(ctx context.Context, c *Crew, member, text string) {
 		return
 	}
 	if st, err := s.Core.Status(ctx, m.Terminal); err == nil && Deliverable(st) {
-		s.Core.Send(ctx, m.Terminal, text, st)
+		s.Core.Send(ctx, m.Terminal, Flat(text), st)
 	}
 }
 

@@ -33,7 +33,10 @@ var onCopy = map[string]bool{"read": true, "status": true, "snapshot": true, "wa
 func init() { commands["outbox"] = (*runner).outbox }
 
 func (r *runner) outboxMember(c *crew.Crew) (string, error) {
-	me := r.me(c)
+	me, err := r.sender(c)
+	if err != nil {
+		return "", err
+	}
 	if c.Members[me] == nil {
 		return "", errors.New("MAESTRO_OUTBOX needs MAESTRO_MEMBER set to your member name")
 	}

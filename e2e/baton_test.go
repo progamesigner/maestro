@@ -70,8 +70,8 @@ func TestLongPostByReference(t *testing.T) {
 	if strings.Contains(s, "END-OF-PLAN") {
 		t.Fatalf("the full body was typed in:\n%s", s)
 	}
-	mustContain(t, "read 1", c.Do(eng.Addr, "read", "1"), "#1 from pm to engineer", long)
-	mustContain(t, "read --me", c.Do(eng.Addr, "read", "--me"), "[maestro #1 from pm, 1.1 KB]", "baton read 1")
+	mustContain(t, "read 1", c.Do(eng.Addr, "read", "1"), "#1 from pm via "+pm.Addr+" to engineer", long) // via: the terminal pm posted from
+	mustContain(t, "read --me", c.Do(eng.Addr, "read", "--me"), "[maestro #1 from pm via "+pm.Addr+", 1.1 KB]", "baton read 1")
 }
 
 func TestLeaseBlocksAnotherMembersCommit(t *testing.T) {

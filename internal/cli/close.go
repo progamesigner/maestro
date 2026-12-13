@@ -32,7 +32,7 @@ func (r *runner) close(args []string) error {
 	if errors.Is(err, crew.ErrNoCrew) && *id == "" && (*cleanup || *stop) {
 		// Cleaning up after a plain close: the crew is closed already, so take the last one closed here.
 		var here bool
-		c, here, err = r.st.LastClosed(r.ctx, r.Getenv("HC_TERMINAL_ID"))
+		c, here, err = r.st.LastClosed(r.ctx, r.terminalID())
 		if err == nil && !here && *stop {
 			// --stop ends agents, so it does not act on a guess; --cleanup alone only stops couriers.
 			return fmt.Errorf("no crew is open, and none closed here; the last crew closed on this core is %s (%s); add --crew %[1]s", c.ID, c.Title)
@@ -41,9 +41,12 @@ func (r *runner) close(args []string) error {
 	if err != nil {
 		return err
 	}
-	me := r.me(c)
+	me, err := r.sender(c)
+	if err != nil {
+		return err
+	}
 	if me != c.Lead && me != crew.You {
-		return fmt.Errorf("only the lead (%s) or you can close the crew", c.Lead)
+		return fmt.Errorf("only the lead (%s) or you can close the crew", crew.Flat(c.Lead))
 	}
 
 	members := map[string]bool{}
@@ -58,7 +61,7 @@ func (r *runner) close(args []string) error {
 		members[m.Terminal] = true
 		running, err := crew.Running(r.ctx, r.core, m)
 		if errors.Is(err, hc.ErrUnreachable) {
-			unknown = append(unknown, fmt.Sprintf("%s (on %s, status unknown)", n, crew.MachineOf(m.Terminal)))
+			unknown = append(unknown, crew.Flat(fmt.Sprintf("%s (on %s, status unknown)", n, crew.MachineOf(m.Terminal))))
 			continue
 		}
 		if !running {
@@ -67,7 +70,7 @@ func (r *runner) close(args []string) error {
 		ours, owner := crew.Ours(r.ctx, r.core, c.ID, m)
 		switch {
 		case owner != "":
-			moved = append(moved, fmt.Sprintf("%s (%s, now in crew %s)", m.Name, m.Terminal, owner))
+			moved = append(moved, crew.Flat(fmt.Sprintf("%s (%s, now in crew %s)", m.Name, m.Terminal, owner)))
 		case *stop && ours:
 			started = append(started, m)
 		default:
@@ -75,7 +78,7 @@ func (r *runner) close(args []string) error {
 		}
 	}
 	// This terminal goes last, so a lead closing from its own terminal still prints what it did.
-	here := r.Getenv("HC_TERMINAL_ID")
+	here := r.terminalID()
 	slices.SortStableFunc(started, func(a, b *crew.Member) int { return cmpBool(a.Terminal == here, b.Terminal == here) })
 	if len(started) > 0 && !*yes {
 		question := fmt.Sprintf("Stop %s in crew %s (%s)? Their folders and uncommitted work stay.", listMembers(started), c.ID, c.Title)
@@ -132,7 +135,7 @@ func (r *runner) close(args []string) error {
 		if len(worktrees) > 0 {
 			fmt.Fprintln(r.Stdout, "Worktrees members used; remove each once its work is merged or saved:")
 			for _, cmd := range worktrees {
-				fmt.Fprintln(r.Stdout, "  "+cmd)
+				fmt.Fprintln(r.Stdout, "  "+crew.Flat(cmd))
 			}
 		}
 	}
@@ -204,7 +207,7 @@ func (r *runner) worktreeRemovals(c *crew.Crew) []string {
 		}
 		machine, cwd := cmp.Or(m.On, crew.MachineOf(m.Terminal)), m.Cwd
 		if cwd == "" && machine != "" {
-			fmt.Fprintf(r.Stdout, "Could not find the worktree of %s on %s; check it there by hand.\n", n, machine)
+			fmt.Fprintf(r.Stdout, "Could not find the worktree of %s on %s; check it there by hand.\n", crew.Flat(n), crew.Flat(machine))
 			continue
 		}
 		if cwd == "" {

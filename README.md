@@ -127,6 +127,8 @@ The hooks know who is committing from the terminal they run in (`HC_TERMINAL_ID`
 
 If herdr-core does not answer within 5 seconds, the hooks warn and let the change through. `--no-verify` skips them.
 
+These checks catch an agent's mistakes; they cannot stop an agent that means to get around them, because every member runs as you. Setting `MAESTRO_MEMBER` to the holder, or unsetting `HC_TERMINAL_ID` and `MAESTRO_MEMBER`, skips the check, `--no-verify` skips the hooks, and the hooks let changes through when herdr-core is down. The Claude Code hook sees only its edit tools, so an edit made in the shell (`sed -i`, `cat >`) gets past it.
+
 `baton hook install --claude` adds the Claude Code hook to `.claude/settings.local.json`, which stops an edit to a leased file before it happens. It does not install the git hooks, so run it as well as `baton hook install`. Other agents get only the git hooks. `baton hook uninstall` and `baton hook uninstall --claude` remove what each install added. [docs/design.md](docs/design.md) covers the details.
 
 ## Several machines

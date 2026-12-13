@@ -202,7 +202,7 @@ func (r *runner) report(err error) int {
 	if errors.Is(err, flag.ErrHelp) {
 		return 0
 	}
-	fmt.Fprintln(r.Stderr, "baton:", err)
+	fmt.Fprintln(r.Stderr, "baton:", crew.Flat(err.Error())) // errors can quote stored fields
 	if ee, ok := errors.AsType[exitError](err); ok {
 		return ee.code
 	}
@@ -254,6 +254,36 @@ func (r *runner) me(c *crew.Crew) string {
 		return m.Name
 	}
 	return crew.You
+}
+
+// admin refuses a crew change that only the lead or the person may make, such as adding or ending members.
+func (r *runner) admin(c *crew.Crew, what string) error {
+	me, err := r.sender(c)
+	if err != nil {
+		return err
+	}
+	if me != c.Lead && me != crew.You {
+		return fmt.Errorf("only the lead (%s) or you can %s", c.Lead, what)
+	}
+	return nil
+}
+
+// sender is who a write acts as. Senders are self-declared and cannot be proven, so it refuses the two
+// cheap forgeries: a MAESTRO_MEMBER that this terminal's member contradicts, and you from an agent's terminal.
+func (r *runner) sender(c *crew.Crew) (string, error) {
+	term := r.terminalID()
+	if name := r.Getenv("MAESTRO_MEMBER"); name != "" {
+		if m := c.MemberAt(term); m != nil && m.Name != name {
+			return "", fmt.Errorf("MAESTRO_MEMBER says %s, but this terminal (%s) is %s's", name, term, m.Name)
+		}
+	}
+	me := r.me(c)
+	if me == crew.You && term != "" {
+		if t, err := r.core.Get(r.ctx, term); err == nil && t.Labels[crew.LabelMember] != "" {
+			return "", fmt.Errorf("this terminal (%s) is member %s's; only the person can act as you", term, t.Labels[crew.LabelMember])
+		}
+	}
+	return me, nil
 }
 
 func (r *runner) init(args []string) error {
@@ -322,7 +352,7 @@ func (r *runner) init(args []string) error {
 			fmt.Fprintln(r.Stderr, "baton: could not label your terminal:", err)
 		}
 	}
-	fmt.Fprintf(r.Stdout, "Crew %s (%s) started, led by %s.\n", c.ID, c.Title, c.Lead)
+	fmt.Fprintf(r.Stdout, "Crew %s (%s) started, led by %s.\n", c.ID, crew.Flat(c.Title), crew.Flat(c.Lead))
 	done := initDone{id: c.ID, title: c.Title, lead: c.Lead}
 	if first != nil {
 		done.members = []crew.Member{*c.Members[first.Name]}
@@ -393,6 +423,9 @@ func (r *runner) add(args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := r.admin(c, "add members"); err != nil {
+		return err
+	}
 	if *spawn {
 		if *terminal != "" {
 			return errors.New("use either --terminal or --spawn")
@@ -412,6 +445,17 @@ func (r *runner) add(args []string) error {
 			return fmt.Errorf("name the terminal as %s/tN, as this machine sees it, or run this on the hub", hub)
 		}
 		addr = rest
+	}
+	if addr != "" {
+		// Binding a terminal routes posts into it and lets kill end it, so never take one that is not free.
+		if t, err := r.core.Get(r.ctx, addr); err == nil {
+			if other := t.Labels[crew.LabelCrew]; other != "" && other != c.ID {
+				return fmt.Errorf("terminal %s belongs to crew %s", *terminal, other)
+			}
+			if kind := t.Labels[crew.LabelKind]; kind != "" {
+				return fmt.Errorf("terminal %s runs a Maestro %s, not an agent", *terminal, kind)
+			}
+		}
 	}
 	c, err = r.st.Add(r.ctx, c.ID, crew.Member{Name: pos[0], Agent: *agent, Role: *role, Mode: *mode, Terminal: addr})
 	if err != nil {
@@ -438,7 +482,11 @@ func (r *runner) cue(args []string, prefix string) error {
 	if err != nil {
 		return err
 	}
-	p, err := r.st.Post(r.ctx, c, r.me(c), text)
+	me, err := r.sender(c)
+	if err != nil {
+		return err
+	}
+	p, err := r.st.PostVia(r.ctx, c, me, r.terminalID(), text)
 	if err != nil {
 		return err
 	}
@@ -514,7 +562,13 @@ func (r *runner) read(args []string) error {
 			p.Text, p.Att = full, ""
 			return json.NewEncoder(r.Stdout).Encode(p)
 		}
-		fmt.Fprintf(r.Stdout, "#%d from %s to %s, %s\n\n%s\n", p.Seq, p.From, strings.Join(p.To, ", "), clock(p.At, r.now()), full)
+		from := crew.Flat(p.From)
+		if p.Via != "" {
+			from += " via " + crew.Flat(p.Via)
+		}
+		// Every body line is prefixed, so none passes for a post of its own.
+		body := crew.Continuation + strings.ReplaceAll(crew.Clean(full), "\n", "\n"+crew.Continuation)
+		fmt.Fprintf(r.Stdout, "#%d from %s to %s, %s\n\n%s\n", p.Seq, from, crew.Flat(strings.Join(p.To, ", ")), clock(p.At, r.now()), body)
 		return nil
 	}
 	posts, err := r.st.Posts(r.ctx, c, *since)
@@ -535,7 +589,7 @@ func (r *runner) read(args []string) error {
 		return json.NewEncoder(r.Stdout).Encode(out)
 	}
 	for _, p := range out {
-		fmt.Fprintf(r.Stdout, "%s  %s\n", clock(p.At, r.now()), p.Line())
+		fmt.Fprintf(r.Stdout, "%s  %s\n", clock(p.At, r.now()), p.Listing())
 	}
 	return nil
 }
@@ -549,9 +603,9 @@ func (r *runner) status(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(r.Stdout, "%s (crew %s), led by %s\n", c.Title, c.ID, c.Lead)
+	fmt.Fprintf(r.Stdout, "%s (crew %s), led by %s\n", crew.Flat(c.Title), crew.Flat(c.ID), crew.Flat(c.Lead))
 	if c.Goal != "" {
-		fmt.Fprintf(r.Stdout, "Goal: %s\n", c.Goal)
+		fmt.Fprintf(r.Stdout, "Goal: %s\n", crew.Flat(c.Goal))
 	}
 	waiting, err := r.st.Undelivered(r.ctx, c)
 	if err != nil {
@@ -584,13 +638,13 @@ func (r *runner) status(args []string) error {
 		if k := waiting[n]; k > 0 {
 			posts = fmt.Sprintf("%d undelivered", k)
 		}
-		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\t%s\t%s\t%s%s\n", n, orDash(m.Agent), orDash(m.Role), m.Mode, orDash(m.Terminal), st, task, posts, lead)
+		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\t%s\t%s\t%s%s\n", crew.Flat(n), orDash(m.Agent), orDash(m.Role), crew.Flat(m.Mode), orDash(m.Terminal), orDash(st), task, posts, lead)
 	}
 	tw.Flush()
 	if live := c.Live(r.now()); len(live) > 0 {
 		fmt.Fprintln(r.Stdout, "Leases:")
 		for _, l := range live {
-			fmt.Fprintf(tw, "  %s\t%s\tuntil %s\n", l.Glob, l.Member, l.Expires.Local().Format("15:04"))
+			fmt.Fprintf(tw, "  %s\t%s\tuntil %s\n", crew.Flat(l.Glob), crew.Flat(l.Member), l.Expires.Local().Format("15:04"))
 		}
 		tw.Flush()
 	}
@@ -611,8 +665,9 @@ func (r *runner) hcAddr(addr string) string {
 	return addr
 }
 
+// orDash flattens a stored field for a table cell, or gives "-" for an empty one.
 func orDash(s string) string {
-	if s == "" {
+	if s = crew.Flat(s); s == "" {
 		return "-"
 	}
 	return s
@@ -638,7 +693,11 @@ func (r *runner) pass(args []string) error {
 	if err != nil {
 		return err
 	}
-	c, err = r.st.Pass(r.ctx, c.ID, r.me(c), pos[0])
+	me, err := r.sender(c)
+	if err != nil {
+		return err
+	}
+	c, err = r.st.Pass(r.ctx, c.ID, me, pos[0])
 	if err != nil {
 		return err
 	}
@@ -646,15 +705,15 @@ func (r *runner) pass(args []string) error {
 		fmt.Fprintf(r.Stdout, "You lead crew %s now.\n", c.ID)
 		return nil
 	}
-	fmt.Fprintf(r.Stdout, "%s now leads crew %s.", c.Lead, c.ID)
-	p, err := r.st.Post(r.ctx, c, r.me(c), "@"+c.Lead+" You lead this crew now. Run baton status and baton read to catch up.")
+	fmt.Fprintf(r.Stdout, "%s now leads crew %s.", crew.Flat(c.Lead), c.ID)
+	p, err := r.st.PostVia(r.ctx, c, me, r.terminalID(), "@"+c.Lead+" You lead this crew now. Run baton status and baton read to catch up.")
 	if err == nil {
 		r.st.Notify(r.ctx, c, p)
-		fmt.Fprintf(r.Stdout, " Told %s in #%d.", c.Lead, p.Seq)
+		fmt.Fprintf(r.Stdout, " Told %s in #%d.", crew.Flat(c.Lead), p.Seq)
 	}
 	fmt.Fprintln(r.Stdout)
 	if m := c.Members[c.Lead]; m != nil && m.Mode == crew.Readonly {
-		fmt.Fprintf(r.Stdout, "%s is read-only: it was told not to edit files, so as lead it steers and reviews; give the edits to others.\n", m.Name)
+		fmt.Fprintf(r.Stdout, "%s is read-only: it was told not to edit files, so as lead it steers and reviews; give the edits to others.\n", crew.Flat(m.Name))
 	}
 	return nil
 }
@@ -676,11 +735,15 @@ func (r *runner) lease(args []string) error {
 	if err != nil {
 		return err
 	}
-	l, err := r.st.Lease(r.ctx, c.ID, r.me(c), pos[0], *ttl)
+	me, err := r.sender(c)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(r.Stdout, "%s holds %s until %s.\n", l.Member, l.Glob, l.Expires.Local().Format("15:04"))
+	l, err := r.st.Lease(r.ctx, c.ID, me, pos[0], *ttl)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(r.Stdout, "%s holds %s until %s.\n", crew.Flat(l.Member), crew.Flat(l.Glob), l.Expires.Local().Format("15:04"))
 	return nil
 }
 
@@ -701,7 +764,11 @@ func (r *runner) unlease(args []string) error {
 	if len(pos) == 1 {
 		glob = pos[0]
 	}
-	n, err := r.st.Unlease(r.ctx, c.ID, r.me(c), glob)
+	me, err := r.sender(c)
+	if err != nil {
+		return err
+	}
+	n, err := r.st.Unlease(r.ctx, c.ID, me, glob)
 	if err != nil {
 		return err
 	}

@@ -31,6 +31,12 @@ func cleanPath(p string) string {
 // ValidGlob checks a lease pattern. `**` matches any number of folders; other parts follow path.Match.
 // A pattern without wildcards covers that file or everything under that folder.
 func ValidGlob(glob string) error {
+	if err := capped("the pattern", glob, MaxGlob); err != nil {
+		return err
+	}
+	if Flat(glob) != glob {
+		return fmt.Errorf("pattern %q has a control, format or line-break character", glob)
+	}
 	g := cleanPath(glob)
 	if g == "" || g == "." {
 		return errors.New("lease an actual path or pattern, for example 'src/ui/**'")
@@ -89,9 +95,9 @@ func (c *Crew) Live(now time.Time) []Lease {
 }
 
 // Check returns the paths that member may not commit because another member holds them.
-// Members outside shared mode commit only their own tree, so nothing blocks them.
+// Worktree members commit only their own tree, so nothing blocks them; readonly members share the checkout.
 func (c *Crew) Check(member string, paths []string, now time.Time) []Conflict {
-	if m := c.Members[member]; m != nil && m.Mode != Shared {
+	if m := c.Members[member]; m != nil && m.Mode == Worktree {
 		return nil
 	}
 	var out []Conflict
@@ -136,6 +142,9 @@ func (s *Store) Lease(ctx context.Context, id, member, glob string, ttl time.Dur
 			return fmt.Errorf("%s is not in the crew", member)
 		}
 		if err := c.heldByOther(member, l.Glob, now); err != nil {
+			return err
+		}
+		if err := c.leaseRoom(member, l.Glob, now); err != nil {
 			return err
 		}
 		var keep []Lease

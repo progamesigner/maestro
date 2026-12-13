@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/progamesigner/maestro/internal/hc"
 )
@@ -29,7 +31,8 @@ type Post struct {
 	Att  string    `json:"att,omitempty"`
 	Size int       `json:"size,omitempty"`
 	At   time.Time `json:"at"`
-	Op   string    `json:"op,omitempty"` // member#n for a post that came from a remote outbox
+	Op   string    `json:"op,omitempty"`  // member#n for a post that came from a remote outbox
+	Via  string    `json:"via,omitempty"` // the terminal the sender posted from, for auditing a self-declared sender
 }
 
 type segment struct {
@@ -77,6 +80,9 @@ func (c *Crew) CheckPost(from, text string) ([]string, error) {
 	if from != You && c.Members[from] == nil {
 		return nil, fmt.Errorf("%s is not in the crew", from)
 	}
+	if err := capped("the post", text, MaxPost); err != nil {
+		return nil, err
+	}
 	to := Recipients(text)
 	if len(to) == 0 {
 		example := "@you"
@@ -88,9 +94,9 @@ func (c *Crew) CheckPost(from, text string) ([]string, error) {
 	for _, n := range to {
 		if n != "all" && n != You && c.Members[n] == nil {
 			if near := closest(n, append(c.MemberNames(), You, "all")); near != "" {
-				return nil, fmt.Errorf("@%s is not in the crew; did you mean @%s? Members: %s", n, near, strings.Join(c.MemberNames(), ", "))
+				return nil, fmt.Errorf("@%s is not in the crew; did you mean @%s? Members: %s", clip(n, 40), near, strings.Join(c.MemberNames(), ", "))
 			}
-			return nil, fmt.Errorf("@%s is not in the crew; members: %s", n, strings.Join(c.MemberNames(), ", "))
+			return nil, fmt.Errorf("@%s is not in the crew; members: %s", clip(n, 40), strings.Join(c.MemberNames(), ", "))
 		}
 	}
 	return to, nil
@@ -98,16 +104,21 @@ func (c *Crew) CheckPost(from, text string) ([]string, error) {
 
 // Post appends a message to the crew's log. Its leading @names are the recipients.
 func (s *Store) Post(ctx context.Context, c *Crew, from, text string) (Post, error) {
-	return s.post(ctx, c, from, text, "")
+	return s.post(ctx, c, from, "", text, "")
 }
 
-func (s *Store) post(ctx context.Context, c *Crew, from, text, op string) (Post, error) {
-	text = strings.TrimSpace(text)
+// PostVia is Post from the terminal via, which the log keeps so the person can see where a post came from.
+func (s *Store) PostVia(ctx context.Context, c *Crew, from, via, text string) (Post, error) {
+	return s.post(ctx, c, from, via, text, "")
+}
+
+func (s *Store) post(ctx context.Context, c *Crew, from, via, text, op string) (Post, error) {
+	text = strings.TrimSpace(Clean(text))
 	to, err := c.CheckPost(from, text)
 	if err != nil {
 		return Post{}, err
 	}
-	p := Post{From: from, To: to, Text: text, At: s.now(), Op: op}
+	p := Post{From: from, To: to, Text: text, At: s.now(), Op: op, Via: via}
 	if len(text) > InlineLimit {
 		// The body is written first, under a fresh key, so a reader never sees a post whose body is missing.
 		key := randomHex(8)
@@ -238,12 +249,60 @@ func (s *Store) Read(ctx context.Context, c *Crew, seq int) (Post, string, error
 	return p, a.Text, nil
 }
 
-// Line is how a post appears in a terminal or a listing.
-func (p Post) Line() string {
-	if p.Att == "" {
-		return fmt.Sprintf("[maestro #%d from %s] %s", p.Seq, p.From, p.Text)
+// Clean makes post text safe to type into a terminal: \r\n, \r and the Unicode line breaks (NEL, U+2028,
+// U+2029) become \n, and other C0 controls (ESC, ^C…), DEL, C1, format characters (zero-width and bidi
+// controls), bytes that are not UTF-8 and U+FFFD, which JSON makes of them, are dropped.
+func Clean(text string) string {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	var b strings.Builder
+	for i := 0; i < len(text); {
+		r, n := utf8.DecodeRuneInString(text[i:])
+		i += n
+		switch {
+		case r == '\r' || r == 0x85 || r == '\u2028' || r == '\u2029':
+			b.WriteByte('\n')
+		case r == '\n' || r == '\t':
+			b.WriteRune(r)
+		case r == utf8.RuneError, r < 0x20, r >= 0x7f && r <= 0x9f, unicode.Is(unicode.Cf, r):
+		default:
+			b.WriteRune(r)
+		}
 	}
-	return fmt.Sprintf("[maestro #%d from %s, %s] %s Read it: baton read %d", p.Seq, p.From, humanSize(p.Size), p.Text, p.Seq)
+	return b.String()
+}
+
+// Flat is Clean for a field printed on one line, such as a title, role or glob: line breaks and tabs
+// become spaces. Every stored field an agent can read goes through it, since hc doc set skips entry checks.
+func Flat(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' {
+			return ' '
+		}
+		return r
+	}, Clean(s))
+}
+
+// Continuation starts every line of a post after its first, so no line of a post can pass for another post.
+const Continuation = "  | "
+
+// Line is how a post is typed into a member's terminal.
+func (p Post) Line() string { return p.line(p.From) }
+
+// Listing is how baton read and wait list a post: Line plus the terminal it was posted from.
+func (p Post) Listing() string {
+	if p.Via == "" {
+		return p.Line()
+	}
+	return p.line(p.From + " via " + p.Via)
+}
+
+func (p Post) line(from string) string {
+	s := fmt.Sprintf("[maestro #%d from %s] %s", p.Seq, from, p.Text)
+	if p.Att != "" {
+		s = fmt.Sprintf("[maestro #%d from %s, %s] %s Read it: baton read %d", p.Seq, from, humanSize(p.Size), p.Text, p.Seq)
+	}
+	// Cleaned again: a document written with hc doc set skips post().
+	return strings.ReplaceAll(Clean(s), "\n", "\n"+Continuation)
 }
 
 func humanSize(n int) string {

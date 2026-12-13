@@ -21,7 +21,7 @@ func TestAppendPostFindsAnOpInTheFinalSegment(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	first, err := s.post(ctx, c, "engineer", "@pm op seven", "engineer#7")
+	first, err := s.post(ctx, c, "engineer", "", "@pm op seven", "engineer#7")
 	if err != nil || first.Seq != SegmentMaxPosts {
 		t.Fatalf("first = %+v, %v", first, err)
 	}
@@ -30,7 +30,7 @@ func TestAppendPostFindsAnOpInTheFinalSegment(t *testing.T) {
 	if c.Segments != 2 {
 		t.Fatalf("segments = %d", c.Segments)
 	}
-	again, err := s.post(ctx, c, "engineer", "@pm op seven", "engineer#7")
+	again, err := s.post(ctx, c, "engineer", "", "@pm op seven", "engineer#7")
 	if err != nil || again.Seq != first.Seq {
 		t.Fatalf("op engineer#7 was posted again as #%d (%v); the first is #%d", again.Seq, err, first.Seq)
 	}

@@ -89,7 +89,7 @@ func (r *runner) wait(args []string) error {
 		return timedOut(err)
 	}
 	for _, p := range posts {
-		fmt.Fprintf(r.Stdout, "%s  %s\n", clock(p.At, r.now()), p.Line())
+		fmt.Fprintf(r.Stdout, "%s  %s\n", clock(p.At, r.now()), p.Listing())
 	}
 	return nil
 }
@@ -143,18 +143,18 @@ func (r *runner) courier(args []string) error {
 		defer mu.Unlock()
 		fmt.Fprintf(r.Stdout, r.now().Local().Format("15:04:05")+"  "+format+"\n", a...)
 	}
-	fmt.Fprintf(r.Stdout, "Courier for crew %s (%s). It delivers posts when members are idle or done; Ctrl-C stops it.\n", c.ID, c.Title)
+	fmt.Fprintf(r.Stdout, "Courier for crew %s (%s). It delivers posts when members are idle or done; Ctrl-C stops it.\n", c.ID, crew.Flat(c.Title))
 	failed := map[string]string{} // the last error logged for each member, so a gone terminal is not logged every sweep
 	err = r.st.Courier(r.ctx, r.core, c.ID, courierSweep, func(d crew.Delivery) {
 		switch {
 		case d.Err != nil:
 			if msg := d.Err.Error(); failed[d.Member] != msg {
 				failed[d.Member] = msg
-				logf("%s: %s", orName(d.Member), msg)
+				logf("%s: %s", crew.Flat(orName(d.Member)), crew.Flat(msg))
 			}
 		case d.Posts > 0:
 			delete(failed, d.Member)
-			logf("delivered %d post(s) to %s", d.Posts, d.Member)
+			logf("delivered %d post(s) to %s", d.Posts, crew.Flat(d.Member))
 		default:
 			delete(failed, d.Member)
 		}

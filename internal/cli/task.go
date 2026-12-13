@@ -32,9 +32,12 @@ func (r *runner) task(args []string) error {
 	if err != nil {
 		return err
 	}
-	me := r.me(c)
 	if sub == "list" {
 		return r.taskList(c, *asJSON)
+	}
+	me, err := r.sender(c)
+	if err != nil {
+		return err
 	}
 	if sub == "add" {
 		if len(pos) == 0 {
@@ -46,7 +49,7 @@ func (r *runner) task(args []string) error {
 		}
 		fmt.Fprintf(r.Stdout, "Task #%d added", t.ID)
 		if t.Owner != "" {
-			fmt.Fprintf(r.Stdout, ", claimed by %s", t.Owner)
+			fmt.Fprintf(r.Stdout, ", claimed by %s", crew.Flat(t.Owner))
 		}
 		fmt.Fprintln(r.Stdout, ".")
 		if t.Owner != "" && t.Owner != me {
@@ -68,9 +71,9 @@ func (r *runner) task(args []string) error {
 			return err
 		}
 		if t.Owner == crew.You {
-			fmt.Fprintf(r.Stdout, "You have task #%d: %s\n", t.ID, t.Title)
+			fmt.Fprintf(r.Stdout, "You have task #%d: %s\n", t.ID, crew.Flat(t.Title))
 		} else {
-			fmt.Fprintf(r.Stdout, "%s has task #%d: %s\n", t.Owner, t.ID, t.Title)
+			fmt.Fprintf(r.Stdout, "%s has task #%d: %s\n", crew.Flat(t.Owner), t.ID, crew.Flat(t.Title))
 		}
 	case "done":
 		t, c, err := r.st.FinishTask(r.ctx, c.ID, n, me, *note)
@@ -100,7 +103,7 @@ func (r *runner) task(args []string) error {
 // tell posts a message and delivers it now where it can. The task change already happened, so a failed post
 // is reported but does not fail the command.
 func (r *runner) tell(c *crew.Crew, from, text string) {
-	p, err := r.st.Post(r.ctx, c, from, text)
+	p, err := r.st.PostVia(r.ctx, c, from, r.terminalID(), text)
 	if err != nil {
 		fmt.Fprintln(r.Stderr, "baton: could not post:", err)
 		return
@@ -122,9 +125,9 @@ func (r *runner) taskList(c *crew.Crew, asJSON bool) error {
 	}
 	tw := tabwriter.NewWriter(r.Stdout, 0, 0, 2, ' ', 0)
 	for _, t := range c.Tasks {
-		line := fmt.Sprintf("  #%d\t%s\t%s\t%s", t.ID, t.State, orDash(t.Owner), t.Title)
+		line := fmt.Sprintf("  #%d\t%s\t%s\t%s", t.ID, crew.Flat(t.State), orDash(t.Owner), crew.Flat(t.Title))
 		if t.Note != "" {
-			line += " (" + t.Note + ")"
+			line += " (" + crew.Flat(t.Note) + ")"
 		}
 		fmt.Fprintln(tw, line)
 	}

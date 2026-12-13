@@ -293,6 +293,10 @@ func TestLeasesAndCheck(t *testing.T) {
 	if got := c.Check("pm", paths, t0.Add(3*time.Hour)); len(got) != 0 {
 		t.Fatal("an expired lease still blocks")
 	}
+	c.Members["pm"].Mode = Readonly
+	if got := c.Check("pm", paths, t0); len(got) != 1 {
+		t.Fatal("a readonly member, which works in the shared checkout, was not checked")
+	}
 	c.Members["pm"].Mode = Worktree
 	if got := c.Check("pm", paths, t0); len(got) != 0 {
 		t.Fatal("a worktree member was blocked")
