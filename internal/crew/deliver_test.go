@@ -126,6 +126,30 @@ func TestOlderCursorDocument(t *testing.T) {
 	}
 }
 
+// TestOlderCursorDocumentWithMembersNamedLikeFields: "at" and "claims" are valid member names, and in the
+// older plain map they hold numbers.
+func TestOlderCursorDocumentWithMembersNamedLikeFields(t *testing.T) {
+	for _, doc := range []string{`{"claims": 3, "engineer": 1}`, `{"at": 2, "claims": 3, "engineer": 1}`, `{"at": 2}`} {
+		var cur cursorState
+		if err := json.Unmarshal([]byte(doc), &cur); err != nil {
+			t.Fatalf("%s: %v", doc, err)
+		}
+		var want map[string]int
+		json.Unmarshal([]byte(doc), &want)
+		if len(cur.Claims) != 0 || len(cur.At) != len(want) || cur.At["claims"] != want["claims"] || cur.At["at"] != want["at"] {
+			t.Errorf("%s read as %+v", doc, cur)
+		}
+	}
+	var cur cursorState
+	if err := json.Unmarshal([]byte(`{"at": {"claims": 3}, "claims": {}}`), &cur); err != nil || cur.At["claims"] != 3 {
+		t.Errorf("the new document with a member named claims read as %+v, %v", cur, err)
+	}
+	cur = cursorState{}
+	if err := json.Unmarshal([]byte(`{"at": null}`), &cur); err != nil || len(cur.At) != 0 {
+		t.Errorf("a new document with no cursors read as %+v, %v", cur, err)
+	}
+}
+
 // unclaimed reports whether no deliverer holds any member, so none is still looking for newer posts.
 func unclaimed(core *hctest.Core, id string) bool {
 	var cur cursorState

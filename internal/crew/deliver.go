@@ -1,6 +1,7 @@
 package crew
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -46,18 +47,16 @@ type claim struct {
 	More   bool      `json:"more,omitempty"` // someone found the member claimed: read the log again before letting go
 }
 
-// UnmarshalJSON also reads the older document, a plain map of cursors, where "at" would be a number.
+// UnmarshalJSON also reads the older document, a plain map of cursors, where members named "at" or "claims"
+// hold numbers rather than objects.
 func (c *cursorState) UnmarshalJSON(b []byte) error {
 	var probe map[string]json.RawMessage
 	if err := json.Unmarshal(b, &probe); err != nil {
 		return err
 	}
-	if at, ok := probe["at"]; !ok || (len(at) > 0 && at[0] >= '0' && at[0] <= '9') {
-		_, hasClaims := probe["claims"]
-		if !hasClaims {
-			*c = cursorState{}
-			return json.Unmarshal(b, &c.At)
-		}
+	if oldCursor(probe["at"]) && oldCursor(probe["claims"]) {
+		*c = cursorState{}
+		return json.Unmarshal(b, &c.At)
 	}
 	type plain cursorState
 	var v plain
@@ -66,6 +65,12 @@ func (c *cursorState) UnmarshalJSON(b []byte) error {
 	}
 	*c = cursorState(v)
 	return nil
+}
+
+// oldCursor reports whether a field of the cursor document fits the older plain map: absent, or a number.
+func oldCursor(v json.RawMessage) bool {
+	v = bytes.TrimSpace(v)
+	return len(v) == 0 || v[0] == '-' || v[0] >= '0' && v[0] <= '9'
 }
 
 func (c *cursorState) setClaim(name string, cl claim) {
@@ -189,8 +194,10 @@ func (s *Store) Deliver(ctx context.Context, c *Crew, name string) Delivery {
 	return d
 }
 
-// send types text into a terminal whose status was just seen. The core checks idle or working itself; it
-// cannot check done, so for done the status is read again right before the text goes in.
+// send types text into a terminal whose status was just seen. The core checks idle or working itself when the
+// text goes in; it cannot check done, so for done the status is read again before the call. The real send then
+// waits for quiet (3 s, up to 60 s while a person types), and a prompt submitted in that wait gets the post
+// typed into a working agent; the core still refuses a blocked one. herdr-core accepting if: done would close it.
 func (s *Store) send(ctx context.Context, terminal, text, status string) error {
 	if status != "done" {
 		return s.Core.Send(ctx, terminal, text, status)
