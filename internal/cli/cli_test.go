@@ -112,7 +112,7 @@ func TestCueReadAndStatus(t *testing.T) {
 		t.Fatalf("read = %q", list)
 	}
 	st := h.ok("status")
-	for _, want := range []string{"Checkout (crew ", "led by pm", "engineer  codex", "idle", "working"} {
+	for _, want := range []string{"Checkout (crew ", "led by pm", "NAME      AGENT", "engineer  codex", "idle", "working  <- lead", "Next: baton log"} {
 		if !strings.Contains(st, want) {
 			t.Errorf("status lacks %q:\n%s", want, st)
 		}
@@ -172,7 +172,7 @@ func TestPassNotifiesTheNewLead(t *testing.T) {
 		t.Fatalf("engineer took the baton: %d %s", code, errs)
 	}
 	h.env["HC_TERMINAL_ID"] = "t1"
-	if out := h.ok("pass", "engineer"); out != "engineer now leads crew "+strings.Fields(h.ok("status"))[2][:6]+".\n" {
+	if out := h.ok("pass", "engineer"); out != "engineer now leads crew "+strings.Fields(h.ok("status"))[2][:6]+". Told engineer in #1.\n" {
 		t.Fatalf("pass said %q", out)
 	}
 	if sent := h.core.SentTo("t2"); len(sent) != 1 || !strings.Contains(sent[0], "You lead this crew now") {

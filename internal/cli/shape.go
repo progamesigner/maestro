@@ -59,8 +59,16 @@ func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) erro
 	if !ok {
 		return fmt.Errorf("shape %q: use pair or trio", *o.name)
 	}
+	var missing []string
+	if title == "" {
+		missing = append(missing, "--title")
+	}
 	if goal == "" {
-		return errors.New("--shape needs --goal; the lead's first post carries it")
+		missing = append(missing, "--goal (the lead's first post carries it)")
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf(`--shape %s needs %s; for example: baton init --shape %[1]s --title "Checkout revamp" --goal "Ship the cart behind a flag"`,
+			*o.name, strings.Join(missing, " and "))
 	}
 	plan := make([]crew.Member, len(base))
 	copy(plan, base)
@@ -104,7 +112,7 @@ func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) erro
 			return r.abandon(c, started, m.Name, err)
 		}
 	}
-	fmt.Fprintf(r.Stdout, "Crew %s (%s) started as a %s; %s leads it.\n", c.ID, c.Title, *o.name, lead)
+	fmt.Fprintf(r.Stdout, "Crew %s (%s) started as a %s, led by %s.\n", c.ID, c.Title, *o.name, lead)
 	if !noCourier {
 		r.launchCourier(c.ID)
 	}
@@ -124,6 +132,8 @@ func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) erro
 	}
 	r.st.Notify(r.ctx, c, p)
 	fmt.Fprintf(r.Stdout, "Posted the goal to %s (#%d).\n", lead, p.Seq)
+	fmt.Fprintf(r.Stdout, "Next: baton status to watch the crew, baton log to read the board, hc attach %s to see %s work.\n",
+		started[0].Terminal, lead)
 	return nil
 }
 

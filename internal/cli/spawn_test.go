@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -230,7 +231,7 @@ func TestKillAndRevive(t *testing.T) {
 	h.core.SetStatus(first, "working")
 	h.fails("dev is still running", "revive", "dev")
 	h.ok("kill", "dev")
-	if st := h.ok("status"); !strings.Contains(st, first+"  gone") {
+	if st := h.ok("status"); !regexp.MustCompile(first + ` +gone`).MatchString(st) {
 		t.Errorf("status after kill:\n%s", st)
 	}
 	if h.member(id, "dev") == nil {

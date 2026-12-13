@@ -265,7 +265,7 @@ func (r *runner) init(args []string) error {
 			fmt.Fprintln(r.Stderr, "baton: could not label your terminal:", err)
 		}
 	}
-	fmt.Fprintf(r.Stdout, "Crew %s (%s) started; %s leads it.\n", c.ID, c.Title, c.Lead)
+	fmt.Fprintf(r.Stdout, "Crew %s (%s) started, led by %s.\n", c.ID, c.Title, c.Lead)
 	if !*noCourier {
 		r.launchCourier(c.ID)
 	}
@@ -424,8 +424,15 @@ func (r *runner) status(args []string) error {
 		fmt.Fprintf(r.Stdout, "Goal: %s\n", c.Goal)
 	}
 	tw := tabwriter.NewWriter(r.Stdout, 0, 0, 2, ' ', 0)
+	if len(c.Members) > 0 {
+		fmt.Fprintln(tw, "  NAME\tAGENT\tROLE\tMODE\tTERMINAL\tSTATUS")
+	}
 	for _, n := range c.MemberNames() {
 		m := c.Members[n]
+		lead := ""
+		if n == c.Lead {
+			lead = "\t<- lead"
+		}
 		st := "-"
 		if m.Terminal != "" {
 			if s, err := r.core.Status(r.ctx, m.Terminal); err != nil {
@@ -434,7 +441,7 @@ func (r *runner) status(args []string) error {
 				st = orDash(s)
 			}
 		}
-		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\t%s\n", n, orDash(m.Agent), orDash(m.Role), m.Mode, orDash(m.Terminal), st)
+		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\t%s%s\n", n, orDash(m.Agent), orDash(m.Role), m.Mode, orDash(m.Terminal), st, lead)
 	}
 	tw.Flush()
 	if live := c.Live(r.now()); len(live) > 0 {
@@ -445,6 +452,11 @@ func (r *runner) status(args []string) error {
 		tw.Flush()
 	}
 	fmt.Fprintln(r.Stdout, r.courierStatus(c.ID))
+	if len(c.Members) == 0 {
+		fmt.Fprintln(r.Stdout, `Next: add a member with baton add NAME --agent claude --spawn`)
+	} else {
+		fmt.Fprintln(r.Stdout, `Next: baton log to read the board, baton cue "@name text" to post.`)
+	}
 	return nil
 }
 
@@ -479,13 +491,17 @@ func (r *runner) pass(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(r.Stdout, "%s now leads crew %s.\n", c.Lead, c.ID)
-	if c.Lead != crew.You {
-		p, err := r.st.Post(r.ctx, c, r.me(c), "@"+c.Lead+" You lead this crew now. Run baton status and baton read to catch up.")
-		if err == nil {
-			r.st.Notify(r.ctx, c, p)
-		}
+	if c.Lead == crew.You {
+		fmt.Fprintf(r.Stdout, "You lead crew %s now.\n", c.ID)
+		return nil
 	}
+	fmt.Fprintf(r.Stdout, "%s now leads crew %s.", c.Lead, c.ID)
+	p, err := r.st.Post(r.ctx, c, r.me(c), "@"+c.Lead+" You lead this crew now. Run baton status and baton read to catch up.")
+	if err == nil {
+		r.st.Notify(r.ctx, c, p)
+		fmt.Fprintf(r.Stdout, " Told %s in #%d.", c.Lead, p.Seq)
+	}
+	fmt.Fprintln(r.Stdout)
 	return nil
 }
 
