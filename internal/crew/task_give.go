@@ -32,10 +32,10 @@ func mayReopen(c *Crew, t *Task, who string) error {
 	if t.State != Done {
 		return fmt.Errorf("task #%d is %s, not done", t.ID, t.State)
 	}
-	if m := c.Members[who]; who == t.Owner || who == c.Lead || who == You || (m != nil && m.Mode == Readonly) {
-		return nil
+	if m := c.Members[who]; who != t.Owner && who != c.Lead && who != You && (m == nil || m.Mode != Readonly) {
+		return fmt.Errorf("task #%d is %s's; only %s, the lead (%s), you or a readonly member can reopen it", t.ID, t.Owner, t.Owner, c.Lead)
 	}
-	return fmt.Errorf("task #%d is %s's; only %s, the lead (%s), you or a readonly member can reopen it", t.ID, t.Owner, t.Owner, c.Lead)
+	return c.taskRoom() // a reopened task is open again, so it counts against the cap
 }
 
 // GiveTask claims task n for to, open or claimed by someone else. Only the lead or You may give a task.

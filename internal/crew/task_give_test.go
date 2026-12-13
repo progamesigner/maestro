@@ -130,3 +130,44 @@ func TestReopenNoteIsCappedAndCleaned(t *testing.T) {
 		t.Fatalf("reopen = %q, %v", got.Note, err)
 	}
 }
+
+func TestReopenRespectsTheOpenTaskCap(t *testing.T) {
+	open := MaxOpenTasks
+	MaxOpenTasks = 2
+	t.Cleanup(func() { MaxOpenTasks = open })
+	s, core, c := newCrew(t)
+	ctx := context.Background()
+	for _, title := range []string{"one", "two"} {
+		task, _ := s.AddTask(ctx, c.ID, "pm", title, "engineer")
+		s.FinishTask(ctx, c.ID, task.ID, "engineer", "")
+	}
+	s.AddTask(ctx, c.ID, "pm", "three", "")
+	if _, _, err := s.reopenTask(ctx, c.ID, 1, "pm", "", "op-1"); err != nil {
+		t.Fatalf("reopen below the cap: %v", err)
+	}
+	// At the cap: a retry of the applied op still succeeds, a new reopen does not, local or queued.
+	if got, _, err := s.reopenTask(ctx, c.ID, 1, "pm", "", "op-1"); err != nil || got.State != Claimed {
+		t.Errorf("replayed reopen at the cap = %+v, %v", got, err)
+	}
+	if _, _, err := s.ReopenTask(ctx, c.ID, 2, "pm", ""); err == nil || !strings.Contains(err.Error(), "open tasks") {
+		t.Errorf("reopen at the cap: %v", err)
+	}
+	c, _ = s.Load(ctx, c.ID)
+	if _, err := c.CheckTask("pm", OpTaskReopen, TaskArgs{N: 2}); err == nil || !strings.Contains(err.Error(), "open tasks") {
+		t.Errorf("queued reopen at the cap: %v", err)
+	}
+	// A task added between the reopen's read and its write fills the cap; the retried write is refused.
+	s.FinishTask(ctx, c.ID, 1, "engineer", "")
+	added := false
+	core.BeforeSet = func(name string) {
+		if name == crewDoc(c.ID) && !added {
+			added = true
+			if _, err := s.AddTask(ctx, c.ID, "pm", "four", ""); err != nil {
+				t.Errorf("racing add: %v", err)
+			}
+		}
+	}
+	if _, _, err := s.ReopenTask(ctx, c.ID, 2, "pm", ""); err == nil || !strings.Contains(err.Error(), "open tasks") {
+		t.Errorf("reopen racing an add past the cap: %v", err)
+	}
+}
