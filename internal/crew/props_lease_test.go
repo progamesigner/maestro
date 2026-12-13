@@ -14,7 +14,7 @@ import (
 // segments follow path.Match, whose `*`, `?` and classes never cross a slash. A glob without wildcards is a
 // literal that also covers everything under it.
 func refRegexp(glob string) (*regexp.Regexp, error) {
-	g := strings.TrimPrefix(path.Clean("/"+strings.TrimSpace(glob)), "/")
+	g := refClean(glob)
 	if !strings.ContainsAny(g, "*?[") {
 		return regexp.Compile("^" + regexp.QuoteMeta("/"+g) + "(?s:/.*)?$") // file names may hold newlines
 	}
@@ -33,6 +33,15 @@ func refRegexp(glob string) (*regexp.Regexp, error) {
 	}
 	re.WriteString("$")
 	return regexp.Compile(re.String())
+}
+
+// refClean is the clean form of a pattern or path: surrounding white space and redundant parts removed,
+// repeated until stable, relative to the repository root.
+func refClean(p string) string {
+	for prev := ""; prev != p; {
+		prev, p = p, strings.TrimPrefix(path.Clean("/"+strings.TrimSpace(p)), "/")
+	}
+	return p
 }
 
 // segRegexp translates one path.Match pattern segment.
@@ -133,7 +142,7 @@ func checkMatch(t *testing.T, glob, name string) {
 		}
 		return
 	}
-	n := strings.TrimPrefix(path.Clean("/"+strings.TrimSpace(name)), "/")
+	n := refClean(name)
 	if want := re.MatchString("/" + n); got != want {
 		t.Fatalf("Match(%q, %q) = %v, the reference (%s) says %v", glob, name, got, re, want)
 	}
