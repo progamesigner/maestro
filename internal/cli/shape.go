@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/progamesigner/maestro/internal/crew"
@@ -76,6 +77,13 @@ func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) erro
 			return err
 		}
 	}
+	cwd, err := r.abs(*o.cwd)
+	if err != nil {
+		return err
+	}
+	if info, err := os.Stat(cwd); err != nil || !info.IsDir() {
+		return fmt.Errorf("--cwd %s is not a folder here", cwd)
+	}
 	c, err := r.st.Init(r.ctx, title, goal, crew.You, nil)
 	if err != nil {
 		return err
@@ -85,7 +93,7 @@ func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) erro
 	briefs.Lead = lead // every brief names the lead it will have
 	var started []crew.Member
 	for i, m := range plan {
-		got, err := r.spawn(&briefs, m, *o.cwd)
+		got, err := r.spawn(&briefs, m, cwd)
 		if err == nil {
 			started = append(started, got)
 			if i == 0 {
@@ -139,5 +147,5 @@ func (r *runner) abandon(c *crew.Crew, started []crew.Member, name string, cause
 	if _, err := r.st.Close(r.ctx, c.ID, crew.You); err != nil {
 		return fmt.Errorf("%s; could not close crew %s: %v", msg, c.ID, err)
 	}
-	return fmt.Errorf("%s; closed crew %s", msg, c.ID)
+	return fmt.Errorf("%s; closed crew %s, which stays listed as closed", msg, c.ID)
 }

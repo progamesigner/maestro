@@ -3,6 +3,8 @@ package cli
 import (
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -46,7 +48,7 @@ func TestShapeTrio(t *testing.T) {
 		t.Errorf("agents = %s %s %s", specs["lead"].Argv[0], specs["impl"].Argv[0], specs["review"].Argv[0])
 	}
 	brief := func(n string) string { a := specs[n].Argv; return a[len(a)-1] }
-	if !strings.Contains(brief("lead"), "You lead the crew") || !strings.Contains(brief("impl"), "lead leads the crew") {
+	if !strings.Contains(brief("lead"), "You lead the crew") || !strings.Contains(brief("impl"), "@lead leads the crew") {
 		t.Errorf("briefs:\n%s\n---\n%s", brief("lead"), brief("impl"))
 	}
 	if !strings.Contains(brief("review"), "Do not edit files here") {
@@ -82,6 +84,7 @@ func (h *harness) crewDoc(id string) crew.Crew {
 func TestShapePairWithAgents(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
+	os.Mkdir(filepath.Join(h.dir, "sub"), 0o755)
 	h.ok("init", "--shape", "pair", "--title", "T", "--goal", "G", "--agent-lead", "agy", "--agent-impl", "pi", "--cwd", "sub", "--no-courier")
 	names, specs := h.shapeRuns()
 	if !slices.Equal(names, []string{"lead", "impl"}) || len(h.core.Runs) != 2 {
@@ -106,6 +109,10 @@ func TestShapeRefusesBeforeStartingAnything(t *testing.T) {
 		{"a crew needs a title", []string{"--shape", "pair", "--goal", "G"}},
 		{"either --shape or --lead-self", []string{"--shape", "pair", "--title", "T", "--goal", "G", "--lead-self"}},
 		{"need --shape", []string{"--title", "T", "--agent-impl", "codex"}},
+		{"--agent, --name, --role go with --lead-self", []string{"--shape", "pair", "--title", "T", "--goal", "G", "--agent", "codex", "--name", "boss", "--role", "x"}},
+		{"--name go with --lead-self", []string{"--shape", "pair", "--title", "T", "--goal", "G", "--name", "lead"}},
+		{"is not a folder here", []string{"--shape", "pair", "--title", "T", "--goal", "G", "--cwd", "/does/not/exist"}},
+		{"is not a folder here", []string{"--shape", "pair", "--title", "T", "--goal", "G", "--cwd", "README.md"}},
 	} {
 		h.fails(tc.want, append([]string{"init"}, tc.args...)...)
 	}
@@ -127,7 +134,7 @@ func TestShapeFailureEndsWhatItStarted(t *testing.T) {
 	if code == 0 {
 		t.Fatal("init succeeded")
 	}
-	for _, want := range []string{"could not start review", "no codex here", "ended lead (", "impl (", "closed crew"} {
+	for _, want := range []string{"could not start review", "no codex here", "ended lead (", "impl (", "closed crew", "stays listed as closed"} {
 		if !strings.Contains(errs, want) {
 			t.Errorf("error lacks %q: %s", want, errs)
 		}

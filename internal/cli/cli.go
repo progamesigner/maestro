@@ -205,6 +205,15 @@ func (r *runner) init(args []string) error {
 		if *self {
 			return errors.New("use either --shape or --lead-self")
 		}
+		var selfOnly []string
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name == "agent" || f.Name == "name" || f.Name == "role" {
+				selfOnly = append(selfOnly, "--"+f.Name)
+			}
+		})
+		if len(selfOnly) > 0 {
+			return fmt.Errorf("%s go with --lead-self; with --shape use --agent-lead, --agent-impl and --agent-review", strings.Join(selfOnly, ", "))
+		}
 		return r.initShape(*title, *goal, sh, *noCourier)
 	}
 	if sh.given() {
