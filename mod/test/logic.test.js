@@ -136,6 +136,16 @@ test("clicking a member addresses a draft only when it has no words for someone 
   assert.equal(L.addressTo("@pm ship it", "qa"), "@pm ship it");
 });
 
+test("baton peek runs only for a drawn inspector, with the window visible, every 3 s", () => {
+  const now = 100000;
+  assert.equal(L.shouldPeek({ want: null, visible: true, now }), false, "no inspector drawn");
+  assert.equal(L.shouldPeek({ want: "qa", visible: false, now }), false, "window hidden");
+  assert.equal(L.shouldPeek({ want: "qa", visible: true, peeking: true, now }), false, "one at a time");
+  assert.equal(L.shouldPeek({ want: "qa", visible: true, peeked: { name: "qa", at: now - 1000 }, now }), false);
+  assert.equal(L.shouldPeek({ want: "qa", visible: true, peeked: { name: "qa", at: now - 3000 }, now }), true);
+  assert.equal(L.shouldPeek({ want: "qa", visible: undefined, peeked: { name: "pm", at: now }, now }), true, "no window info: run");
+});
+
 test("baton peek --json gives the preview lines, cleaned", () => {
   assert.deepEqual(L.peekLines('{"member":"qa","terminal":"t3","status":"working","lines":["\\u001b[1mclaude\\u001b[0m","ok  "]}'), ["claude", "ok"]);
   assert.equal(L.peekLines("baton: no member qa"), null);

@@ -179,6 +179,7 @@ export default class MaestroPanel extends View {
       this.unseen = 0;
       this.scrollToEnd = true;
       this.diff = null;
+      this.peeked = null;
       this.order = { needs: null, crew: null };
       this.hovered = { needs: new Set(), crew: new Set() };
       this.leftAt = { needs: 0, crew: 0 };
@@ -843,7 +844,7 @@ export default class MaestroPanel extends View {
 
   refreshPeek(cx) {
     const name = this.peekWant;
-    if (!name || this.peeking || (this.peeked?.name === name && Date.now() - this.peeked.at < 3000)) return;
+    if (!L.shouldPeek({ want: name, visible: appWindow()?.visible, peeking: this.peeking, peeked: this.peeked })) return;
     this.peeking = true;
     cx.spawn(async (cx) => {
       let lines = null;
@@ -925,6 +926,8 @@ export default class MaestroPanel extends View {
     const t = theme();
     const narrow = this.width < L.NARROW;
     const s = this.snap;
+    // Only an inspector drawn in this frame may ask for a peek; anything else stops the poll.
+    this.peekWant = null;
     // Wide, forms open in the right column so the lists keep their place.
     const formOpen = ["add", "settings"].includes(this.drawer) && !narrow && !!s?.crew;
     let body;

@@ -247,6 +247,13 @@ export function pruneHovered(hovered, rowKeys, live = () => false) {
   return new Set([...hovered].filter((k) => keys.has(k) || live(k)));
 }
 
+// Whether to run `baton peek` now: only for the member an inspector drawn this frame asked for,
+// only with the window visible, one at a time, and at most every 3 seconds per member.
+export function shouldPeek({ want, visible, peeking, peeked, now = Date.now() }) {
+  if (!want || visible === false || peeking) return false;
+  return !(peeked?.name === want && now - peeked.at < 3000);
+}
+
 // The lines of `baton peek NAME --json`, cleaned; null when the output is not that object.
 export function peekLines(out) {
   try {
