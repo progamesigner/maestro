@@ -25,7 +25,17 @@ func hubState(t *testing.T, s *Store, id string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := json.Marshal(map[string]any{"lead": c.Lead, "leases": c.Live(t0), "posts": posts, "applied": rec.Members["lap"]})
+	// A replayed refusal may give another reason (the crew moved on since), so only which ops failed counts.
+	var failed []string
+	var last *appliedMember
+	if m := rec.Members["lap"]; m != nil {
+		cp := *m
+		for _, f := range cp.Failed {
+			failed = append(failed, fmt.Sprintf("%d %s", f.N, f.Op))
+		}
+		cp.Failed, last = nil, &cp
+	}
+	b, _ := json.Marshal(map[string]any{"lead": c.Lead, "leases": c.Live(t0), "posts": posts, "applied": last, "failed": failed})
 	return string(b)
 }
 
