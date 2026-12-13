@@ -5,6 +5,7 @@
 package e2e
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -126,6 +127,7 @@ type Core struct {
 	Dir     string   // scratch root, with HOME in Dir/home
 	Env     []string // the environment every hc, baton and git call runs with
 	Baton   string   // path of the baton binary
+	own     []string // the variables that set this core apart, within Env
 	home    string
 	run     string // XDG_RUNTIME_DIR
 
@@ -135,7 +137,7 @@ type Core struct {
 
 // With returns the core for use in subtest t, so its helpers fail t rather than the parent test.
 func (c *Core) With(t *testing.T) *Core {
-	cc := &Core{t: t, Session: c.Session, Dir: c.Dir, Env: c.Env, Baton: c.Baton, home: c.home, run: c.run}
+	cc := &Core{t: t, Session: c.Session, Dir: c.Dir, Env: c.Env, Baton: c.Baton, own: c.own, home: c.home, run: c.run}
 	return cc
 }
 
@@ -162,13 +164,24 @@ type Agent struct {
 // and checked for leftovers, in t.Cleanup.
 func Start(t *testing.T) *Core {
 	t.Helper()
+	return start(t, "")
+}
+
+// start is Start with a suffix on the session name, such as "a" and "b" for the cores of a Pair.
+func start(t *testing.T, suffix string) *Core {
+	t.Helper()
 	if bins == "" {
 		t.Skip("hc is not on PATH")
 	}
-	dir := t.TempDir()
+	// Not t.TempDir: sweep removes this one after a killed run.
+	dir, err := os.MkdirTemp("", fmt.Sprintf("%s%d-home-", prefix, os.Getpid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
 	c := &Core{
 		t:       t,
-		Session: fmt.Sprintf("%s%d-%d", prefix, os.Getpid(), sessions.Add(1)),
+		Session: fmt.Sprintf("%s%d-%d%s", prefix, os.Getpid(), sessions.Add(1), suffix),
 		Dir:     dir,
 		Baton:   filepath.Join(bins, "baton"),
 		home:    filepath.Join(dir, "home"),
@@ -189,16 +202,17 @@ func Start(t *testing.T) *Core {
 	for _, f := range []string{".profile", ".bash_profile", ".zprofile"} {
 		WriteFile(t, c.home, f, profile)
 	}
-	c.Env = append(scrubbed(os.Environ()),
-		"HOME="+c.home,
-		"XDG_CONFIG_HOME="+filepath.Join(c.home, ".config"),
-		"XDG_DATA_HOME="+filepath.Join(c.home, ".local", "share"),
-		"XDG_STATE_HOME="+filepath.Join(c.home, ".local", "state"),
-		"XDG_CACHE_HOME="+filepath.Join(c.home, ".cache"),
-		"XDG_RUNTIME_DIR="+run,
-		"HC_SESSION="+c.Session,
+	c.own = []string{
+		"HOME=" + c.home,
+		"XDG_CONFIG_HOME=" + filepath.Join(c.home, ".config"),
+		"XDG_DATA_HOME=" + filepath.Join(c.home, ".local", "share"),
+		"XDG_STATE_HOME=" + filepath.Join(c.home, ".local", "state"),
+		"XDG_CACHE_HOME=" + filepath.Join(c.home, ".cache"),
+		"XDG_RUNTIME_DIR=" + run,
+		"HC_SESSION=" + c.Session,
 		"GIT_CONFIG_NOSYSTEM=1",
-	)
+	}
+	c.Env = append(scrubbed(os.Environ()), c.own...)
 	t.Cleanup(c.stop)
 	return c
 }
@@ -329,8 +343,27 @@ func (c *Core) API(method string, params any) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	out, err := c.runIn("", "", string(req)+"\n", "hc", "connect")
+	// Stdin stays open until the answer comes: hc connect ends at EOF, before a slow answer such as an exec
+	// on another machine.
+	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
+	defer cancel()
+	cmd := c.command(ctx, "", "", "hc", "connect")
+	in, err := cmd.StdinPipe()
 	if err != nil {
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	defer cmd.Wait()
+	defer in.Close()
+	if _, err := in.Write(append(req, '\n')); err != nil {
 		return nil, err
 	}
 	var resp struct {
@@ -344,8 +377,12 @@ func (c *Core) API(method string, params any) (json.RawMessage, error) {
 			} `json:"data"`
 		} `json:"error"`
 	}
-	for _, line := range strings.Split(out, "\n") {
-		if json.Unmarshal([]byte(line), &resp) == nil && (resp.Result != nil || resp.Error != nil) {
+	var out strings.Builder
+	sc := bufio.NewScanner(stdout)
+	sc.Buffer(make([]byte, 64*1024), 16<<20)
+	for sc.Scan() {
+		out.Write(sc.Bytes())
+		if json.Unmarshal(sc.Bytes(), &resp) == nil && (resp.Result != nil || resp.Error != nil) {
 			break
 		}
 	}
@@ -353,7 +390,7 @@ func (c *Core) API(method string, params any) (json.RawMessage, error) {
 		return nil, &hc.Error{Code: e.Code, Message: e.Message, Kind: e.Data.Kind, Hint: e.Data.Hint}
 	}
 	if resp.Result == nil {
-		return nil, fmt.Errorf("%s: no answer in %q", method, out)
+		return nil, fmt.Errorf("%s: no answer in %q: %s", method, out.String(), strings.TrimSpace(stderr.String()))
 	}
 	return resp.Result, nil
 }
