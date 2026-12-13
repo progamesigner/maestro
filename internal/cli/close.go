@@ -40,7 +40,7 @@ func (r *runner) close(args []string) error {
 		members[m.Terminal] = true
 		if t, err := r.core.Get(r.ctx, m.Terminal); err == nil && t.State != "finished" {
 			running = append(running, fmt.Sprintf("%s (%s)", n, m.Terminal))
-			addrs = append(addrs, "hc kill "+m.Terminal)
+			addrs = append(addrs, "hc kill "+r.hcAddr(m.Terminal))
 		}
 	}
 	if *cleanup {

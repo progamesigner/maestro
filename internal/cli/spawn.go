@@ -182,7 +182,7 @@ func (r *runner) remove(args []string) error {
 		if err := r.core.Label(r.ctx, m.Terminal, map[string]string{crew.LabelCrew: "", crew.LabelMember: "", crew.LabelRole: ""}); err != nil {
 			fmt.Fprintf(r.Stderr, "baton: could not unlabel %s: %v\n", m.Terminal, err)
 		}
-		fmt.Fprintf(r.Stdout, "Its terminal %s keeps running: baton did not start it, so baton does not end it. End it yourself with hc kill %s.\n", m.Terminal, m.Terminal)
+		fmt.Fprintf(r.Stdout, "Its terminal %s keeps running: baton did not start it, so baton does not end it. End it yourself with hc kill %s.\n", m.Terminal, r.hcAddr(m.Terminal))
 	}
 	if m.Mode == crew.Worktree && m.Cwd != "" {
 		fmt.Fprintf(r.Stdout, "Its worktree stays at %s on branch %s.\n", m.Cwd, crew.Branch(c.ID, m.Name))
@@ -205,7 +205,7 @@ func (r *runner) diff(args []string) error {
 		fmt.Fprintf(r.Stderr, "%s works in a %s checkout, so this is everyone's uncommitted change in %s, not only %[1]s's.\n", m.Name, m.Mode, m.Cwd)
 	}
 	if out == "" {
-		fmt.Fprintf(r.Stdout, "No uncommitted changes in %s.\n", m.Cwd)
+		fmt.Fprintf(r.Stderr, "No uncommitted changes in %s.\n", m.Cwd) // stdout stays an empty diff
 		return nil
 	}
 	fmt.Fprint(r.Stdout, out)

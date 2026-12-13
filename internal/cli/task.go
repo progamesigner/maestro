@@ -105,7 +105,7 @@ func (r *runner) tell(c *crew.Crew, from, text string) {
 		fmt.Fprintln(r.Stderr, "baton: could not post:", err)
 		return
 	}
-	r.reportPost(p, r.st.Notify(r.ctx, c, p))
+	r.reportPost(c, p, r.st.Notify(r.ctx, c, p))
 }
 
 func (r *runner) taskList(c *crew.Crew, asJSON bool) error {

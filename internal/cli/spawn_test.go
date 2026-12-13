@@ -227,8 +227,8 @@ func TestSharedDiffAgainstHead(t *testing.T) {
 		t.Errorf("shared diff note = %q", errs)
 	}
 	os.WriteFile(filepath.Join(h.dir, "README.md"), []byte("shop\n"), 0o644)
-	if d := h.ok("diff", "dev"); d != "No uncommitted changes in "+h.dir+".\n" {
-		t.Errorf("clean diff = %q", d)
+	if d, errs, code := h.run("diff", "dev"); code != 0 || d != "" || !strings.Contains(errs, "No uncommitted changes in "+h.dir+".\n") {
+		t.Errorf("clean diff: exit %d, stdout %q, stderr %q", code, d, errs)
 	}
 	h.fails("nobody is not in the crew; members: dev, engineer, pm", "diff", "nobody")
 }

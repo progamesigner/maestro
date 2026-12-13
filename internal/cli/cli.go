@@ -329,12 +329,12 @@ func (r *runner) cue(args []string, prefix string) error {
 	if err != nil {
 		return err
 	}
-	r.reportPost(p, r.st.Notify(r.ctx, c, p))
+	r.reportPost(c, p, r.st.Notify(r.ctx, c, p))
 	return nil
 }
 
 // reportPost says where a new post went: delivered now, or waiting, and why, with the way out for an ended terminal.
-func (r *runner) reportPost(p crew.Post, ds []crew.Delivery) {
+func (r *runner) reportPost(c *crew.Crew, p crew.Post, ds []crew.Delivery) {
 	var sent, queued []string
 	busy := false
 	for _, d := range ds {
@@ -358,7 +358,11 @@ func (r *runner) reportPost(p crew.Post, ds []crew.Delivery) {
 	if len(queued) > 0 {
 		fmt.Fprintf(r.Stdout, " Waiting: %s.", strings.Join(queued, ", "))
 		if busy {
-			fmt.Fprint(r.Stdout, " The courier delivers it once they are idle.")
+			if live, err := crew.Couriers(r.ctx, r.core, c.ID); err == nil && len(live) > 0 {
+				fmt.Fprint(r.Stdout, " The courier delivers it once they are idle.")
+			} else {
+				fmt.Fprint(r.Stdout, " No courier runs, so send it again once they are idle, or start one: baton courier.")
+			}
 		}
 	}
 	fmt.Fprintln(r.Stdout)
@@ -471,6 +475,14 @@ func (r *runner) status(args []string) error {
 		fmt.Fprintln(r.Stdout, `Next: baton log to read the board, baton cue "@name text" to post.`)
 	}
 	return nil
+}
+
+// hcAddr is a terminal address for an hc command typed here: under MAESTRO_HUB the terminal is on the hub.
+func (r *runner) hcAddr(addr string) string {
+	if hub := r.Getenv("MAESTRO_HUB"); hub != "" && !strings.Contains(addr, "/") {
+		return hub + "/" + addr
+	}
+	return addr
 }
 
 func orDash(s string) string {

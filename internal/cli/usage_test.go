@@ -23,11 +23,16 @@ func TestHelpListsEveryCommandAndStartsWithAnExample(t *testing.T) {
 
 func TestPostAndTaskMessagesSayWhatHappensNext(t *testing.T) {
 	h := newHarness(t)
-	h.crew()                     // pm at t1 (working), engineer at t2 (idle)
+	id := h.crew()               // pm at t1 (working), engineer at t2 (idle)
 	h.env["HC_TERMINAL_ID"] = "" // the person
-	if out := h.ok("cue", "@pm the plan?"); out != "Posted #1. Waiting: pm (working). The courier delivers it once they are idle.\n" {
-		t.Fatalf("cue to a working member said %q", out)
+	if out := h.ok("cue", "@pm the plan?"); out != "Posted #1. Waiting: pm (working). No courier runs, so send it again once they are idle, or start one: baton courier.\n" {
+		t.Fatalf("cue to a working member without a courier said %q", out)
 	}
+	h.core.AddTerminal("t9", map[string]string{"maestro.crew": id, "maestro.kind": "courier"})
+	if out := h.ok("cue", "@pm and now?"); !strings.HasSuffix(out, "Waiting: pm (working). The courier delivers it once they are idle.\n") {
+		t.Fatalf("cue with a courier said %q", out)
+	}
+	h.core.Kill(t.Context(), "t9")
 	if _, errs, code := h.run("cue", "no names here"); code != 1 || !strings.Contains(errs, `baton cue "@engineer the cart is yours"; baton tutti "text" posts to everyone`) {
 		t.Fatalf("cue without @: exit %d, %s", code, errs)
 	}
@@ -35,7 +40,7 @@ func TestPostAndTaskMessagesSayWhatHappensNext(t *testing.T) {
 	if out := h.ok("cue", "@engineer still there?"); !strings.Contains(out, "Waiting: engineer (its terminal has ended; baton revive engineer).") || strings.Contains(out, "courier") {
 		t.Fatalf("cue to an ended terminal said %q", out)
 	}
-	if out := h.ok("task", "add", "Write the note", "--to", "pm"); !strings.Contains(out, "Waiting: pm (working). The courier delivers it once they are idle.") {
+	if out := h.ok("task", "add", "Write the note", "--to", "pm"); !strings.Contains(out, "Waiting: pm (working). No courier runs") {
 		t.Fatalf("task add --to said %q", out)
 	}
 	h.ok("task", "add", "Spare")
@@ -47,5 +52,33 @@ func TestPostAndTaskMessagesSayWhatHappensNext(t *testing.T) {
 	h.env["HC_TERMINAL_ID"] = ""
 	if _, errs, code := h.run("lease", "src/**"); code != 1 || !strings.Contains(errs, `pm holds src/** until`) || !strings.Contains(errs, `ask: baton cue "@pm may I take src/**?"`) {
 		t.Fatalf("lease conflict: exit %d, %s", code, errs)
+	}
+}
+
+func TestHintsNameHubTerminalsWithTheHub(t *testing.T) {
+	h := newHarness(t)
+	h.crew()
+	h.env["MAESTRO_HUB"] = "hub"
+	h.env["HC_TERMINAL_ID"] = ""
+	if out := h.ok("close"); !strings.Contains(out, "hc kill hub/t2; hc kill hub/t1\n") {
+		t.Fatalf("close under a hub said %q", out)
+	}
+}
+
+func TestLogFiltersARemovedMembersPosts(t *testing.T) {
+	h := newHarness(t)
+	h.crew()
+	h.env["HC_TERMINAL_ID"] = "t2"
+	h.ok("cue", "@pm done with the cart")
+	h.env["HC_TERMINAL_ID"] = "t1"
+	h.ok("cue", "@engineer thanks")
+	h.ok("tutti", "standup at ten")
+	h.ok("remove", "engineer")
+	from, errs, _ := h.run("log", "--from", "engineer")
+	if !strings.Contains(from, "done with the cart") || strings.Count(from, "\n") != 1 || !strings.Contains(errs, "engineer is not in the crew now") {
+		t.Fatalf("log --from a removed member: %q %q", from, errs)
+	}
+	if to, _, _ := h.run("log", "--to", "engineer"); !strings.Contains(to, "thanks") || strings.Contains(to, "standup") {
+		t.Fatalf("log --to a removed member: %q", to)
 	}
 }
