@@ -3,8 +3,10 @@ VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X github.com/progamesigner/maestro/internal/cli.Version=$(VERSION)
 PLATFORMS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
 HOST := $(shell go env GOOS)-$(shell go env GOARCH)
+# The release archive's timestamps come from the last commit, so a rebuild gives the same bytes.
+EPOCH := $(shell git log -1 --format=%ct 2>/dev/null || echo 0)
 
-.PHONY: all dist test install link clean
+.PHONY: all dist test package install link clean
 
 all: dist
 
@@ -19,6 +21,16 @@ test:
 	go test -race ./...
 	node --test 'mod/test/*.test.js'
 
+# package puts mod/ (without its tests, dev tools and editor files) and every build in dist/maestro-VERSION.tar.gz,
+# with dist/SHA256SUMS. It needs GNU tar.
+package: dist
+	rm -rf dist && mkdir -p dist/maestro-$(VERSION)
+	tar -C mod --exclude=./test --exclude=./dev --exclude=./bin/baton --exclude=./.gitignore \
+		--exclude=./gpui-kit.d.ts --exclude=./jsconfig.json -cf - . | tar -C dist/maestro-$(VERSION) -xf -
+	cd dist && tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@$(EPOCH) -cf - maestro-$(VERSION) \
+		| gzip -n > maestro-$(VERSION).tar.gz
+	cd dist && sha256sum maestro-$(VERSION).tar.gz > SHA256SUMS
+
 install: mod/bin/baton-$(HOST)
 	mod/bin/baton-$(HOST) mod install
 
@@ -27,5 +39,6 @@ link: mod/bin/baton-$(HOST)
 
 clean:
 	rm -f mod/bin/baton-* mod/bin/baton
+	rm -rf dist
 
 FORCE:
