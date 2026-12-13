@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -245,4 +246,38 @@ func mustVersion(t *testing.T, core hc.Core, name string) uint64 {
 		t.Fatal(err)
 	}
 	return d.Version
+}
+
+// Mirrors through one Store run one at a time: a second waits until the first has recorded its copy.
+func TestMirrorThroughOneStoreWaitsForTheLast(t *testing.T) {
+	_, hub, c, _ := remoteCrew(t)
+	ctx := context.Background()
+	var mu sync.Mutex
+	reads := 0
+	second := make(chan error, 1)
+	var s *Store
+	s = &Store{Core: getHook{hub, func(name string) {
+		if name != mirrorDoc(c.ID) {
+			return
+		}
+		mu.Lock()
+		reads++
+		first := reads == 1
+		mu.Unlock()
+		if first {
+			go func() { _, err := s.Mirror(ctx, c, "lap"); second <- err }()
+			time.Sleep(20 * time.Millisecond)
+			mu.Lock()
+			defer mu.Unlock()
+			if reads != 1 {
+				t.Error("a second Mirror read the record while the first was planning")
+			}
+		}
+	}}}
+	if _, err := s.Mirror(ctx, c, "lap"); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-second; err != nil {
+		t.Fatal(err)
+	}
 }

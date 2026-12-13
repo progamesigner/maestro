@@ -7,14 +7,11 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/progamesigner/maestro/internal/hc"
 )
 
 func mirrorDoc(id string) string { return "maestro-" + id + "-mirror" }
-
-var mirrorLocks sync.Map // store/crew/machine → *sync.Mutex
 
 // MachineOf returns the machine part of a terminal address (vps for vps/t7), or "" for a local terminal.
 func MachineOf(terminal string) string {
@@ -66,12 +63,12 @@ func (s *Store) remote(machine string) (hc.Core, error) {
 // names, so baton there reads the crew from its own core. Only documents that changed since the last copy are
 // sent. It returns how many documents it wrote.
 func (s *Store) Mirror(ctx context.Context, c *Crew, machine string) (int, error) {
-	// Two copies racing could leave the older one on the machine while the record names the newer.
-	l, _ := mirrorLocks.LoadOrStore(fmt.Sprintf("%p/%s/%s", s, c.ID, machine), &sync.Mutex{})
-	l.(*sync.Mutex).Lock()
-	defer l.(*sync.Mutex).Unlock()
-	// The lock covers this process; a copy another process made meanwhile shows as a stale version, and a
-	// fresh plan reads the hub again. The last try overwrites, for a copy deleted on the machine.
+	// The lock saves this Store's own copies from planning against each other. A copy that another Store or
+	// process made meanwhile shows as a stale version, and a fresh plan reads the hub again. The last try
+	// overwrites, for a copy deleted on the machine. A copy racing that last try can leave an older copy
+	// recorded as what it is; the next Mirror, at the latest after one outbox wait, copies again.
+	s.mirrorMu.Lock()
+	defer s.mirrorMu.Unlock()
 	for try := 1; ; try++ {
 		n, err := s.mirror(ctx, c, machine, try == 3)
 		if !errors.Is(err, errStaleCopy) {

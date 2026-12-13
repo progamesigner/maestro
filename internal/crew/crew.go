@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/progamesigner/maestro/internal/hc"
@@ -113,6 +114,8 @@ type Store struct {
 	// Poll makes waits and couriers also re-check this often, for a core whose events they cannot hear
 	// (MAESTRO_HUB: reads go to the hub, but events come only from the local core).
 	Poll time.Duration
+
+	mirrorMu sync.Mutex // one Mirror at a time through this Store
 }
 
 func (s *Store) now() time.Time {
