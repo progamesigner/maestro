@@ -47,6 +47,41 @@ test("each needs-you kind gets one action", () => {
   assert.equal(L.needAction({ type: "error", member: "docs" }, members).act, "open");
 });
 
+test("an idle member is given the oldest open task in one step, else the task field", () => {
+  const tasks = [
+    { id: 4, title: "Test the cart", state: "claimed", owner: "qa" },
+    { id: 7, title: "Release note", state: "open", owner: "" },
+    { id: 3, title: "Empty states", state: "open", owner: "" },
+    { id: 1, title: "Plan", state: "done", owner: "pm" },
+  ];
+  const n = { type: "idle", member: "design", since: "2026-12-13T10:00:00Z" };
+  const a = L.needAction(n, [], tasks);
+  assert.deepEqual([a.act, a.task.id, a.label], ["give", 3, "Give #3"]);
+  assert.equal(L.needAction(n, [], tasks.filter((t) => t.state !== "open")).act, "assign");
+  const now = Date.parse("2026-12-13T10:14:00Z");
+  assert.equal(L.needText(n, now, tasks), "design is idle for 14m, #3 Empty states is open");
+  assert.equal(L.needText(n, now, []), "design is idle for 14m, nothing queued");
+});
+
+test("needs show how long they have waited", () => {
+  const now = Date.parse("2026-12-13T11:00:00Z");
+  assert.equal(L.needWait({ type: "blocked", member: "qa", since: "2026-12-13T10:48:00Z" }, now), "waiting 12m");
+  assert.equal(L.needWait({ type: "post", seq: 3, from: "pm", since: "2026-12-13T09:00:00Z" }, now), "waiting 2h");
+  assert.equal(L.needWait({ type: "idle", member: "d", since: "2026-12-13T10:00:00Z" }, now), "", "idle rows say it in words");
+  assert.equal(L.needWait({ type: "error", member: "ops" }, now), "", "no since, no wait");
+});
+
+test("only posts to you newer than the mark are announced, oldest first", () => {
+  const needs = [
+    { type: "blocked", member: "qa" },
+    { type: "post", seq: 12, from: "pm", text: "@you b" },
+    { type: "post", seq: 9, from: "qa", text: "@you a" },
+  ];
+  assert.deepEqual(L.postsToAnnounce(needs, 8).map((n) => n.seq), [9, 12]);
+  assert.deepEqual(L.postsToAnnounce(needs, 9).map((n) => n.seq), [12]);
+  assert.deepEqual(L.postsToAnnounce(needs, 12), []);
+});
+
 test("needs text reads like the design", () => {
   assert.equal(L.needText({ type: "blocked", member: "qa", kind: "permission", msg: "run npm test" }), "qa wants permission: run npm test");
   assert.equal(L.needText({ type: "post", from: "pm", text: "@you ship it?" }), "pm: ship it?");

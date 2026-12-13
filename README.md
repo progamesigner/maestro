@@ -165,6 +165,6 @@ CGO_ENABLED=0 go build ./cmd/baton
 make test       # go vet, go test -race, and the panel's node tests
 ```
 
-The panel's own tests run with `node --test 'mod/test/*.test.js'`. `mod/dev/fake-baton` stands in for `baton` while you work on the panel: link it as `mods/maestro/bin/baton`, then `fake-baton use busy|needs|longpost|overflow|hostile|empty` picks a fixture, and `fake-baton log` lists the actions the panel ran.
+The panel's own tests run with `node --test 'mod/test/*.test.js'`. `mod/dev/fake-baton` stands in for `baton` while you work on the panel: link it as `mods/maestro/bin/baton`, then `fake-baton use busy|needs|longpost|overflow|hostile|empty` picks a fixture, `fake-baton say NAME "@you …"` posts as a member, and `fake-baton log` lists the actions the panel ran.
 
 `baton` talks to herdr-core by starting `hc connect`, which speaks JSON-RPC on standard input and output, so it does not depend on the core's socket protocol. Unit tests run against an in-memory fake of the core. End-to-end checks run a real core in its own `HC_SESSION` with scratch XDG paths, so they never touch your running session; stop that core with `hc server stop` when done.

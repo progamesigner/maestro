@@ -52,6 +52,7 @@ test("the validator checks task states and notes, last_seq and leases", () => {
   assert.ok(validateSnapshot(task({ note: undefined })).length);
   assert.ok(validateSnapshot(task({ state: "open", owner: "pm" })).length);
   assert.ok(validateSnapshot({ ...s, last_seq: "10" }).length);
+  assert.ok(validateSnapshot({ ...s, needs_you: [{ ...s.needs_you[0], since: "soon" }, ...s.needs_you.slice(1)] }).length);
   assert.deepEqual(validateSnapshot({ ...s, leases: [...s.leases, { glob: "docs/**", member: "you", expires: "2026-12-13T11:00:00Z" }] }), []);
   assert.ok(validateSnapshot({ ...s, leases: [{ glob: "x", member: "nobody", expires: "2026-12-13T11:00:00Z" }] }).length);
 });

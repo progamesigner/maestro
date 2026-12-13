@@ -146,13 +146,15 @@
       "type": "blocked",
       "member": "qa",
       "kind": "permission",
-      "msg": "run npm test"
+      "msg": "run npm test",
+      "since": "2026-12-13T10:30:00Z"
     },
     {
       "type": "post",
       "seq": 10,
       "from": "pm",
-      "text": "@you ship the cart behind a flag, or wait for QA?"
+      "text": "@you ship the cart behind a flag, or wait for QA?",
+      "since": "2026-12-13T10:44:00Z"
     },
     {
       "type": "idle",
@@ -162,12 +164,14 @@
     {
       "type": "error",
       "member": "docs",
-      "msg": "API key rejected"
+      "msg": "API key rejected",
+      "since": "2026-12-13T10:51:00Z"
     },
     {
       "type": "error",
       "member": "ops",
-      "msg": "terminal ended"
+      "msg": "terminal ended",
+      "since": "2026-12-13T10:58:00Z"
     }
   ],
   "posts": [
