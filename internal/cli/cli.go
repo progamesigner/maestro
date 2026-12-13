@@ -422,7 +422,9 @@ func (r *runner) read(args []string) error {
 		if p.Via != "" {
 			from += " via " + p.Via
 		}
-		fmt.Fprintf(r.Stdout, "#%d from %s to %s, %s\n\n%s\n", p.Seq, from, strings.Join(p.To, ", "), p.At.Local().Format("15:04"), crew.Clean(full))
+		// Every body line is prefixed, so none passes for a post of its own.
+		body := crew.Continuation + strings.ReplaceAll(crew.Clean(full), "\n", "\n"+crew.Continuation)
+		fmt.Fprintf(r.Stdout, "#%d from %s to %s, %s\n\n%s\n", p.Seq, from, strings.Join(p.To, ", "), p.At.Local().Format("15:04"), body)
 		return nil
 	}
 	posts, err := r.st.Posts(r.ctx, c, *since)

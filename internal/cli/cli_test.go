@@ -159,7 +159,7 @@ func TestLongPostReadsByNumber(t *testing.T) {
 	if strings.Contains(typed, "xxxx") || !strings.Contains(typed, "Read it: baton read 1") {
 		t.Fatalf("typed %q", typed)
 	}
-	if out := h.ok("read", "1"); !strings.HasSuffix(out, body+"\n") {
+	if out := h.ok("read", "1"); !strings.HasSuffix(out, "\n  | @engineer plan\n  | "+strings.Repeat("x", 800)+"\n") {
 		t.Fatalf("read 1 = %q", out)
 	}
 }
