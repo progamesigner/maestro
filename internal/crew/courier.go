@@ -16,6 +16,9 @@ const LabelKind = "maestro.kind"
 // CourierName is the terminal name of a crew's courier.
 func CourierName(id string) string { return "maestro-" + id + "-courier" }
 
+// Puller keeps one remote member's outbox drained and its machine's mirror current until ctx ends.
+type Puller func(ctx context.Context, c *Crew, machine, member string)
+
 // Couriers lists the live courier terminals of a crew.
 func Couriers(ctx context.Context, t hc.Terminals, id string) ([]hc.Terminal, error) {
 	all, err := t.List(ctx, map[string]string{LabelCrew: id, LabelKind: "courier"})
@@ -35,7 +38,11 @@ func Couriers(ctx context.Context, t hc.Terminals, id string) ([]hc.Terminal, er
 // ctx ends. It acts on events and also re-checks everyone every sweep (or every Store.Poll, if shorter) and
 // after missed events. Each attempt is passed to report, including those that delivered nothing. Couriers may
 // run side by side: Deliver moves each cursor with a versioned write, so no post goes in twice.
-func (s *Store) Courier(ctx context.Context, ev hc.Events, id string, sweep time.Duration, report func(Delivery)) error {
+//
+// On the hub it also runs pull for each member on another machine, which drains its outbox and keeps that
+// machine's mirror current, and starts and stops these loops as members join, leave or move. A nil pull runs
+// Store.PullLoop.
+func (s *Store) Courier(ctx context.Context, ev hc.Events, id string, sweep time.Duration, report func(Delivery), pull Puller) error {
 	c, err := s.Load(ctx, id)
 	if err != nil {
 		return err
@@ -43,6 +50,34 @@ func (s *Store) Courier(ctx context.Context, ev hc.Events, id string, sweep time
 	if c.Closed {
 		return nil
 	}
+	if pull == nil {
+		pull = s.PullLoop
+	}
+	pulls := map[string]context.CancelFunc{} // member@machine → stops its loop
+	defer func() {
+		for _, stop := range pulls {
+			stop()
+		}
+	}()
+	syncPulls := func() {
+		want := map[string]bool{}
+		for _, m := range s.RemoteMembers(c) {
+			key, machine := m.Name+"@"+MachineOf(m.Terminal), MachineOf(m.Terminal)
+			want[key] = true
+			if pulls[key] == nil {
+				pctx, stop := context.WithCancel(ctx)
+				pulls[key] = stop
+				go pull(pctx, c, machine, m.Name)
+			}
+		}
+		for key, stop := range pulls {
+			if !want[key] {
+				stop()
+				delete(pulls, key)
+			}
+		}
+	}
+	syncPulls()
 	closed := false
 	reload := func() {
 		got, ok, err := get[Crew](ctx, s.Core, crewDoc(id))
@@ -53,6 +88,7 @@ func (s *Store) Courier(ctx context.Context, ev hc.Events, id string, sweep time
 			closed = true
 		default:
 			c = &got
+			syncPulls()
 		}
 	}
 	everyone := func() {

@@ -46,13 +46,21 @@ func (r *runner) spawn(c *crew.Crew, m crew.Member, cwd string) error {
 	if err := crew.Prepare(r.ctx, r.core, c.ID, &m, cwd); err != nil {
 		return err
 	}
-	if err := crew.Start(r.ctx, r.core, c.ID, &m, r.Getenv("MAESTRO_HUB"), crew.Brief(c, &m)); err != nil {
+	brief := crew.Brief(c, &m)
+	if m.On != "" {
+		r.st.RemoteBaton = crew.BatonOn(r.ctx, r.core, m.On, r.st.RemoteBaton)
+		if r.st.RemoteBaton != "baton" {
+			brief += fmt.Sprintf("On this machine baton is %s: run that wherever these notes say baton.\n", r.st.RemoteBaton)
+		}
+	}
+	if err := crew.Start(r.ctx, r.core, c.ID, &m, r.Getenv("MAESTRO_HUB"), brief); err != nil {
 		if m.Mode == crew.Worktree {
 			return fmt.Errorf("%w (its worktree stays at %s)", err, m.Cwd)
 		}
 		return err
 	}
-	if _, err := r.st.Add(r.ctx, c.ID, m); err != nil {
+	joined, err := r.st.Add(r.ctx, c.ID, m)
+	if err != nil {
 		if kerr := r.core.Kill(r.ctx, m.Terminal); kerr != nil {
 			err = fmt.Errorf("%w; also could not end %s: %v", err, m.Terminal, kerr)
 		}
@@ -62,6 +70,12 @@ func (r *runner) spawn(c *crew.Crew, m crew.Member, cwd string) error {
 		return err
 	}
 	fmt.Fprintf(r.Stdout, "%s joined crew %s: %s runs in %s, %s mode in %s.\n", m.Name, c.ID, m.Agent, m.Terminal, m.Mode, m.Cwd)
+	if m.On != "" {
+		// Its first baton read uses its own core: copy the crew there now, not when the courier gets to it.
+		if _, err := r.st.Mirror(r.ctx, joined, m.On); err != nil {
+			fmt.Fprintf(r.Stderr, "baton: could not copy the crew to %s yet: %v; the courier retries\n", m.On, err)
+		}
+	}
 	return nil
 }
 

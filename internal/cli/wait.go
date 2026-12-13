@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/progamesigner/maestro/internal/crew"
@@ -126,6 +127,7 @@ func timedOut(err error) error {
 
 func (r *runner) courier(args []string) error {
 	fs, id := r.flags("courier")
+	remote := fs.String("remote-baton", r.Getenv("MAESTRO_REMOTE_BATON"), "baton's path on remote members' machines (default: ~/.local/bin/baton there if present, else baton)")
 	if _, err := parse(fs, args); err != nil {
 		return err
 	}
@@ -134,23 +136,28 @@ func (r *runner) courier(args []string) error {
 		return err
 	}
 	r.pollHub()
+	var mu sync.Mutex // pull loops log from their own goroutines
+	logf := func(format string, a ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+		fmt.Fprintf(r.Stdout, r.now().Local().Format("15:04:05")+"  "+format+"\n", a...)
+	}
 	fmt.Fprintf(r.Stdout, "Courier for crew %s (%s). It delivers posts when members are idle or done; Ctrl-C stops it.\n", c.ID, c.Title)
 	failed := map[string]string{} // the last error logged for each member, so a gone terminal is not logged every sweep
 	err = r.st.Courier(r.ctx, r.core, c.ID, courierSweep, func(d crew.Delivery) {
-		stamp := r.now().Local().Format("15:04:05")
 		switch {
 		case d.Err != nil:
 			if msg := d.Err.Error(); failed[d.Member] != msg {
 				failed[d.Member] = msg
-				fmt.Fprintf(r.Stdout, "%s  %s: %s\n", stamp, orName(d.Member), msg)
+				logf("%s: %s", orName(d.Member), msg)
 			}
 		case d.Posts > 0:
 			delete(failed, d.Member)
-			fmt.Fprintf(r.Stdout, "%s  delivered %d post(s) to %s\n", stamp, d.Posts, d.Member)
+			logf("delivered %d post(s) to %s", d.Posts, d.Member)
 		default:
 			delete(failed, d.Member)
 		}
-	})
+	}, r.puller(*remote, logf))
 	if err != nil {
 		return err
 	}
@@ -158,6 +165,25 @@ func (r *runner) courier(args []string) error {
 		fmt.Fprintf(r.Stdout, "Crew %s is closed; the courier is done.\n", c.ID)
 	}
 	return nil
+}
+
+// puller drains each remote member on its own hc connection: an outbox wait holds a connection for up to
+// crew.RemoteWait, which would stall every delivery on the shared one.
+func (r *runner) puller(remote string, logf func(string, ...any)) crew.Puller {
+	return func(ctx context.Context, c *crew.Crew, machine, member string) {
+		core, closeCore, err := r.Dial(ctx, r.Getenv("MAESTRO_HUB"))
+		if err != nil {
+			logf("%s: cannot reach the core to collect its outbox: %v", member, err)
+			return
+		}
+		defer closeCore()
+		st := &crew.Store{Core: core, Now: r.Now, Poll: r.st.Poll, RemoteBaton: crew.BatonOn(ctx, core, machine, remote)}
+		logf("collecting %s's outbox on %s with %s", member, machine, st.RemoteBaton)
+		st.PullLoop(ctx, c, machine, member)
+		if r.ctx.Err() == nil {
+			logf("stopped collecting %s's outbox on %s", member, machine)
+		}
+	}
 }
 
 func orName(member string) string {
@@ -175,8 +201,13 @@ func (r *runner) startCourier(id string) (hc.Terminal, error) {
 		Name:          crew.CourierName(id),
 		OutliveParent: true,
 	}
-	if bin := r.Getenv("BATON_HC"); bin != "" {
-		spec.Env = map[string]string{"BATON_HC": bin}
+	for _, k := range []string{"BATON_HC", "MAESTRO_REMOTE_BATON"} {
+		if v := r.Getenv(k); v != "" {
+			if spec.Env == nil {
+				spec.Env = map[string]string{}
+			}
+			spec.Env[k] = v
+		}
 	}
 	return r.core.Run(r.ctx, spec)
 }

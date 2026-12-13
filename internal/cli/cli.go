@@ -56,9 +56,9 @@ func System(getenv func(string) string, stdout, stderr io.Writer, executable str
 
 const usage = `baton leads a Maestro crew of coding agents in herdr.
 
-  baton init --title T [--goal G] [--lead-self --name N --agent A]
+  baton init --title T [--goal G] [--lead-self --name N --agent A] [--no-courier]
   baton add NAME --agent A [--role R] [--mode shared|worktree|readonly] [--terminal T]
-  baton add NAME --agent A --spawn [--cwd DIR] [--on MACHINE] [--model M]   start a new agent
+  baton add NAME --agent A --spawn [--cwd DIR] [--on MACHINE [--remote-baton PATH]] [--model M]   start a new agent
   baton kill NAME [--force]    end a member's terminal; it stays in the crew
   baton revive NAME            start a killed member again
   baton remove NAME            drop a member; end its terminal if baton started it
@@ -77,7 +77,7 @@ const usage = `baton leads a Maestro crew of coding agents in herdr.
   baton close [--cleanup]      close the crew; --cleanup stops its courier
   baton wait [--since N] [--me] [--timeout 10m]   block until new posts arrive; exit 3 on timeout
   baton wait --changed TOKEN [--timeout 25s]      block until the snapshot token moves
-  baton courier                delivers posts as members become idle; baton init starts one
+  baton courier [--remote-baton PATH]   delivers posts as members become idle; baton init starts one
   baton outbox wait --crew ID --member NAME --after N [--timeout 25s]   the hub collects a remote outbox
 
 Every command takes --crew ID; otherwise MAESTRO_CREW, then the crew this terminal belongs to,
@@ -245,12 +245,18 @@ func (r *runner) add(args []string) error {
 	cwd := fs.String("cwd", "", "with --spawn: the folder to work in (default: this one)")
 	on := fs.String("on", "", "with --spawn: the machine to run on")
 	model := fs.String("model", "", "with --spawn: the agent's model")
+	remote := fs.String("remote-baton", r.Getenv("MAESTRO_REMOTE_BATON"), "with --on: baton's path there (default: ~/.local/bin/baton if present, else baton)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New("usage: baton add NAME --agent A [--role R] [--mode M] [--terminal T | --spawn [--cwd DIR] [--on MACHINE] [--model M]]")
+		return errors.New("usage: baton add NAME --agent A [--role R] [--mode M] [--terminal T | --spawn [--cwd DIR] [--on MACHINE [--remote-baton PATH]] [--model M]]")
+	}
+	remoteSet := false
+	fs.Visit(func(f *flag.Flag) { remoteSet = remoteSet || f.Name == "remote-baton" })
+	if remoteSet && (!*spawn || *on == "") {
+		return errors.New("--remote-baton needs --spawn --on")
 	}
 	c, err := r.crew(*id)
 	if err != nil {
@@ -260,6 +266,7 @@ func (r *runner) add(args []string) error {
 		if *terminal != "" {
 			return errors.New("use either --terminal or --spawn")
 		}
+		r.st.RemoteBaton = *remote
 		return r.spawn(c, crew.Member{Name: pos[0], Agent: *agent, Role: *role, Mode: *mode, On: *on, Model: *model}, *cwd)
 	}
 	if *cwd != "" || *on != "" || *model != "" {
