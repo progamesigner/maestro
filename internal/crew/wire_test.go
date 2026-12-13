@@ -89,10 +89,10 @@ func TestCourierStartsAndStopsPullLoops(t *testing.T) {
 	time.Sleep(10 * time.Millisecond)
 	is("a local member needs no loop", "box", "box@box", "lap", "lap@lap")
 
-	s.SetTerminal(ctx, c.ID, "lap", "lap/t7", "vps/t9") // revived on another machine
+	s.SetTerminal(ctx, c.ID, "lap", "lap/t7", "vps/t9", "") // revived on another machine
 	is("a member moves", "box", "box@box", "lap@vps", "vps")
 
-	s.SetTerminal(ctx, c.ID, "box", "box/t3", "box/t8") // revived on the same machine: the loop keeps going
+	s.SetTerminal(ctx, c.ID, "box", "box/t3", "box/t8", "") // revived on the same machine: the loop keeps going
 	s.Remove(ctx, c.ID, "local")
 	time.Sleep(10 * time.Millisecond)
 	s.Add(ctx, c.ID, Member{Name: "box2", Terminal: "box/t5", Mode: Readonly})

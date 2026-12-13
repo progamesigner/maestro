@@ -278,7 +278,7 @@ func TestReviveRaceKeepsOneTerminal(t *testing.T) {
 	h.core.BeforeSet = func(name string) {
 		if name == "maestro-"+id && !raced {
 			raced = true
-			st.SetTerminal(context.Background(), id, "dev", h.core.Runs[0].Address, "t999")
+			st.SetTerminal(context.Background(), id, "dev", h.core.Runs[0].Address, "t999", "")
 		}
 	}
 	h.fails("dev moved to t999 meanwhile", "revive", "dev")

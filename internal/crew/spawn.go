@@ -236,9 +236,9 @@ func Diff(ctx context.Context, t hc.Terminals, m *Member, stat bool) (string, er
 	return b.String(), nil
 }
 
-// SetTerminal moves a member from the terminal old to a new one. It fails if the member's terminal is no longer
-// old, so of two racing revives only one is recorded.
-func (s *Store) SetTerminal(ctx context.Context, id, name, old, terminal string) (*Crew, error) {
+// SetTerminal moves a member from the terminal old to a new one, and records baton's path there unless it is
+// empty. It fails if the member's terminal is no longer old, so of two racing revives only one is recorded.
+func (s *Store) SetTerminal(ctx context.Context, id, name, old, terminal, baton string) (*Crew, error) {
 	c, err := update(ctx, s.Core, crewDoc(id), func(c *Crew, exists bool) error {
 		if !exists {
 			return fmt.Errorf("no crew %s on this core", id)
@@ -254,6 +254,9 @@ func (s *Store) SetTerminal(ctx context.Context, id, name, old, terminal string)
 			return fmt.Errorf("terminal %s already belongs to %s", terminal, other.Name)
 		}
 		m.Terminal = terminal
+		if baton != "" {
+			m.Baton = baton
+		}
 		return nil
 	})
 	return &c, err

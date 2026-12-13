@@ -81,7 +81,7 @@ func TestCloseCleanupUsesRecordedWorktrees(t *testing.T) {
 	dev := h.member(id, "dev")
 	h.ok("kill", "dev", "--force")
 	// The core restarted and no longer knows dev's terminal.
-	if _, err := (&crew.Store{Core: h.core}).SetTerminal(context.Background(), id, "dev", dev.Terminal, "t99"); err != nil {
+	if _, err := (&crew.Store{Core: h.core}).SetTerminal(context.Background(), id, "dev", dev.Terminal, "t99", ""); err != nil {
 		t.Fatal(err)
 	}
 	h.core.AddMachine("box")

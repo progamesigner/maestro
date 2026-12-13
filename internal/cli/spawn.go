@@ -170,12 +170,13 @@ func (r *runner) revive(args []string) error {
 	old := m.Terminal
 	brief := crew.RestartBrief(c, m)
 	if m.On != "" {
-		brief += crew.BatonNote(r.batonOn(m.On, m.Baton))
+		m.Baton = r.batonOn(m.On, m.Baton)
+		brief += crew.BatonNote(m.Baton)
 	}
 	if err := crew.Start(r.ctx, r.core, c.ID, m, brief); err != nil {
 		return err
 	}
-	if _, err := r.st.SetTerminal(r.ctx, c.ID, m.Name, old, m.Terminal); err != nil {
+	if _, err := r.st.SetTerminal(r.ctx, c.ID, m.Name, old, m.Terminal, m.Baton); err != nil {
 		if kerr := r.core.Kill(r.ctx, m.Terminal); kerr != nil {
 			return fmt.Errorf("%w; also could not end %s: %v", err, m.Terminal, kerr)
 		}

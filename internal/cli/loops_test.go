@@ -246,3 +246,21 @@ func TestCourierLogsAMissingBatonAndProbesAgain(t *testing.T) {
 		t.Fatalf("courier said %q", out)
 	}
 }
+
+// Revive records the baton it found, so the courier collects with it without probing on its own.
+func TestReviveRecordsTheBatonItFinds(t *testing.T) {
+	h := newHarness(t)
+	id := h.crew()
+	h.core.AddMachine("box")
+	probeAnswers(h, "")
+	h.ok("add", "qa", "--agent", "codex", "--spawn", "--on", "box", "--mode", "readonly", "--cwd", "/srv/shop")
+	if m := h.member(id, "qa"); m.Baton != "" {
+		t.Fatalf("recorded %q before baton was installed", m.Baton)
+	}
+	h.ok("kill", "qa", "--force")
+	probeAnswers(h, "/home/me/.local/bin/baton")
+	h.ok("revive", "qa")
+	if m := h.member(id, "qa"); m.Baton != "/home/me/.local/bin/baton" {
+		t.Fatalf("revive recorded %q", m.Baton)
+	}
+}
