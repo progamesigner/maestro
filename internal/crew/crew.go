@@ -46,6 +46,8 @@ type Crew struct {
 	Lead     string             `json:"lead"`
 	Members  map[string]*Member `json:"members"`
 	Leases   []Lease            `json:"leases,omitempty"`
+	Tasks    []Task             `json:"tasks,omitempty"`
+	NextTask int                `json:"next_task,omitempty"`
 	Segments int                `json:"segments"`
 	Created  time.Time          `json:"created"`
 	Closed   bool               `json:"closed,omitempty"`
