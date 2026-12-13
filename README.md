@@ -5,11 +5,11 @@ Maestro lets several coding agents work as one crew inside [herdr](https://githu
 Maestro has two parts:
 
 - `baton`, a single Go binary. Agents, the panel and you all change the crew through it. It is the only writer.
-- A herdr-app mod that will draw the crew: who is working, who is waiting for you, the board, tasks, leases and diffs. The panel will only read; every button will run `baton`.
+- A herdr-app mod that draws the crew: who is working, who is waiting for you, the board, tasks, leases and diffs. The panel only reads; every button runs `baton`.
 
 The name comes from an orchestra: the maestro cues each player, and `baton pass` hands the lead on like a relay baton.
 
-> Status: early, nothing is released yet. Built: crews, members started in new terminals or bound to running ones, posts and delivery, the courier, leases with git and Claude Code hooks, tasks, `wait`, `snapshot`, `peek`, `diff`, `kill`, `revive`, `close`, and members on other machines with outboxes. Not yet: the panel mod.
+> Status: early, nothing is released yet. Built: crews, members started in new terminals or bound to running ones, posts and delivery, the courier, leases with git and Claude Code hooks, tasks, `wait`, `snapshot`, `log`, `peek`, `diff`, `kill`, `revive`, `close`, `doctor`, members on other machines with outboxes, and the panel mod.
 
 ## Prerequisites
 
@@ -20,10 +20,9 @@ The name comes from an orchestra: the maestro cues each player, and `baton pass`
 
 ## Install
 
-Until the panel mod is merged, the install is the `baton` binary itself:
-
 ```sh
 make            # static builds for linux and darwin, amd64 and arm64, into mod/bin/
+make install    # the panel mod, with this machine's baton in it
 mkdir -p ~/.local/bin
 cp mod/bin/baton-$(go env GOOS)-$(go env GOARCH) ~/.local/bin/baton
 ```
@@ -32,7 +31,7 @@ Make sure `~/.local/bin` is on your PATH, also in the login shell that herdr-cor
 
 `make` stamps each build with `git describe`, which `baton version` prints.
 
-Once the panel is merged, `make install` runs `baton mod install`. That copies the `mod/` folder to `~/.config/herdr-app/mods/maestro/` (under `$XDG_CONFIG_HOME` when that is set) and puts the build for this machine at `bin/baton`. `make link` does the same with `--link`, so a new `make` takes effect without reinstalling. `baton mod uninstall` removes the folder, or only the link. Both commands touch only what `mod install` made.
+`make install` runs `baton mod install`. That copies the `mod/` folder to `~/.config/herdr-app/mods/maestro/` (under `$XDG_CONFIG_HOME` when that is set) and puts the build for this machine at `bin/baton`. `make link` does the same with `--link`, so a new `make` takes effect without reinstalling. `baton mod uninstall` removes the folder, or only the link. Both commands touch only what `mod install` made.
 
 To put `baton` on another machine that this core has added with `hc machine add`:
 
@@ -58,11 +57,11 @@ baton close --cleanup
 ```
 
 1. `init --shape pair` starts two agents in new terminals: `lead` and `impl`, both Claude Code, plus a courier terminal. It posts the goal to the lead. `--shape trio` adds a read-only reviewer on Codex. Both agents edit this checkout; run `baton hook install` so a commit that touches the other's leased files is refused.
-2. `status` shows each member, its terminal and status, the lead and the leases.
+2. `status` shows each member with its terminal, status, task and undelivered posts, then the lead and the leases.
 3. `cue` posts to the lead. Every post starts with one or more `@name`.
 4. `read` lists the posts. The lead will post to `@you` when it needs a decision.
 5. `peek impl` shows the implementer's recent screen; `baton diff impl --stat` shows what it changed.
-6. `kill` ends each agent's terminal once its work is saved, and `close --cleanup` closes the crew and stops its courier. "Cleaning up" lists what else to remove.
+6. `kill` ends each agent's terminal once its work is saved, and `close --cleanup` closes the crew and stops its courier. `baton close --cleanup --stop` does both in one step, after asking you. "Cleaning up" lists what else to remove.
 
 You can also build a crew by hand:
 
@@ -210,11 +209,11 @@ Agents started with `--spawn` get a first message that tells them how to work in
 
 ## Troubleshooting
 
-Start with `baton doctor`. It checks `hc`, the core, the mod, the crew, the courier, each member, other machines and the hooks, and prints one line per check with the command that fixes it. `--json` prints the same checks for scripts and the panel: `{"checks":[{"name","state","detail","fix"}]}`. It exits 1 when a check fails. Until the panel is merged, expect a warning that the mod is not installed.
+Start with `baton doctor`. It checks `hc`, the core, the mod, the crew, the courier, each member, other machines and the hooks, and prints one line per check with the command that fixes it. `--json` prints the same checks for scripts and the panel: `{"checks":[{"name","state","detail","fix"}]}`. It exits 1 when a check fails. Until you run `make install`, it warns that the panel is not installed.
 
 - **A post was not delivered.** Run `baton status`. A member gets posts only when it is idle or done. A blocked member gets nothing until you answer it in its terminal. If no courier runs, `status` prints the command that starts one.
 - **The courier is gone, or the crew was started with `--no-courier`.** Run the `hc run … baton courier --crew ID` command that `baton status` or `baton doctor` prints.
-- **A commit or push is refused over a lease.** `baton status` shows who holds it. The holder can drop it with `baton unlease`, or it ends when its `--ttl` runs out. `--no-verify` skips the check.
+- **A commit or push is refused over a lease.** `baton status` shows who holds it. The holder can drop it with `baton unlease`, the lead or you can free it with `baton lease break GLOB|NAME`, or it ends when its `--ttl` runs out. `--no-verify` skips the check.
 - **`add --spawn --mode worktree` is refused.** Add `.worktrees/` to `.gitignore` and commit it.
 - **"no crew is open" or "several crews are open".** Pass `--crew ID` or set `MAESTRO_CREW`. `baton snapshot --json` lists the open crews and their ids under `crews`.
 - **An agent's terminal ended.** `baton revive NAME` starts it again if `baton` started it. Otherwise run `baton remove NAME`, start the agent yourself, and `baton add NAME --terminal T`.
@@ -242,10 +241,10 @@ It puts what needs you first: blocked agents, posts to you, idle members and end
 
 `baton close` marks the crew closed and lists the member terminals still running, with the `hc kill` command for each. `--cleanup` also stops the courier and prints a `git worktree remove` command for each worktree a member used; it removes nothing itself. `--stop` also ends every member terminal baton started (`add --spawn`, `init --shape`) and that still belongs to this crew and member. It asks you first; the lead and other members are agents and are never asked, so they must add `--yes`. Terminals baton did not start are listed and left running, and so is a terminal that has since joined another crew, such as a member that started a crew of its own. If you closed the crew already, `baton close --cleanup` acts on the crew closed most recently that has a member at this terminal, or else the one closed last on this core, and says which crew that was. `--stop` takes only the first kind and otherwise asks for `--crew ID`, which picks any crew.
 
-`baton close --cleanup` closes the crew and stops its courier. It does not end the agents, remove worktrees or delete documents. To clean up fully:
+`baton close` never removes worktrees or deletes documents. To clean up fully:
 
-1. Before closing, end each agent `baton` started with `baton kill NAME`, once its work is saved. If the crew is already closed, pass `--crew ID`, because `baton` no longer picks a closed crew by itself.
-2. Run `baton close --cleanup`.
+1. Once the agents' work is saved, run `baton close --cleanup --stop`. It ends the agents `baton` started, after asking you, stops the courier and prints the `git worktree remove` commands. End the agents it lists as left running yourself, with the `hc kill` commands it prints.
+2. If you closed the crew already, `baton close --cleanup` still works as described above; to end an agent with `baton kill NAME`, pass `--crew ID`, because `baton` no longer picks a closed crew by itself.
 3. Run the `git worktree remove` commands it printed, then `git branch -D` each `maestro/<crew>/<member>` branch you no longer need.
 4. Run `baton hook uninstall` in each repository where you installed hooks, and `baton hook uninstall --claude` if you installed that too.
 5. Remove `~/.local/bin/baton` on other machines.

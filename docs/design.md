@@ -27,7 +27,7 @@ Member status is not stored. herdr-core already knows whether each agent is idle
 
 A post is written by reading the last segment, assigning the next sequence number and writing the segment back with the version it read, retrying on conflict. The writer then tries to deliver to each recipient that is idle or done, and the courier delivers the rest when they become idle or done. Both move the member's cursor with a versioned write before typing, so a post is delivered once even when they race; a failed send moves the cursor back.
 
-`hc events` cannot follow another machine's documents. That is why the hub collects a remote outbox with `baton outbox wait`, which blocks on the remote core's document events, run through `machine.exec` on the existing SSH line.
+`hc events` cannot follow another machine's documents. That is why the hub collects a remote outbox with `baton outbox wait`, which blocks on the remote core's document events, run through `machine.exec` on the existing SSH line. Terminal status does cross machines: the hub hears a remote member's status through `machine/t7`, and with a second local core added as a machine, a post reached the remote member about a second after it went idle.
 
 ## Lease hooks: details
 
@@ -40,3 +40,5 @@ A post is written by reading the last segment, assigning the next sequence numbe
 ## Talking to herdr-core
 
 `baton` starts `hc connect`, which speaks JSON-RPC on standard input and output, so it does not depend on the core's socket protocol. Unit tests run against an in-memory fake of the core (`internal/hctest`). End-to-end checks run a real core in its own `HC_SESSION` with scratch XDG paths, so they never touch your running session; stop that core with `hc server stop` when done.
+
+Under `MAESTRO_HUB`, `baton` dials the hub for documents and wraps the connection (`hc.OnHub`) so terminal calls go there too: the crew's `t3` is called as `<hub>/t3`, addresses come back as the hub names them, and a terminal on a third machine is refused as two hops away (`hc.ErrUnreachable`) instead of being read as gone. Events are not routed, so a waiter off the hub polls.
