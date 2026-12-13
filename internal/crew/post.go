@@ -113,7 +113,10 @@ func (s *Store) post(ctx context.Context, c *Crew, from, text, op string) (Post,
 }
 
 func summarize(text string) string {
-	line, _, _ := strings.Cut(text, "\n")
+	line := text
+	if i := strings.IndexAny(text, "\r\n"); i >= 0 {
+		line = text[:i] // a CR would send the terminal's cursor back over the summary
+	}
 	r := []rune(line)
 	if len(r) > summaryLimit {
 		return string(r[:summaryLimit]) + "…"
