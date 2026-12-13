@@ -156,7 +156,7 @@ Rules:
 - A post to `you` is answered once `you` post to its sender, or to `@all`, after it. Only the leading mentions count as recipients (the post's `to`), so `@qa ask @pm` answers qa and not pm. Answering one member leaves the other members' questions under "Needs you". There is no reply-to field: a post answers everything its recipients sent you before it.
 - `posts` holds the newest `--posts` posts (default 100), oldest first; long posts keep their summary and `att` key, and `baton read N` returns the body.
 - Post `text` keeps its leading mentions (`@you …`), as stored; `to` lists the recipients separately.
-- `tasks` lists every task in id order. `state` is `open`, `claimed` or `done`; `owner` is `""` while a task is open. `note` is what came of it, given with `baton task done N --note TEXT`, and `""` when there is none.
+- `tasks` lists every task in id order. `state` is `open`, `claimed` or `done`; `owner` is `""` while a task is open. `note` is what came of it, given with `baton task done N --note TEXT`, or after `baton task reopen N --note TEXT` what is still wrong, and `""` when there is none.
 - `token` changes whenever the index, the crew document, the log, the delivery cursors or any member's status record (word, kind, msg, progress) changes.
 - Times are RFC 3339 in UTC.
 - Posts may carry `op` and tasks `op` and `last_op`: internal keys that let the hub recognize a retried op from a remote member's outbox. The panel ignores them.

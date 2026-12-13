@@ -351,7 +351,7 @@ func (s *Store) apply(ctx context.Context, c *Crew, member string, op Op, since 
 		}
 		s.Notify(ctx, c, p)
 		return p.Seq, nil
-	case OpTaskAdd, OpTaskClaim, OpTaskDone, OpTaskDrop:
+	case OpTaskAdd, OpTaskClaim, OpTaskDone, OpTaskDrop, OpTaskGive, OpTaskReopen:
 		return s.applyTask(ctx, c, member, op, key, since)
 	}
 	return 0, refuse(fmt.Errorf("unknown op %q", op.Op))

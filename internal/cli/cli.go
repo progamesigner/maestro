@@ -75,6 +75,7 @@ const usage = `baton leads a Maestro crew of coding agents in herdr.
   baton lease check --staged|--push|--tool   used by the git and Claude Code hooks
   baton hook install|uninstall [--claude]   git hooks, or with --claude the Claude Code hook
   baton task add "title" [--to NAME] | claim N | done N [--note T] | drop N | list [--json]
+  baton task give N NAME | reopen N [--note T]   hand a task to NAME; send a done task back
   baton snapshot [--json] [--posts 100]   what the panel shows
   baton close [--cleanup]      close the crew; --cleanup stops its courier
   baton wait [--since N] [--me] [--timeout 10m]   block until new posts arrive; exit 3 on timeout

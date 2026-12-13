@@ -44,7 +44,7 @@ func Brief(c *Crew, m *Member) string {
 	line("How to work in the crew:")
 	line("- Read posts addressed to you: baton read --me (baton read N prints a long post in full).")
 	line("- Reply or hand off: baton cue \"@name ...\"; @all reaches everyone.")
-	line("- Track work with baton task add|claim|done.")
+	line("- Track work with baton task add|claim|done. Reopen a finished task that is not right: baton task reopen N --note TEXT.")
 	if lead != m.Name {
 		line("- When your piece is done, report to the lead: baton cue \"@%s ...\".", lead)
 	}

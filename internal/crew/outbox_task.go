@@ -16,7 +16,7 @@ const (
 	OpTaskDrop  = "task-drop"
 )
 
-// TaskArgs carries every task op: Title and To for add, N for the rest, Note for done.
+// TaskArgs carries every task op: Title and To for add, N for the rest, To for give, Note for done and reopen.
 type TaskArgs struct {
 	Title string `json:"title,omitempty"`
 	To    string `json:"to,omitempty"`
@@ -59,6 +59,14 @@ func (c *Crew) CheckTask(member, op string, a TaskArgs) (*Task, error) {
 			return nil, fmt.Errorf("task #%d is %s, not claimed", a.N, t.State)
 		}
 		if err := mayRelease(c, t, member); err != nil {
+			return nil, err
+		}
+	case OpTaskGive:
+		if err := mayGive(c, t, member, a.To); err != nil {
+			return nil, err
+		}
+	case OpTaskReopen:
+		if err := mayReopen(c, t, member); err != nil {
 			return nil, err
 		}
 	default:
@@ -113,6 +121,19 @@ func (s *Store) applyTask(ctx context.Context, c *Crew, member string, op Op, ke
 		if _, err := s.dropTask(ctx, c.ID, a.N, member, key); err != nil {
 			return 0, err
 		}
+	case OpTaskGive:
+		// On a replay the previous owner is gone, so a notice lost in a crash reaches only the new owner and the lead.
+		given, prev, c2, err := s.giveTask(ctx, c.ID, a.N, member, a.To, key)
+		if err != nil {
+			return 0, err
+		}
+		notice, c = GiveNotice(c2, given, prev, member), c2
+	case OpTaskReopen:
+		back, c2, err := s.reopenTask(ctx, c.ID, a.N, member, a.Note, key)
+		if err != nil {
+			return 0, err
+		}
+		notice, c = ReopenNotice(c2, back, member), c2
 	}
 	if notice == "" {
 		return 0, nil

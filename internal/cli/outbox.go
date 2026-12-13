@@ -176,16 +176,20 @@ func (r *runner) queueTask(args []string) error {
 	sub, args := args[0], args[1:]
 	fs, id := r.flags("task " + sub)
 	to := fs.String("to", "", "with add: claim the task for this member and tell it")
-	note := fs.String("note", "", "with done: what came of it, for the lead")
+	note := fs.String("note", "", "with done: what came of it, for the lead; with reopen: what is still wrong")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
-	op, ok := map[string]string{"add": crew.OpTaskAdd, "claim": crew.OpTaskClaim, "done": crew.OpTaskDone, "drop": crew.OpTaskDrop}[sub]
-	if !ok || len(pos) == 0 || (sub != "add" && len(pos) != 1) {
+	op, ok := map[string]string{"add": crew.OpTaskAdd, "claim": crew.OpTaskClaim, "done": crew.OpTaskDone, "drop": crew.OpTaskDrop,
+		"give": crew.OpTaskGive, "reopen": crew.OpTaskReopen}[sub]
+	if !ok || len(pos) == 0 || (sub != "add" && len(pos) != 1+btoi(sub == "give")) {
 		return errors.New(taskUsage)
 	}
 	a := crew.TaskArgs{Title: strings.Join(pos, " "), To: *to, Note: *note}
+	if sub == "give" {
+		a.To = pos[1]
+	}
 	if sub != "add" {
 		if a.N, err = strconv.Atoi(strings.TrimPrefix(pos[0], "#")); err != nil {
 			return fmt.Errorf("%q is not a task number", pos[0])
