@@ -19,6 +19,10 @@ func TestCloseCleanup(t *testing.T) {
 	h.git("worktree", "add", "-q", "-b", "wt", filepath.Join(h.dir, "wt"))
 	builder, _ := h.core.Run(t.Context(), hc.RunSpec{Argv: []string{"codex"}, Cwd: filepath.Join(h.dir, "wt")})
 	h.ok("add", "builder", "--agent", "codex", "--mode", "worktree", "--terminal", builder.Address)
+	// A shared-mode member in a linked worktree is using someone's checkout, not its own.
+	h.git("worktree", "add", "-q", "-b", "shared", filepath.Join(h.dir, "shared"))
+	helper, _ := h.core.Run(t.Context(), hc.RunSpec{Argv: []string{"pi"}, Cwd: filepath.Join(h.dir, "shared")})
+	h.ok("add", "helper", "--agent", "pi", "--terminal", helper.Address)
 	h.core.AddTerminal("t7", map[string]string{"maestro.crew": id, "maestro.role": "courier"})
 	// A member terminal that somehow carries the courier label is still never killed.
 	h.core.Label(t.Context(), "t2", map[string]string{"maestro.role": "courier"})
@@ -33,13 +37,16 @@ func TestCloseCleanup(t *testing.T) {
 		"Crew " + id + " (Checkout) is closed.",
 		"Stopped courier t7.",
 		"worktree remove '" + filepath.Join(h.dir, "wt") + "'",
-		"Left running: builder (" + builder.Address + "), engineer (t2), pm (t1).",
+		"Left running: builder (" + builder.Address + "), engineer (t2), helper (" + helper.Address + "), pm (t1).",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("close lacks %q:\n%s", want, out)
 		}
 	}
-	for _, term := range []string{"t1", "t2", builder.Address} {
+	if strings.Contains(out, "shared'") {
+		t.Errorf("suggested removing a shared checkout:\n%s", out)
+	}
+	for _, term := range []string{"t1", "t2", builder.Address, helper.Address} {
 		if got, _ := h.core.Get(t.Context(), term); got.State != "live" {
 			t.Errorf("member terminal %s is %s", term, got.State)
 		}

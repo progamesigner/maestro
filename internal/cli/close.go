@@ -70,14 +70,14 @@ func (r *runner) close(args []string) error {
 	return nil
 }
 
-// worktreeRemovals returns a `git worktree remove` command for each linked worktree a member's terminal runs in.
+// worktreeRemovals returns a `git worktree remove` command for each linked worktree a worktree-mode member runs in.
 func (r *runner) worktreeRemovals(c *crew.Crew) []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, n := range c.MemberNames() {
 		m := c.Members[n]
-		if m.Terminal == "" || strings.Contains(m.Terminal, "/") {
-			continue // remote worktrees are removed on their own machine
+		if m.Mode != crew.Worktree || m.Terminal == "" || strings.Contains(m.Terminal, "/") {
+			continue // a shared checkout may be a worktree too, but it is not the member's to remove
 		}
 		t, err := r.core.Get(r.ctx, m.Terminal)
 		if err != nil || t.Cwd == "" {
