@@ -70,6 +70,8 @@ Each member works in one of three modes:
 
 Leases are advisory while an agent edits. They are enforced when it commits and pushes, and for Claude Code before each edit.
 
+`baton init --shape` and `baton add --spawn` for a `shared` member install the git hooks below in the member's repository when they are missing, and the Claude Code hook too when a shared member runs Claude Code, and say so. `--no-hooks` skips this. Outside a git repository they say that leases stay advisory. With `--json`, `init` says it on standard error.
+
 `baton hook install` adds a `pre-commit` and a `pre-push` hook to the repository. The `pre-commit` hook runs `baton lease check --staged`, which reads the staged paths (`git diff --cached --name-only -z`) and rejects the commit when a path is leased by another live member. The `pre-push` hook runs `baton lease check --push`, which reads the refs git is about to push from its standard input, lists the files changed by the commits the remote does not have yet (for a new branch, the commits no remote branch has; deleting a branch pushes nothing), and rejects the push when one of them is leased by another live member. The hooks know who is committing or pushing from the terminal they run in (`HC_TERMINAL_ID`), or from `MAESTRO_MEMBER` when that is set. A commit or push from a terminal that is not in the crew, or from outside herdr, goes through unchecked, so the hooks do not get in your own way. If herdr-core cannot be reached, or does not answer within 5 seconds, the hooks warn and let the change through.
 
 Details that matter:
@@ -102,9 +104,9 @@ Commands marked * are not built yet.
 
 ```text
 baton init --title T [--goal G] [--lead-self --name N --agent A] [--json]
-baton init --shape pair|trio --title T --goal G [--agent-lead A] [--agent-impl A] [--agent-review A] [--cwd DIR] [--json]
+baton init --shape pair|trio --title T --goal G [--agent-lead A] [--agent-impl A] [--agent-review A] [--cwd DIR] [--no-hooks] [--json]
 baton add NAME --agent A [--role R] [--mode shared|worktree|readonly] [--terminal T]
-baton add NAME --agent A --spawn [--cwd DIR] [--on MACHINE] [--model M]
+baton add NAME --agent A --spawn [--cwd DIR] [--on MACHINE] [--model M] [--no-hooks]
 baton cue "@a @b text"        baton tutti "text"
 baton read [N] [--me] [--since N] [--json]
 baton status                  baton pass NAME

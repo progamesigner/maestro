@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -26,12 +27,15 @@ var shapes = map[string][]crew.Member{
 type shapeOpts struct {
 	name, cwd *string
 	agents    map[string]*string // by member name
+	noHooks   *bool
+	notes     io.Writer // where to say which hooks it installed
 }
 
 func shapeFlags(fs *flag.FlagSet) shapeOpts {
 	return shapeOpts{
-		name: fs.String("shape", "", "start a crew of new agents: pair (lead, implementer) or trio (and a reviewer)"),
-		cwd:  fs.String("cwd", "", "with --shape: the folder the members work in (default: this one)"),
+		name:    fs.String("shape", "", "start a crew of new agents: pair (lead, implementer) or trio (and a reviewer)"),
+		cwd:     fs.String("cwd", "", "with --shape: the folder the members work in (default: this one)"),
+		noHooks: fs.Bool("no-hooks", false, "with --shape: do not install the lease hooks in the repository"),
 		agents: map[string]*string{
 			"lead":   fs.String("agent-lead", "", "with --shape: the lead's agent (default claude)"),
 			"impl":   fs.String("agent-impl", "", "with --shape: the implementer's agent (default claude)"),
@@ -41,7 +45,7 @@ func shapeFlags(fs *flag.FlagSet) shapeOpts {
 }
 
 func (o shapeOpts) given() bool {
-	if *o.cwd != "" {
+	if *o.cwd != "" || *o.noHooks {
 		return true
 	}
 	for _, a := range o.agents {
@@ -85,6 +89,13 @@ func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) (ini
 	if info, err := os.Stat(cwd); err != nil || !info.IsDir() {
 		return done, fmt.Errorf("--cwd %s is not a folder here", cwd)
 	}
+	if !*o.noHooks {
+		claude := false
+		for _, m := range plan {
+			claude = claude || (m.Mode == crew.Shared && m.Agent == "claude")
+		}
+		r.ensureHooks(cwd, claude, o.notes)
+	}
 	c, err := r.st.Init(r.ctx, title, goal, crew.You, nil)
 	if err != nil {
 		return done, err
@@ -94,7 +105,7 @@ func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) (ini
 	briefs.Lead = lead // every brief names the lead it will have
 	var started []crew.Member
 	for i, m := range plan {
-		got, err := r.spawn(&briefs, m, cwd)
+		got, err := r.spawn(&briefs, m, cwd, false) // the hooks went in above
 		if err == nil {
 			started = append(started, got)
 			if i == 0 {

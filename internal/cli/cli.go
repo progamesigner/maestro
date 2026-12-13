@@ -57,9 +57,9 @@ func System(getenv func(string) string, stdout, stderr io.Writer, executable str
 const usage = `baton leads a Maestro crew of coding agents in herdr.
 
   baton init --title T [--goal G] [--lead-self --name N --agent A] [--json]
-  baton init --shape pair|trio --title T --goal G [--agent-lead A] [--agent-impl A] [--agent-review A] [--cwd DIR] [--json]
+  baton init --shape pair|trio --title T --goal G [--agent-lead A] [--agent-impl A] [--agent-review A] [--cwd DIR] [--no-hooks] [--json]
   baton add NAME --agent A [--role R] [--mode shared|worktree|readonly] [--terminal T]
-  baton add NAME --agent A --spawn [--cwd DIR] [--on MACHINE] [--model M]   start a new agent
+  baton add NAME --agent A --spawn [--cwd DIR] [--on MACHINE] [--model M] [--no-hooks]   start a new agent
   baton kill NAME [--force]    end a member's terminal; it stays in the crew
   baton revive NAME            start a killed member again
   baton remove NAME            drop a member; end its terminal if baton started it
@@ -217,8 +217,10 @@ func (r *runner) init(args []string) error {
 		return err
 	}
 	out := r.Stdout
+	sh.notes = r.Stdout
 	if *asJSON {
 		r.Stdout = io.Discard // the JSON object is the only output
+		sh.notes = r.Stderr
 	}
 	if *sh.name != "" {
 		if *self {
@@ -318,12 +320,13 @@ func (r *runner) add(args []string) error {
 	cwd := fs.String("cwd", "", "with --spawn: the folder to work in (default: this one)")
 	on := fs.String("on", "", "with --spawn: the machine to run on")
 	model := fs.String("model", "", "with --spawn: the agent's model")
+	noHooks := fs.Bool("no-hooks", false, "with --spawn: do not install the lease hooks for a shared member")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New("usage: baton add NAME --agent A [--role R] [--mode M] [--terminal T | --spawn [--cwd DIR] [--on MACHINE] [--model M]]")
+		return errors.New("usage: baton add NAME --agent A [--role R] [--mode M] [--terminal T | --spawn [--cwd DIR] [--on MACHINE] [--model M] [--no-hooks] [--no-hooks]]")
 	}
 	c, err := r.crew(*id)
 	if err != nil {
@@ -333,11 +336,11 @@ func (r *runner) add(args []string) error {
 		if *terminal != "" {
 			return errors.New("use either --terminal or --spawn")
 		}
-		_, err := r.spawn(c, crew.Member{Name: pos[0], Agent: *agent, Role: *role, Mode: *mode, On: *on, Model: *model}, *cwd)
+		_, err := r.spawn(c, crew.Member{Name: pos[0], Agent: *agent, Role: *role, Mode: *mode, On: *on, Model: *model}, *cwd, !*noHooks)
 		return err
 	}
-	if *cwd != "" || *on != "" || *model != "" {
-		return errors.New("--cwd, --on and --model need --spawn")
+	if *cwd != "" || *on != "" || *model != "" || *noHooks {
+		return errors.New("--cwd, --on, --model and --no-hooks need --spawn")
 	}
 	c, err = r.st.Add(r.ctx, c.ID, crew.Member{Name: pos[0], Agent: *agent, Role: *role, Mode: *mode, Terminal: *terminal})
 	if err != nil {
