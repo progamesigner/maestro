@@ -50,7 +50,8 @@ func (r *runner) leaseBreak(args []string) error {
 		for _, l := range byHolder[h] {
 			globs = append(globs, l.Glob)
 		}
-		fmt.Fprintf(r.Stdout, "Broke %s's lease on %s.", h, strings.Join(globs, ", "))
+		flat := crew.Flat(h)
+		fmt.Fprintf(r.Stdout, "Broke %s's lease on %s.", flat, crew.Flat(strings.Join(globs, ", ")))
 		if h == me {
 			fmt.Fprintln(r.Stdout)
 			continue
@@ -59,11 +60,11 @@ func (r *runner) leaseBreak(args []string) error {
 			h, strings.Join(globs, ", "))
 		p, err := r.st.Post(r.ctx, c, me, text)
 		if err != nil {
-			fmt.Fprintf(r.Stdout, " Could not tell %s: %v\n", h, err)
+			fmt.Fprintf(r.Stdout, " Could not tell %s: %s\n", flat, crew.Flat(err.Error()))
 			continue
 		}
 		r.st.Notify(r.ctx, c, p)
-		fmt.Fprintf(r.Stdout, " Told %s in #%d.\n", h, p.Seq)
+		fmt.Fprintf(r.Stdout, " Told %s in #%d.\n", flat, p.Seq)
 	}
 	return nil
 }

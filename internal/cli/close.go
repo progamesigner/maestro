@@ -99,9 +99,9 @@ func (r *runner) close(args []string) error {
 		return err
 	}
 	if wasClosed {
-		fmt.Fprintf(r.Stdout, "Crew %s (%s) was already closed.\n", c.ID, c.Title)
+		fmt.Fprintf(r.Stdout, "Crew %s (%s) was already closed.\n", c.ID, crew.Flat(c.Title))
 	} else {
-		fmt.Fprintf(r.Stdout, "Crew %s (%s) is closed.\n", c.ID, c.Title)
+		fmt.Fprintf(r.Stdout, "Crew %s (%s) is closed.\n", c.ID, crew.Flat(c.Title))
 	}
 	// The courier stops with the crew, so it may not copy the close out; do it here.
 	copied := map[string]bool{}
@@ -109,7 +109,7 @@ func (r *runner) close(args []string) error {
 		if machine := crew.MachineOf(m.Terminal); !copied[machine] {
 			copied[machine] = true
 			if _, err := r.st.Mirror(r.ctx, c, machine); err != nil {
-				fmt.Fprintf(r.Stderr, "baton: members on %s may still see the crew open: %v\n", machine, err)
+				fmt.Fprintf(r.Stderr, "baton: members on %s may still see the crew open: %v\n", crew.Flat(machine), err)
 			}
 		}
 	}
@@ -158,13 +158,13 @@ func (r *runner) close(args []string) error {
 	}
 	for _, m := range started {
 		if m.Terminal == here {
-			fmt.Fprintf(r.Stdout, "Stopping %s (%s), this terminal, last.\n", m.Name, m.Terminal)
+			fmt.Fprintf(r.Stdout, "Stopping %s, this terminal, last.\n", listMembers([]*crew.Member{m}))
 		}
 		if err := r.core.Kill(r.ctx, m.Terminal); err != nil {
-			fmt.Fprintf(r.Stderr, "baton: could not stop %s (%s): %v\n", m.Name, m.Terminal, err)
+			fmt.Fprintf(r.Stderr, "baton: could not stop %s: %s\n", listMembers([]*crew.Member{m}), crew.Flat(err.Error()))
 			continue
 		}
-		fmt.Fprintf(r.Stdout, "Stopped %s (%s).\n", m.Name, m.Terminal)
+		fmt.Fprintf(r.Stdout, "Stopped %s.\n", listMembers([]*crew.Member{m}))
 	}
 	return nil
 }
@@ -181,7 +181,7 @@ func listMembers(ms []*crew.Member) string {
 	for _, m := range ms {
 		out = append(out, fmt.Sprintf("%s (%s)", m.Name, m.Terminal))
 	}
-	return strings.Join(out, ", ")
+	return crew.Flat(strings.Join(out, ", "))
 }
 
 func cmpBool(a, b bool) int {
@@ -217,7 +217,7 @@ func (r *runner) worktreeRemovals(c *crew.Crew) []string {
 				if err != nil {
 					why = fmt.Sprintf("terminal %s is gone", m.Terminal)
 				}
-				fmt.Fprintf(r.Stdout, "Could not find the worktree of %s (%s); check it by hand.\n", n, why)
+				fmt.Fprintf(r.Stdout, "Could not find the worktree of %s (%s); check it by hand.\n", crew.Flat(n), crew.Flat(why))
 				continue
 			}
 			cwd = t.Cwd
@@ -227,7 +227,7 @@ func (r *runner) worktreeRemovals(c *crew.Crew) []string {
 		}
 		cmd, ok, err := r.linkedWorktree(machine, cwd)
 		if err != nil && machine != "" {
-			fmt.Fprintf(r.Stdout, "Could not ask %s about the worktree of %s at %s (%v); check it there by hand.\n", machine, n, cwd, err)
+			fmt.Fprintf(r.Stdout, "Could not ask %s about the worktree of %s at %s (%v); check it there by hand.\n", crew.Flat(machine), crew.Flat(n), crew.Flat(cwd), crew.Flat(err.Error()))
 			continue
 		}
 		if machine != "" {

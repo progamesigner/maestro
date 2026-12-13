@@ -83,7 +83,7 @@ func (r *runner) spawnMember(c *crew.Crew, m *crew.Member, cwd string) error {
 		// Its first baton read uses its own core: copy the crew there now, not when the courier gets to it.
 		// The courier may copy at the same time; Mirror's versioned writes keep the newer copy either way.
 		if _, err := r.st.Mirror(r.ctx, joined, m.On); err != nil {
-			fmt.Fprintf(r.Stderr, "baton: could not copy the crew to %s yet: %v; the courier retries\n", m.On, err)
+			fmt.Fprintf(r.Stderr, "baton: could not copy the crew to %s yet: %s; the courier retries\n", crew.Flat(m.On), crew.Flat(err.Error()))
 		}
 	}
 	return nil
@@ -199,7 +199,7 @@ func (r *runner) revive(args []string) error {
 		}
 		return err
 	}
-	fmt.Fprintf(r.Stdout, "%s runs again in %s.\n", m.Name, m.Terminal)
+	fmt.Fprintf(r.Stdout, "%s runs again in %s.\n", crew.Flat(m.Name), crew.Flat(m.Terminal))
 	return nil
 }
 
@@ -257,10 +257,10 @@ func (r *runner) diff(args []string) error {
 		return err
 	}
 	if m.Mode != crew.Worktree {
-		fmt.Fprintf(r.Stderr, "%s works in a %s checkout, so this is everyone's uncommitted change in %s, not only %[1]s's.\n", m.Name, m.Mode, m.Cwd)
+		fmt.Fprintf(r.Stderr, "%s works in a %s checkout, so this is everyone's uncommitted change in %s, not only %[1]s's.\n", crew.Flat(m.Name), crew.Flat(m.Mode), crew.Flat(m.Cwd))
 	}
 	if out == "" {
-		fmt.Fprintf(r.Stderr, "No uncommitted changes in %s.\n", m.Cwd) // stdout stays an empty diff
+		fmt.Fprintf(r.Stderr, "No uncommitted changes in %s.\n", crew.Flat(m.Cwd)) // stdout stays an empty diff
 		return nil
 	}
 	fmt.Fprint(r.Stdout, out)

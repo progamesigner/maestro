@@ -127,9 +127,9 @@ func (r *runner) doctor(args []string) error {
 	} else {
 		tw := tabwriter.NewWriter(r.Stdout, 0, 0, 2, ' ', 0)
 		for _, c := range checks {
-			line := c.State + "\t" + c.Name + "\t" + c.Detail
+			line := c.State + "\t" + crew.Flat(c.Name) + "\t" + crew.Flat(c.Detail)
 			if c.Fix != "" {
-				line += "\tfix: " + c.Fix
+				line += "\tfix: " + crew.Flat(c.Fix)
 			}
 			fmt.Fprintln(tw, line)
 		}

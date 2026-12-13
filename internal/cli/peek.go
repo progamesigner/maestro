@@ -67,7 +67,7 @@ func (r *runner) peek(args []string) error {
 		}{m.Name, m.Terminal, t.StatusWord(), lines})
 	}
 	for _, l := range lines {
-		fmt.Fprintln(r.Stdout, l)
+		fmt.Fprintln(r.Stdout, crew.Clean(l)) // a screen may hold escapes; its lines stay lines, like git diff's
 	}
 	return nil
 }
