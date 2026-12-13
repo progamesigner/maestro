@@ -1,0 +1,77 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync, mkdtempSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+import { checker } from "./schema.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repo = join(here, "..", "..");
+const fixtures = join(here, "..", "dev", "fixtures");
+const load = (p) => JSON.parse(readFileSync(p, "utf8"));
+const check = checker(load(join(repo, "docs", "snapshot.schema.json")));
+
+for (const f of readdirSync(fixtures).filter((f) => f.endsWith(".json"))) {
+  test(`fixture ${f} follows docs/snapshot.schema.json`, () => {
+    assert.deepEqual(check("#", load(join(fixtures, f))), []);
+  });
+}
+
+test("baton's own testdata/snapshot.json follows docs/snapshot.schema.json", () => {
+  assert.deepEqual(check("#", load(join(repo, "testdata", "snapshot.json"))), []);
+});
+
+test("the checker catches what the schema forbids", () => {
+  const s = load(join(fixtures, "busy.json"));
+  const m0 = s.members[0];
+  const cases = {
+    "posts null": { ...s, posts: null },
+    "unknown status": { ...s, members: [{ ...m0, status: "sleeping" }] },
+    "missing key": { ...s, members: [Object.fromEntries(Object.entries(m0).filter(([k]) => k !== "undelivered"))] },
+    "extra key": { ...s, members: [{ ...m0, mood: "fine" }] },
+    "fractional task": { ...s, members: [{ ...m0, task: 1.5 }] },
+    "local time": { ...s, crew: { ...s.crew, created: "2026-12-13T10:00:00+08:00" } },
+    "no crew but members": { ...s, crew: null },
+    "need of no type": { ...s, needs_you: [{ type: "lunch" }] },
+  };
+  for (const [name, doc] of Object.entries(cases)) assert.ok(check("#", doc).length, name);
+  assert.throws(() => checker({ $defs: { x: { type: "string", maxLength: 3 } } })("#/$defs/x", "abcd"), /maxLength/);
+});
+
+// fake-baton stands in for baton while the panel is built, so what it prints must follow the same contract.
+const python = spawnSync("python3", ["--version"]).status === 0;
+
+test("fake-baton's --json outputs follow docs/snapshot.schema.json", { skip: !python && "python3 is not installed" }, () => {
+  const state = mkdtempSync(join(tmpdir(), "fake-baton-"));
+  const run = (...args) => {
+    const r = spawnSync("python3", [join(here, "..", "dev", "fake-baton"), ...args], { env: { ...process.env, FAKE_BATON_STATE: state }, encoding: "utf8" });
+    assert.equal(r.status, 0, `fake-baton ${args.join(" ")}: ${r.stderr}`);
+    return JSON.parse(r.stdout);
+  };
+  try {
+    for (const f of readdirSync(fixtures).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5))) {
+      spawnSync("python3", [join(here, "..", "dev", "fake-baton"), "use", f], { env: { ...process.env, FAKE_BATON_STATE: state } });
+      const snap = run("snapshot", "--json");
+      assert.deepEqual(check("#", snap), [], `snapshot after use ${f}`);
+      for (const m of snap.members) {
+        if (m.status === "gone" || !m.terminal) {
+          // baton peek refuses a gone member and one with no terminal; the panel shows that error, so the fake must too.
+          const r = spawnSync("python3", [join(here, "..", "dev", "fake-baton"), "peek", "--json", "--", m.name], { env: { ...process.env, FAKE_BATON_STATE: state }, encoding: "utf8" });
+          assert.equal(r.status, 1, `peek of ${m.name} in ${f}: ${r.stdout}`);
+          assert.match(r.stderr, m.terminal ? /is gone/ : /has no terminal/);
+        } else {
+          assert.deepEqual(check("#/$defs/peek", run("peek", "--json", "--", m.name)), [], `peek ${m.name} in ${f}`);
+        }
+      }
+    }
+    assert.deepEqual(check("#/$defs/init", run("init", "--json", "--shape", "trio", "--title", "T", "--goal", "G")), [], "init --shape");
+    const snap = run("snapshot", "--json");
+    assert.deepEqual(check("#", snap), [], "snapshot after init");
+    assert.deepEqual(check("#/$defs/peek", run("peek", snap.members[0].name, "--json", "--lines", "3")), [], "peek");
+    assert.deepEqual(check("#/$defs/init", run("init", "--json", "--title", "Plain")), [], "plain init");
+  } finally {
+    rmSync(state, { recursive: true, force: true });
+  }
+});
