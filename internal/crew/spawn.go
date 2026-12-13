@@ -200,6 +200,23 @@ func Running(ctx context.Context, t hc.Terminals, m *Member) bool {
 	return err == nil && term.State == "live"
 }
 
+// Ours reports whether m's terminal is live and still the one baton started for m in crew id: m has a folder on
+// record and the terminal's labels name this crew and member. Owner is the other crew a live terminal's labels
+// name now, whether or not baton started it, so nothing here touches that crew's terminal.
+func Ours(ctx context.Context, t hc.Terminals, id string, m *Member) (ours bool, owner string) {
+	if m.Terminal == "" {
+		return false, ""
+	}
+	term, err := t.Get(ctx, m.Terminal)
+	if err != nil || term.State != "live" {
+		return false, ""
+	}
+	if c := term.Labels[LabelCrew]; c != "" && c != id {
+		return false, c
+	}
+	return m.Cwd != "" && term.Labels[LabelCrew] == id && term.Labels[LabelMember] == m.Name, ""
+}
+
 // Diff is git diff in a member's folder: against its branch point for a worktree member, else against HEAD.
 func Diff(ctx context.Context, t hc.Terminals, m *Member, stat bool) (string, error) {
 	if m.Cwd == "" {

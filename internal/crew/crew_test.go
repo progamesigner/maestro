@@ -301,3 +301,23 @@ func TestLeasesAndCheck(t *testing.T) {
 		t.Fatalf("unlease = %d, %v", n, err)
 	}
 }
+
+func TestEditDistanceCountsASwapOnce(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want int
+	}{{"engineer", "egnineer", 1}, {"pm", "pm", 0}, {"qa", "", 2}, {"review", "reveiw", 1}, {"ab", "ba", 1}, {"kitten", "sitting", 3}} {
+		if got := editDistance(c.a, c.b); got != c.want {
+			t.Errorf("editDistance(%q, %q) = %d, want %d", c.a, c.b, got, c.want)
+		}
+	}
+	if got := closest("pn", []string{"pm", "pi"}); got != "" {
+		t.Errorf("two near names gave %q", got)
+	}
+	if got := closest("qa", []string{"pm", "dev"}); got != "" {
+		t.Errorf("a short name two edits away gave %q", got)
+	}
+	if got := closest("revew", []string{"review", "pm"}); got != "review" {
+		t.Errorf("revew gave %q", got)
+	}
+}

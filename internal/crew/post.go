@@ -87,6 +87,9 @@ func (c *Crew) CheckPost(from, text string) ([]string, error) {
 	}
 	for _, n := range to {
 		if n != "all" && n != You && c.Members[n] == nil {
+			if near := closest(n, append(c.MemberNames(), You, "all")); near != "" {
+				return nil, fmt.Errorf("@%s is not in the crew; did you mean @%s? Members: %s", n, near, strings.Join(c.MemberNames(), ", "))
+			}
 			return nil, fmt.Errorf("@%s is not in the crew; members: %s", n, strings.Join(c.MemberNames(), ", "))
 		}
 	}
@@ -238,4 +241,49 @@ func humanSize(n int) string {
 		return fmt.Sprintf("%d B", n)
 	}
 	return fmt.Sprintf("%.1f KB", float64(n)/1024)
+}
+
+// closest returns the one name near s, ignoring case, or "" when none or several are. Near is one edit for
+// short names and two for longer ones, so @qa does not suggest @pm.
+func closest(s string, names []string) string {
+	found := ""
+	limit := 1
+	if len([]rune(s)) > 4 {
+		limit = 2
+	}
+	for _, n := range names {
+		if editDistance(strings.ToLower(s), strings.ToLower(n)) <= limit {
+			if found != "" {
+				return ""
+			}
+			found = n
+		}
+	}
+	return found
+}
+
+// editDistance is the Damerau (optimal string alignment) distance, so a swapped pair of letters counts once.
+func editDistance(a, b string) int {
+	x, y := []rune(a), []rune(b)
+	d := make([][]int, len(x)+1)
+	for i := range d {
+		d[i] = make([]int, len(y)+1)
+		d[i][0] = i
+	}
+	for j := range d[0] {
+		d[0][j] = j
+	}
+	for i := 1; i <= len(x); i++ {
+		for j := 1; j <= len(y); j++ {
+			cost := 1
+			if x[i-1] == y[j-1] {
+				cost = 0
+			}
+			d[i][j] = min(d[i-1][j]+1, d[i][j-1]+1, d[i-1][j-1]+cost)
+			if i > 1 && j > 1 && x[i-1] == y[j-2] && x[i-2] == y[j-1] {
+				d[i][j] = min(d[i][j], d[i-2][j-2]+1)
+			}
+		}
+	}
+	return d[len(x)][len(y)]
 }

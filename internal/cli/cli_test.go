@@ -24,6 +24,9 @@ type harness struct {
 	env   map[string]string
 	dir   string
 	getwd string // what Getwd returns; empty fails
+	// answer replies to a prompt; nil means nobody can answer, as when stdin is not a terminal
+	answer func(question string) bool
+	asked  []string
 }
 
 func newHarness(t *testing.T) *harness {
@@ -44,6 +47,13 @@ func (h *harness) with(stdout, stderr io.Writer) Env {
 		Stdout: stdout, Stderr: stderr, Executable: "/opt/maestro/bin/baton",
 		Now:  func() time.Time { return time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC) },
 		Dial: func(context.Context, string) (hc.Full, func(), error) { return h.core, func() {}, nil },
+		Confirm: func(q string) (bool, error) {
+			h.asked = append(h.asked, q)
+			if h.answer == nil {
+				return false, errNoPrompt
+			}
+			return h.answer(q), nil
+		},
 		Getwd: func() (string, error) {
 			if h.getwd == "" {
 				return "", errors.New("no current folder in this test")
@@ -112,7 +122,7 @@ func TestCueReadAndStatus(t *testing.T) {
 		t.Fatalf("read = %q", list)
 	}
 	st := h.ok("status")
-	for _, want := range []string{"Checkout (crew ", "led by pm", "NAME      AGENT", "engineer  codex", "idle", "working  <- lead", "Next: baton log"} {
+	for _, want := range []string{"Checkout (crew ", "led by pm", "NAME      AGENT", "engineer  codex", "idle", "undelivered  <- lead", "Next: baton log"} {
 		if !strings.Contains(st, want) {
 			t.Errorf("status lacks %q:\n%s", want, st)
 		}

@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -29,12 +30,28 @@ type Env struct {
 	Getwd      func() (string, error)
 	Executable string
 	Now        func() time.Time
+	// Confirm asks the person a yes/no question; errNoPrompt when nobody can answer it here.
+	Confirm func(question string) (bool, error)
 }
+
+// errNoPrompt means baton cannot ask: standard input is not a terminal.
+var errNoPrompt = errors.New("no terminal to ask on")
 
 // System returns the Env of a real run.
 func System(getenv func(string) string, stdout, stderr io.Writer, executable string) Env {
 	return Env{
 		Getenv: getenv, Stdout: stdout, Stderr: stderr, Executable: executable, Now: time.Now, Getwd: os.Getwd,
+		Confirm: func(question string) (bool, error) {
+			for _, f := range []*os.File{os.Stdin, os.Stderr} {
+				if fi, err := f.Stat(); err != nil || fi.Mode()&os.ModeCharDevice == 0 {
+					return false, errNoPrompt
+				}
+			}
+			fmt.Fprint(stderr, question+" [y/N] ")
+			line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+			answer := strings.ToLower(strings.TrimSpace(line))
+			return answer == "y" || answer == "yes", nil
+		},
 		Dial: func(ctx context.Context, on string) (hc.Full, func(), error) {
 			bin := getenv("BATON_HC")
 			c, err := hc.Dial(ctx, bin, on)
@@ -75,7 +92,7 @@ Talk and read:
   baton wait [--since N] [--me] [--timeout 10m]   block until new posts arrive; exit 3 on timeout
 
 Watch and steer members:
-  baton status                 members, their status, the lead and leases
+  baton status                 members, their status, task and undelivered posts; the lead and leases
   baton diff NAME [--stat]     what a member changed in its folder
   baton peek NAME [--lines 40] [--json]   a member's recent screen (at most 2000 lines)
   baton kill NAME [--force]    end a member's terminal; it stays in the crew
@@ -86,8 +103,10 @@ Work:
   baton task add "title" [--to NAME] | claim N | done N [--note T] | drop N | list [--json]
   baton lease GLOB [--ttl 1h]  reserve paths in a shared checkout
   baton unlease [GLOB]         drop one lease, or all of yours
+  baton lease break GLOB|NAME  release another member's lease and tell it (the lead or you)
   baton hook install|uninstall [--claude]   git hooks, or with --claude the Claude Code hook
-  baton close [--cleanup]      close the crew; --cleanup stops its courier
+  baton close [--cleanup] [--stop [--yes]]   close the crew; --cleanup stops its courier,
+                               --stop also ends the agents baton started (it asks first)
 
 Used by the panel, hooks and other machines:
   baton snapshot [--json] [--posts 100]   what the panel shows
@@ -490,9 +509,13 @@ func (r *runner) status(args []string) error {
 	if c.Goal != "" {
 		fmt.Fprintf(r.Stdout, "Goal: %s\n", c.Goal)
 	}
+	waiting, err := r.st.Undelivered(r.ctx, c)
+	if err != nil {
+		fmt.Fprintf(r.Stderr, "baton: could not count undelivered posts: %v\n", err)
+	}
 	tw := tabwriter.NewWriter(r.Stdout, 0, 0, 2, ' ', 0)
 	if len(c.Members) > 0 {
-		fmt.Fprintln(tw, "  NAME\tAGENT\tROLE\tMODE\tTERMINAL\tSTATUS")
+		fmt.Fprintln(tw, "  NAME\tAGENT\tROLE\tMODE\tTERMINAL\tSTATUS\tTASK\tPOSTS")
 	}
 	for _, n := range c.MemberNames() {
 		m := c.Members[n]
@@ -508,7 +531,14 @@ func (r *runner) status(args []string) error {
 				st = orDash(s)
 			}
 		}
-		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\t%s%s\n", n, orDash(m.Agent), orDash(m.Role), m.Mode, orDash(m.Terminal), st, lead)
+		task, posts := "-", "-"
+		if t := c.TaskOf(n); t != nil {
+			task = fmt.Sprintf("task #%d", t.ID)
+		}
+		if k := waiting[n]; k > 0 {
+			posts = fmt.Sprintf("%d undelivered", k)
+		}
+		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\t%s\t%s\t%s%s\n", n, orDash(m.Agent), orDash(m.Role), m.Mode, orDash(m.Terminal), st, task, posts, lead)
 	}
 	tw.Flush()
 	if live := c.Live(r.now()); len(live) > 0 {
@@ -577,10 +607,16 @@ func (r *runner) pass(args []string) error {
 		fmt.Fprintf(r.Stdout, " Told %s in #%d.", c.Lead, p.Seq)
 	}
 	fmt.Fprintln(r.Stdout)
+	if m := c.Members[c.Lead]; m != nil && m.Mode == crew.Readonly {
+		fmt.Fprintf(r.Stdout, "%s is read-only: it was told not to edit files, so as lead it steers and reviews; give the edits to others.\n", m.Name)
+	}
 	return nil
 }
 
 func (r *runner) lease(args []string) error {
+	if len(args) > 0 && args[0] == "break" {
+		return r.leaseBreak(args[1:])
+	}
 	fs, id := r.flags("lease")
 	ttl := fs.Duration("ttl", time.Hour, "how long to hold it")
 	pos, err := parse(fs, args)

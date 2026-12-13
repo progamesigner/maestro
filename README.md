@@ -30,7 +30,7 @@ One crew uses these documents:
 
 Splitting the log keeps each write small: a new post rewrites only the last segment.
 
-Member status is not stored. herdr-core already knows whether each agent is idle, working, done or blocked (OSC 7501), and Maestro reads it from there.
+Member status is not stored. herdr-core already knows whether each agent is idle, working, done or blocked (OSC 7501), and Maestro reads it from there. `baton status` shows it per member, with the task the member holds and how many posts addressed to it have not been delivered yet; `baton snapshot --json` carries the same numbers as `task` and `undelivered`.
 
 ### Delivery
 
@@ -80,6 +80,7 @@ Details that matter:
 - Worktrees share the repository's hooks folder, so one install covers every worktree. In `worktree` mode the check passes, because each member commits only its own tree.
 - A shared checkout also shares one index, so one agent can stage another's files. The hook checks every staged path, not only the ones the committer edited.
 - `git commit --no-verify` and `git push --no-verify` skip the hooks. The push check uses the leases held at push time, not the ones held when the commits were made.
+- The lead or you can free a path someone else holds: `baton lease break 'src/ui/**'` releases that lease, and `baton lease break engineer` releases every lease engineer holds. Each holder gets a post on the board saying which leases were broken. If a member and a leased pattern share a name, add `--member` or `--glob`. A remote member cannot queue `lease break`; run it on the hub. As everywhere in baton, a terminal that is not a member of the crew acts as you, so it can break leases too.
 - The first push from a clone that has no remote-tracking branches at all checks every commit in its history, because none of them is known to be on a remote yet.
 - `baton hook uninstall` removes both hooks and restores the ones it kept. With `core.hooksPath` set, remove the lines you added there yourself.
 
@@ -112,6 +113,7 @@ baton read [N] [--me] [--since N] [--json]
 baton log [--from NAME] [--to NAME] [--since N] [--grep TEXT] [-n 50] [--json]
 baton status                  baton pass NAME
 baton lease GLOB [--ttl D]    baton unlease [GLOB]
+baton lease break GLOB|NAME [--member|--glob]
 baton hook install|uninstall [--claude]
 baton lease check --staged|--push|--tool
 baton wait [--since N] [--me] baton wait --changed TOKEN
@@ -120,12 +122,15 @@ baton task add|claim|done|drop|list    baton snapshot [--json]
 baton diff NAME [--stat]      baton kill NAME [--force]
 baton revive NAME             baton remove NAME
 baton peek NAME [--lines N] [--json]
-baton close [--cleanup]       baton doctor [--json]
+baton close [--cleanup] [--stop [--yes]]
+baton doctor [--json]
 ```
 
 `baton doctor` checks `hc`, the core, the installed mod and its `baton`, and then, for the crew, the courier, every member's terminal, the `baton` on each remote machine and the lease hooks when a member works in shared mode. It prints one line per check, `ok`, `warn` or `fail`, with the command that fixes it. It exits 1 when a check fails, and `--json` gives the panel `{"checks":[{"name","state","detail","fix"}]}`.
 
 Every command takes `--crew ID`. Without it, `baton` uses `MAESTRO_CREW`, then the crew whose member runs in this terminal, then the only open crew. It acts as `MAESTRO_MEMBER`, else the member at this terminal, else you. Agents learn the commands from their first brief and from `baton help`. Maestro does not write to any agent's own configuration (`~/.claude`, `~/.codex`, `~/.gemini` and so on).
+
+`baton close` marks the crew closed and lists the member terminals still running, with the `hc kill` command for each. `--cleanup` also stops the courier and prints a `git worktree remove` command for each worktree a member used; it removes nothing itself. `--stop` also ends every member terminal baton started (`add --spawn`, `init --shape`) and that still belongs to this crew and member. It asks you first; the lead and other members are agents and are never asked, so they must add `--yes`. Terminals baton did not start are listed and left running, and so is a terminal that has since joined another crew, such as a member that started a crew of its own. If you closed the crew already, `baton close --cleanup` acts on the crew closed most recently that has a member at this terminal, or else the one closed last on this core, and says which crew that was. `--stop` takes only the first kind and otherwise asks for `--crew ID`, which picks any crew.
 
 `baton init --json` prints one JSON object on stdout: `{crew, title, lead, members, courier}`. Warnings go to stderr, such as a courier that did not start or a terminal that could not be labeled, so read stderr as well. If a step fails after the agents are running, the JSON is still printed and the exit code is non-zero.
 

@@ -93,14 +93,17 @@ func (c *Crew) MemberAt(terminal string) *Member {
 }
 
 type index struct {
-	Crews map[string]IndexEntry `json:"crews"`
+	Crews  map[string]IndexEntry `json:"crews"`
+	Closes int                   `json:"closes,omitempty"` // how many crews were closed, to order them
 }
 
 // IndexEntry describes one crew in maestro-index.
 type IndexEntry struct {
-	Title   string    `json:"title"`
-	Created time.Time `json:"created"`
-	Closed  bool      `json:"closed,omitempty"`
+	Title    string    `json:"title"`
+	Created  time.Time `json:"created"`
+	Closed   bool      `json:"closed,omitempty"`
+	ClosedAt time.Time `json:"closed_at,omitzero"`
+	CloseSeq int       `json:"close_seq,omitempty"` // index.Closes when it closed; higher closed later
 }
 
 // Store reads and writes crews on one core.

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"time"
 )
@@ -172,4 +173,51 @@ func (s *Store) Unlease(ctx context.Context, id, member, glob string) (int, erro
 		return nil
 	})
 	return dropped, err
+}
+
+// Kinds of BreakLease target. Auto takes a member name or a leased pattern, whichever target is.
+const (
+	BreakAuto   = ""
+	BreakMember = "member"
+	BreakGlob   = "glob"
+)
+
+// BreakLease releases leases another member holds: those on the pattern target, or every lease of the member
+// named target. Only the lead or You may break a lease. It returns the leases it released.
+func (s *Store) BreakLease(ctx context.Context, id, by, target, kind string) ([]Lease, error) {
+	var broken []Lease
+	now := s.now()
+	_, err := update(ctx, s.Core, crewDoc(id), func(c *Crew, exists bool) error {
+		if !exists {
+			return fmt.Errorf("no crew %s on this core", id)
+		}
+		if by != c.Lead && by != You {
+			return fmt.Errorf("only the lead (%s) or you can break a lease", c.Lead)
+		}
+		live := c.Live(now)
+		glob := cleanPath(target)
+		byGlob := kind != BreakMember && slices.ContainsFunc(live, func(l Lease) bool { return l.Glob == glob })
+		byName := kind != BreakGlob && (c.Members[target] != nil || target == You)
+		if byGlob && byName {
+			return fmt.Errorf("%s is both a member and a leased pattern; add --member or --glob", target)
+		}
+		broken = nil
+		var keep []Lease
+		for _, l := range live {
+			if (byGlob && l.Glob == glob) || (byName && l.Member == target) {
+				broken = append(broken, l)
+				continue
+			}
+			keep = append(keep, l)
+		}
+		if len(broken) == 0 {
+			if byName {
+				return fmt.Errorf("%s holds no lease", target)
+			}
+			return fmt.Errorf("no live lease on %s; see baton status", target)
+		}
+		c.Leases = keep
+		return nil
+	})
+	return broken, err
 }
