@@ -3,6 +3,7 @@
 
   fake-baton use busy|empty|needs|longpost|overflow   switch the fixture (times move to now)
   fake-baton fail core|missing-crew|off               make snapshot fail like baton would
+  fake-baton fail no-give                             answer task give like a baton without it
   fake-baton log                                      the actions the panel ran
   fake-baton say FROM "@you text"                     a member posts (a post to you becomes a need)
 
@@ -244,6 +245,9 @@ def main(argv):
             print("Stopped courier t99.\nWorktrees members used; remove each once its work is merged or saved:")
             print("  git worktree remove .worktrees/engineer")
         print("Left running: pm (t2), engineer (t3). Stop them yourself once their work is saved.")
+    elif cmd == "task" and pos and pos[0] == "give" and os.path.exists(FAIL) and open(FAIL).read().strip() == "no-give":
+        print('baton: usage: baton task add "title" [--to NAME] | claim N | done N [--note TEXT] | drop N | list [--json]', file=sys.stderr)
+        return 2
     elif cmd == "task" and pos and pos[0] == "give":
         tid, name = int(pos[1]), pos[2]
         t = next((t for t in s["tasks"] if t["id"] == tid), None)

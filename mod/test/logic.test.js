@@ -181,6 +181,29 @@ test("baton peek runs only for a drawn inspector, with the window visible, every
   assert.equal(L.shouldPeek({ want: "qa", visible: undefined, peeked: { name: "pm", at: now }, now }), true, "no window info: run");
 });
 
+test("hidden, the loop keeps waiting only when posts to you can still notify", () => {
+  assert.equal(L.shouldPoll({ visible: true, canNotify: false }), true);
+  assert.equal(L.shouldPoll({ visible: undefined, canNotify: false }), true, "no window info");
+  assert.equal(L.shouldPoll({ visible: false, canNotify: false }), false);
+  assert.equal(L.shouldPoll({ visible: false, canNotify: true }), true);
+});
+
+test("notifications of closed crews and answered posts are taken down", () => {
+  assert.deepEqual(L.parseTag("post-6e6ceb-12"), { crew: "6e6ceb", seq: 12 });
+  assert.equal(L.parseTag("other"), null);
+  const tags = new Set(["post-aaa111-3", "post-aaa111-4", "post-bbb222-9", "post-ccc333-1", "junk"]);
+  // aaa111 is shown and #4 still needs you; bbb222 is open but not shown; ccc333 closed.
+  assert.deepEqual(L.staleTags(tags, ["aaa111", "bbb222"], "aaa111", [4]).sort(), ["junk", "post-aaa111-3", "post-ccc333-1"]);
+  assert.deepEqual(L.staleTags(tags, [], null, []).length, 5, "no crew open: all go");
+});
+
+test("a baton without task give is recognised by its usage line", () => {
+  const usage = 'baton: usage: baton task add "title" [--to NAME] | claim N | done N [--note TEXT] | drop N | list [--json]';
+  assert.equal(L.lacksTaskGive({ code: 2, stderr: usage }), true);
+  assert.equal(L.lacksTaskGive({ code: 2, stderr: usage.replace("| list", "| give N NAME | list") }), false);
+  assert.equal(L.lacksTaskGive({ code: 1, stderr: "baton: task 3 is not open" }), false);
+});
+
 test("baton peek --json gives the preview lines, cleaned", () => {
   assert.deepEqual(L.peekLines('{"member":"qa","terminal":"t3","status":"working","lines":["\\u001b[1mclaude\\u001b[0m","ok  "]}'), ["claude", "ok"]);
   assert.equal(L.peekLines("baton: no member qa"), null);

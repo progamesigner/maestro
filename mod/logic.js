@@ -281,6 +281,34 @@ export function peekLines(out) {
   }
 }
 
+// Whether the snapshot loop runs now. Hidden, it pauses, unless posts to you can still notify:
+// then it keeps waiting, since `baton wait` blocks on the core and costs nothing while idle.
+export function shouldPoll({ visible, canNotify }) {
+  return visible !== false || !!canNotify;
+}
+
+// Notification tags are "post-<crew>-<seq>"; null for anything else.
+export function parseTag(tag) {
+  const m = /^post-([0-9a-z]+)-(\d+)$/.exec(String(tag ?? ""));
+  return m ? { crew: m[1], seq: Number(m[2]) } : null;
+}
+
+// Tags to take down: those of crews no longer open, and the shown crew's posts that no longer need you.
+export function staleTags(tags, openCrews, shown, openSeqs) {
+  const crews = new Set(openCrews), seqs = new Set(openSeqs);
+  return [...tags].filter((tag) => {
+    const t = parseTag(tag);
+    if (!t || !crews.has(t.crew)) return true;
+    return t.crew === shown && !seqs.has(t.seq);
+  });
+}
+
+// A baton without `task give` answers with the task usage line, which then does not mention give.
+export function lacksTaskGive(result) {
+  const err = String(result?.stderr ?? result?.message ?? "");
+  return /usage: baton task\b/.test(err) && !/\bgive\b/.test(err);
+}
+
 // Posts to you that arrived since `seen` (the highest seq already announced), oldest first.
 export function postsToAnnounce(needs, seen) {
   return (needs ?? []).filter((n) => n.type === "post" && n.seq > seen).sort((a, b) => a.seq - b.seq);
