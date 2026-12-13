@@ -13,7 +13,7 @@ import (
 
 func init() { commands["task"] = (*runner).task }
 
-const taskUsage = `usage: baton task add "title" [--to NAME] | claim N | done N [--note TEXT] | drop N | list [--json]`
+const taskUsage = `usage: baton task add "title" [--to NAME] | claim N | done N [--note TEXT] | drop N | give N NAME | reopen N [--note TEXT] | list [--json]`
 
 func (r *runner) task(args []string) error {
 	if len(args) == 0 {
@@ -22,7 +22,7 @@ func (r *runner) task(args []string) error {
 	sub, args := args[0], args[1:]
 	fs, id := r.flags("task " + sub)
 	to := fs.String("to", "", "with add: claim the task for this member and tell it")
-	note := fs.String("note", "", "with done: what came of it, for the lead")
+	note := fs.String("note", "", "with done: what came of it, for the lead; with reopen: what is still wrong")
 	asJSON := fs.Bool("json", false, "with list: print JSON")
 	pos, err := parse(fs, args)
 	if err != nil {
@@ -32,9 +32,12 @@ func (r *runner) task(args []string) error {
 	if err != nil {
 		return err
 	}
-	me := r.me(c)
 	if sub == "list" {
 		return r.taskList(c, *asJSON)
+	}
+	me, err := r.sender(c)
+	if err != nil {
+		return err
 	}
 	if sub == "add" {
 		if len(pos) == 0 {
@@ -46,15 +49,15 @@ func (r *runner) task(args []string) error {
 		}
 		fmt.Fprintf(r.Stdout, "Task #%d added", t.ID)
 		if t.Owner != "" {
-			fmt.Fprintf(r.Stdout, ", claimed by %s", t.Owner)
+			fmt.Fprintf(r.Stdout, ", claimed by %s", crew.Flat(t.Owner))
 		}
 		fmt.Fprintln(r.Stdout, ".")
 		if t.Owner != "" && t.Owner != me {
-			r.tell(c, me, fmt.Sprintf("@%s task #%d: %s", t.Owner, t.ID, t.Title))
+			r.tell(c, me, crew.TaskNotice(t.Owner, t.ID, t.Title))
 		}
 		return nil
 	}
-	if len(pos) != 1 {
+	if len(pos) != 1+btoi(sub == "give") {
 		return errors.New(taskUsage)
 	}
 	n, err := strconv.Atoi(strings.TrimPrefix(pos[0], "#"))
@@ -68,9 +71,9 @@ func (r *runner) task(args []string) error {
 			return err
 		}
 		if t.Owner == crew.You {
-			fmt.Fprintf(r.Stdout, "You have task #%d: %s\n", t.ID, t.Title)
+			fmt.Fprintf(r.Stdout, "You have task #%d: %s\n", t.ID, crew.Flat(t.Title))
 		} else {
-			fmt.Fprintf(r.Stdout, "%s has task #%d: %s\n", t.Owner, t.ID, t.Title)
+			fmt.Fprintf(r.Stdout, "%s has task #%d: %s\n", crew.Flat(t.Owner), t.ID, crew.Flat(t.Title))
 		}
 	case "done":
 		t, c, err := r.st.FinishTask(r.ctx, c.ID, n, me, *note)
@@ -83,7 +86,7 @@ func (r *runner) task(args []string) error {
 			if what == "" {
 				what = t.Title
 			}
-			r.tell(c, me, fmt.Sprintf("@%s task #%d done: %s", c.Lead, t.ID, what))
+			r.tell(c, me, crew.TaskDoneNotice(c.Lead, t.ID, what))
 		}
 	case "drop":
 		t, err := r.st.DropTask(r.ctx, c.ID, n, me)
@@ -91,16 +94,42 @@ func (r *runner) task(args []string) error {
 			return err
 		}
 		fmt.Fprintf(r.Stdout, "Task #%d is open again.\n", t.ID)
+	case "give":
+		t, prev, c, err := r.st.GiveTask(r.ctx, c.ID, n, me, pos[1])
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(r.Stdout, "%s has task #%d: %s\n", crew.Flat(t.Owner), t.ID, crew.Flat(t.Title))
+		if text := crew.GiveNotice(c, t, prev, me); text != "" {
+			r.tell(c, me, text)
+		}
+	case "reopen":
+		t, c, err := r.st.ReopenTask(r.ctx, c.ID, n, me, *note)
+		if err != nil {
+			return err
+		}
+		if t.Owner == "" {
+			fmt.Fprintf(r.Stdout, "Task #%d is open again", t.ID)
+		} else {
+			fmt.Fprintf(r.Stdout, "Task #%d is %s's again", t.ID, crew.Flat(t.Owner))
+		}
+		if t.Note != "" {
+			fmt.Fprintf(r.Stdout, ": %s", crew.Flat(t.Note))
+		}
+		fmt.Fprintln(r.Stdout)
+		if text := crew.ReopenNotice(c, t, me); text != "" {
+			r.tell(c, me, text)
+		}
 	default:
 		return errors.New(taskUsage)
 	}
 	return nil
 }
 
-// tell posts a message and delivers it now where it can. The task change already happened, so a failed post
+// tell posts a notice and delivers it now where it can. The task change already happened, so a failed post
 // is reported but does not fail the command.
 func (r *runner) tell(c *crew.Crew, from, text string) {
-	p, err := r.st.Post(r.ctx, c, from, text)
+	p, err := r.st.Notice(r.ctx, c, from, r.terminalID(), text)
 	if err != nil {
 		fmt.Fprintln(r.Stderr, "baton: could not post:", err)
 		return
@@ -122,9 +151,9 @@ func (r *runner) taskList(c *crew.Crew, asJSON bool) error {
 	}
 	tw := tabwriter.NewWriter(r.Stdout, 0, 0, 2, ' ', 0)
 	for _, t := range c.Tasks {
-		line := fmt.Sprintf("  #%d\t%s\t%s\t%s", t.ID, t.State, orDash(t.Owner), t.Title)
+		line := fmt.Sprintf("  #%d\t%s\t%s\t%s", t.ID, crew.Flat(t.State), orDash(t.Owner), crew.Flat(t.Title))
 		if t.Note != "" {
-			line += " (" + t.Note + ")"
+			line += " (" + crew.Flat(t.Note) + ")"
 		}
 		fmt.Fprintln(tw, line)
 	}

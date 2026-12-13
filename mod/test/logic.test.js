@@ -47,6 +47,41 @@ test("each needs-you kind gets one action", () => {
   assert.equal(L.needAction({ type: "error", member: "docs" }, members).act, "open");
 });
 
+test("an idle member is given the oldest open task in one step, else the task field", () => {
+  const tasks = [
+    { id: 4, title: "Test the cart", state: "claimed", owner: "qa" },
+    { id: 7, title: "Release note", state: "open", owner: "" },
+    { id: 3, title: "Empty states", state: "open", owner: "" },
+    { id: 1, title: "Plan", state: "done", owner: "pm" },
+  ];
+  const n = { type: "idle", member: "design", since: "2026-12-13T10:00:00Z" };
+  const a = L.needAction(n, [], tasks);
+  assert.deepEqual([a.act, a.task.id, a.label], ["give", 3, "Give #3"]);
+  assert.equal(L.needAction(n, [], tasks.filter((t) => t.state !== "open")).act, "assign");
+  const now = Date.parse("2026-12-13T10:14:00Z");
+  assert.equal(L.needText(n, now, tasks), "design is idle for 14m, #3 Empty states is open");
+  assert.equal(L.needText(n, now, []), "design is idle for 14m, nothing queued");
+});
+
+test("needs show how long they have waited", () => {
+  const now = Date.parse("2026-12-13T11:00:00Z");
+  assert.equal(L.needWait({ type: "blocked", member: "qa", since: "2026-12-13T10:48:00Z" }, now), "waiting 12m");
+  assert.equal(L.needWait({ type: "post", seq: 3, from: "pm", since: "2026-12-13T09:00:00Z" }, now), "waiting 2h");
+  assert.equal(L.needWait({ type: "idle", member: "d", since: "2026-12-13T10:00:00Z" }, now), "", "idle rows say it in words");
+  assert.equal(L.needWait({ type: "error", member: "ops" }, now), "", "no since, no wait");
+});
+
+test("only posts to you newer than the mark are announced, oldest first", () => {
+  const needs = [
+    { type: "blocked", member: "qa" },
+    { type: "post", seq: 12, from: "pm", text: "@you b" },
+    { type: "post", seq: 9, from: "qa", text: "@you a" },
+  ];
+  assert.deepEqual(L.postsToAnnounce(needs, 8).map((n) => n.seq), [9, 12]);
+  assert.deepEqual(L.postsToAnnounce(needs, 9).map((n) => n.seq), [12]);
+  assert.deepEqual(L.postsToAnnounce(needs, 12), []);
+});
+
 test("needs text reads like the design", () => {
   assert.equal(L.needText({ type: "blocked", member: "qa", kind: "permission", msg: "run npm test" }), "qa wants permission: run npm test");
   assert.equal(L.needText({ type: "post", from: "pm", text: "@you ship it?" }), "pm: ship it?");
@@ -144,6 +179,96 @@ test("baton peek runs only for a drawn inspector, with the window visible, every
   assert.equal(L.shouldPeek({ want: "qa", visible: true, peeked: { name: "qa", at: now - 1000 }, now }), false);
   assert.equal(L.shouldPeek({ want: "qa", visible: true, peeked: { name: "qa", at: now - 3000 }, now }), true);
   assert.equal(L.shouldPeek({ want: "qa", visible: undefined, peeked: { name: "pm", at: now }, now }), true, "no window info: run");
+});
+
+test("waits read since_ms, and idle falls back to its RFC 3339 since", () => {
+  const now = Date.parse("2026-12-13T11:00:00Z");
+  const ms = (iso) => Date.parse(iso);
+  assert.equal(L.needWait({ type: "blocked", member: "qa", since_ms: ms("2026-12-13T10:48:00Z") }, now), "waiting 12m");
+  assert.equal(L.needWait({ type: "error", member: "ops", since_ms: 0 }, now), "", "0 means unknown");
+  assert.equal(L.needSince({ type: "idle", member: "d", since: "2026-12-13T10:46:00Z", since_ms: 0 }), ms("2026-12-13T10:46:00Z"));
+  assert.match(L.needText({ type: "idle", member: "d", since_ms: ms("2026-12-13T10:46:00Z") }, now), /idle for 14m/);
+  assert.equal(L.memberLine({ name: "d", status: "idle" }, L.needSince({ since_ms: ms("2026-12-13T10:30:00Z") }), now), "idle 30m");
+});
+
+test("via is shown as 'via t7' only when baton sent one", () => {
+  assert.equal(L.viaText({ via: "t7" }), "via t7");
+  assert.equal(L.viaText({ via: "" }), "");
+  assert.equal(L.viaText({}), "");
+});
+
+test("doctor is asked once per failure of a crew, never about a missing baton", () => {
+  const fail = { code: 1 };
+  let { next: d, ask } = L.doctorOnRefresh(L.DOCTOR_IDLE, fail, "cannot reach herdr-core", "a1");
+  assert.equal(ask, 1, "a new failure asks");
+  ({ next: d, ask } = L.doctorOnRefresh(d, fail, "cannot reach herdr-core", "a1"));
+  assert.equal(ask, null, "the same failure again does not");
+  ({ ask } = L.doctorOnRefresh(d, fail, "cannot reach herdr-core", "b2"));
+  assert.notEqual(ask, null, "the same text for another crew asks again");
+  ({ ask } = L.doctorOnRefresh(d, fail, "no crew a1", "a1"));
+  assert.notEqual(ask, null, "another failure asks again");
+  const gone = L.doctorOnRefresh(d, { missing: true }, "baton was not found.", "a1");
+  assert.equal(gone.ask, null, "no baton to ask");
+  assert.equal(gone.next.key, null);
+});
+
+test("an answer about an earlier failure never replaces the current one, even with the same text", () => {
+  const fail = { code: 1 };
+  const old = [{ state: "fail", name: "core", detail: "old", fix: "" }];
+  const fresh = [{ state: "fail", name: "core", detail: "fresh", fix: "" }];
+  // Failure F asks run 1; a good refresh clears it; F again asks run 2; run 2 answers before run 1.
+  let { next: d, ask: first } = L.doctorOnRefresh(L.DOCTOR_IDLE, fail, "F", "a1");
+  ({ next: d } = L.doctorOnRefresh(d, null, "", "a1"));
+  let second;
+  ({ next: d, ask: second } = L.doctorOnRefresh(d, fail, "F", "a1"));
+  assert.notEqual(first, second);
+  d = L.doctorOnAnswer(d, second, fresh);
+  d = L.doctorOnAnswer(d, first, old);
+  assert.deepEqual(d.problems, fresh);
+  // An answer after the failure cleared is dropped too, and so is an empty one.
+  let late;
+  ({ next: d, ask: late } = L.doctorOnRefresh(d, fail, "G", "a1"));
+  ({ next: d } = L.doctorOnRefresh(d, null, "", "a1"));
+  assert.equal(L.doctorOnAnswer(d, late, fresh).problems, null);
+  assert.equal(L.doctorOnAnswer(L.doctorOnRefresh(d, fail, "H", "a1").next, d.gen + 1, []).problems, null);
+});
+
+test("doctor --json gives its failures first, cleaned, and nothing for other output", () => {
+  const out = JSON.stringify({ checks: [
+    { name: "hc", state: "ok", detail: "hc 0.4", fix: "" },
+    { name: "crew", state: "warn", detail: "no open crew", fix: "baton init --title T" },
+    { name: "core", state: "fail", detail: "cannot reach\u001b[31m herdr-core", fix: "hc server start" },
+  ] });
+  assert.deepEqual(L.doctorProblems(out), [
+    { state: "fail", name: "core", detail: "cannot reach herdr-core", fix: "hc server start" },
+    { state: "warn", name: "crew", detail: "no open crew", fix: "baton init --title T" },
+  ]);
+  assert.equal(L.doctorProblems("usage: baton doctor"), null);
+  assert.equal(L.doctorProblems("{}"), null);
+  assert.deepEqual(L.doctorProblems('{"checks":[{"name":"hc","state":"ok"}]}'), []);
+});
+
+test("hidden, the loop keeps waiting only when posts to you can still notify", () => {
+  assert.equal(L.shouldPoll({ visible: true, canNotify: false }), true);
+  assert.equal(L.shouldPoll({ visible: undefined, canNotify: false }), true, "no window info");
+  assert.equal(L.shouldPoll({ visible: false, canNotify: false }), false);
+  assert.equal(L.shouldPoll({ visible: false, canNotify: true }), true);
+});
+
+test("notifications of closed crews and answered posts are taken down", () => {
+  assert.deepEqual(L.parseTag("post-6e6ceb-12"), { crew: "6e6ceb", seq: 12 });
+  assert.equal(L.parseTag("other"), null);
+  const tags = new Set(["post-aaa111-3", "post-aaa111-4", "post-bbb222-9", "post-ccc333-1", "junk"]);
+  // aaa111 is shown and #4 still needs you; bbb222 is open but not shown; ccc333 closed.
+  assert.deepEqual(L.staleTags(tags, ["aaa111", "bbb222"], "aaa111", [4]).sort(), ["junk", "post-aaa111-3", "post-ccc333-1"]);
+  assert.deepEqual(L.staleTags(tags, [], null, []).length, 5, "no crew open: all go");
+});
+
+test("a baton without task give is recognised by its usage line", () => {
+  const usage = 'baton: usage: baton task add "title" [--to NAME] | claim N | done N [--note TEXT] | drop N | list [--json]';
+  assert.equal(L.lacksTaskGive({ code: 2, stderr: usage }), true);
+  assert.equal(L.lacksTaskGive({ code: 2, stderr: usage.replace("| list", "| give N NAME | list") }), false);
+  assert.equal(L.lacksTaskGive({ code: 1, stderr: "baton: task 3 is not open" }), false);
 });
 
 test("baton peek --json gives the preview lines, cleaned", () => {

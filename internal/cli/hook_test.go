@@ -447,7 +447,8 @@ func TestPreCommitChainKeepsStdinEmpty(t *testing.T) {
 func TestClaudeHookWritesThroughSymlinkAndKeepsMode(t *testing.T) {
 	h := newHarness(t)
 	h.git("init", "-q")
-	shared := filepath.Join(t.TempDir(), "shared.json")
+	shared := filepath.Join(h.dir, "config", "shared.json")
+	os.MkdirAll(filepath.Dir(shared), 0o755)
 	os.WriteFile(shared, []byte("{}\n"), 0o600)
 	os.MkdirAll(filepath.Join(h.dir, ".claude"), 0o755)
 	file := filepath.Join(h.dir, ".claude/settings.local.json")
@@ -478,7 +479,7 @@ func TestClaudeHookCreatesTheTargetOfADanglingSymlink(t *testing.T) {
 	h := newHarness(t)
 	h.git("init", "-q")
 	h.git("config", "core.excludesFile", "/dev/null")
-	target := filepath.Join(t.TempDir(), "settings.json")
+	target := filepath.Join(h.dir, "config", "settings.json")
 	os.MkdirAll(filepath.Join(h.dir, ".claude"), 0o755)
 	file := filepath.Join(h.dir, ".claude/settings.local.json")
 	os.Symlink(target, file)

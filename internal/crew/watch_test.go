@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -89,10 +90,30 @@ func TestWaitPostsTimesOut(t *testing.T) {
 
 func TestWaitPostsRereadsAfterMissed(t *testing.T) {
 	s, core, c := newCrew(t)
+	// The check on "subscribed" reads the log, here slowly, and the muted write must come after that read.
+	var posting atomic.Bool
+	checked := make(chan struct{})
+	var once sync.Once
+	core.BeforeGet = func(name string) {
+		if strings.Contains(name, "-log-") && core.Subscribers() > 0 && !posting.Load() {
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	core.AfterGet = func(name string) {
+		if strings.Contains(name, "-log-") && core.Subscribers() > 0 && !posting.Load() {
+			once.Do(func() { close(checked) })
+		}
+	}
 	done := waitPosts(s, core, c, -1, nil, 5*time.Second)
-	listening(t, core, 1)
+	select {
+	case <-checked:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the waiter never read the log after subscribing")
+	}
 	core.Mute(true)
+	posting.Store(true)
 	s.Post(context.Background(), c, "pm", "@qa nobody heard this write")
+	posting.Store(false)
 	core.Mute(false)
 	select {
 	case w := <-done:
@@ -167,6 +188,55 @@ func TestWaitChanged(t *testing.T) {
 	}
 }
 
+// TestChattyTerminalEventsWakeNothing: a real agent sends title and turn events all the time. The panel's
+// wait must not return for them, and the courier must not deliver for them.
+func TestChattyTerminalEventsWakeNothing(t *testing.T) {
+	s, core, c := newCrew(t)
+	labeled(t, core, c)
+	ctx := context.Background()
+	k := startCourier(s, core, c.ID, time.Hour)
+	defer k.stop()
+	listening(t, core, 1)
+	s.Post(ctx, c, "pm", "@engineer one")
+	// The courier tries every member after the post; wait until it has reported them all and gone quiet.
+	settled := -1
+	eventually(t, "the courier settles after its delivery", func() bool {
+		time.Sleep(20 * time.Millisecond)
+		k.mu.Lock()
+		defer k.mu.Unlock()
+		n, prev := len(k.log), settled
+		settled = n
+		return n == prev && len(core.SentTo("t2")) == 1
+	})
+	tok, _ := s.Token(ctx, c)
+	done := make(chan string, 1)
+	wctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		got, _ := s.WaitChanged(wctx, core, CrewWatch(c.ID), tok, s.CrewToken(c.ID))
+		done <- got
+	}()
+	listening(t, core, 2)
+	before := len(core.Sent)
+	k.mu.Lock()
+	attempts := len(k.log)
+	k.mu.Unlock()
+	for range 20 {
+		core.Emit("t2", "title", map[string]any{"title": "thinking"})
+		core.Emit("t2", "turn", map[string]any{"state": nil, "turn": 1})
+	}
+	select {
+	case got := <-done:
+		t.Fatalf("the panel woke for title and turn events, token %q", got)
+	case <-time.After(30 * time.Millisecond):
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if len(core.Sent) != before || len(k.log) != attempts {
+		t.Fatalf("the courier acted on title and turn events: %d sends, %d attempts after %d", len(core.Sent), len(k.log), attempts)
+	}
+}
+
 // courier runs Store.Courier and collects what it reports.
 type courier struct {
 	mu   sync.Mutex
@@ -176,6 +246,10 @@ type courier struct {
 }
 
 func startCourier(s *Store, core *hctest.Core, id string, sweep time.Duration) *courier {
+	return startCourierWith(s, core, id, sweep, Loops{})
+}
+
+func startCourierWith(s *Store, core *hctest.Core, id string, sweep time.Duration, loops Loops) *courier {
 	ctx, cancel := context.WithCancel(context.Background())
 	k := &courier{done: make(chan error, 1), stop: cancel}
 	go func() {
@@ -183,7 +257,7 @@ func startCourier(s *Store, core *hctest.Core, id string, sweep time.Duration) *
 			k.mu.Lock()
 			k.log = append(k.log, d)
 			k.mu.Unlock()
-		})
+		}, loops)
 	}()
 	return k
 }
@@ -235,7 +309,7 @@ func TestCourierSweepsAndCatchesUpAfterMissed(t *testing.T) {
 	s.Post(ctx, c, "pm", "@engineer before the courier")
 	k := startCourier(s, core, c.ID, time.Hour)
 	defer k.stop()
-	eventually(t, "first look", func() bool { return len(core.SentTo("t2")) == 1 })
+	eventually(t, "first look", func() bool { return len(core.SentTo("t2")) == 1 && unclaimed(core, c.ID) })
 
 	core.Mute(true)
 	s.Post(ctx, c, "pm", "@engineer unheard")
@@ -301,14 +375,19 @@ func TestTwoCouriersNeverDoubleDeliver(t *testing.T) {
 			}
 		}
 	}
+	// A courier reports after its last commit and release, which can trail the send under -race.
 	delivered := 0
-	for _, k := range ks {
-		k.mu.Lock()
-		for _, d := range k.log {
-			delivered += d.Posts
+	eventually(t, "couriers report every delivery", func() bool {
+		delivered = 0
+		for _, k := range ks {
+			k.mu.Lock()
+			for _, d := range k.log {
+				delivered += d.Posts
+			}
+			k.mu.Unlock()
 		}
-		k.mu.Unlock()
-	}
+		return delivered >= 2*n
+	})
 	if delivered != 2*n {
 		t.Errorf("couriers report %d deliveries, want %d", delivered, 2*n)
 	}
