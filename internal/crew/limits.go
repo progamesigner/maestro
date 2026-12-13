@@ -22,16 +22,20 @@ const (
 	MaxCwd        = 4096
 	MaxFailure    = 200       // a remote refusal as stored and told
 	MaxPost       = 256 << 10 // a post's text, attachment included
-	MaxOpenTasks  = 200       // open and claimed tasks
+	MaxLeases     = 50        // live leases per member
+	MaxMembers    = 32
+	// MaxBatchOps and MaxBatchBytes bound what one drain of a remote outbox takes.
+	MaxBatchOps   = 100
+	MaxBatchBytes = 1 << 20
+)
+
+// The task caps are variables only so tests can shrink them; nothing else changes them.
+var (
+	MaxOpenTasks = 200 // open and claimed tasks
 	// Once the crew document passes TaskBudget, adding or finishing a task drops the oldest done tasks
 	// beyond the last KeepDone.
 	TaskBudget = 512 << 10
 	KeepDone   = 100
-	MaxLeases  = 50 // live leases per member
-	MaxMembers = 32
-	// MaxBatchOps and MaxBatchBytes bound what one drain of a remote outbox takes.
-	MaxBatchOps   = 100
-	MaxBatchBytes = 1 << 20
 )
 
 // capped refuses s when it is longer than max bytes.
