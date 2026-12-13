@@ -81,13 +81,17 @@ The lead has a baton mark next to its name. A member with undelivered posts show
 
 ### Empty and error states
 
-- No crew: a short explanation, "Start a crew", and two starting shapes: "Pair" (a lead and an implementer) and "Trio" (lead, implementer, reviewer). Both run `baton init --shape pair|trio --title T --goal G`, which starts the agents and posts the goal to the lead.
+- No crew: a short explanation, "Start a crew", and two starting shapes: "Pair" (a lead and an implementer) and "Trio" (lead, implementer, reviewer). When an agent leads, the panel runs one `baton init --shape pair|trio --title T --goal G --agent-lead A --agent-impl A [--agent-review A] --json`, which starts the agents and posts the goal to the lead; the goal is required then. When you lead, it runs `baton init` and then `baton add … --spawn` for each member, and the goal is optional.
 - Several crews: a switcher in the header.
 - `baton` missing or the core unreachable: one line saying which, with the command that fixes it. The panel never shows a stack trace.
 
 ## The contract with baton
 
-The panel never writes documents. It reads one snapshot, waits for it to change, and runs `baton` for every action.
+The panel never writes documents. It reads one snapshot, waits for it to change, and runs `baton` for every action. Every action names the crew on screen with `--crew ID`, and text the user typed goes last, after `--`, so it never reads as a flag.
+
+Besides running `baton`, the panel asks herdr for terminals only: the inspector's preview reads the member's last rows with `terminalRows`, "Open terminal" focuses the pane that shows it (`pane.focus`), and when no pane shows it the panel offers `terminal.peek`.
+
+Every string in a snapshot, in `baton read` and in a terminal preview comes from people or agents. The panel draws them as plain text, never markup, and strips escape sequences, control characters and bidi overrides first; only post text and the goal keep their line breaks.
 
 ```text
 baton snapshot --json [--crew ID] [--posts 100]

@@ -123,7 +123,9 @@ Every command takes `--crew ID`. Without it, `baton` uses `MAESTRO_CREW`, then t
 
 ## The panel
 
-Narrow, it docks as a sidebar with tabs: Crew, Board, Tasks. Wide, it shows three columns: members on the left, the board in the middle, and the selected member's terminal preview, tasks and diff on the right. A member blocked on a prompt raises a "waiting for you" banner that jumps to its terminal.
+Open it from the command palette (any "Maestro:" command) or with `herdr-app do pane.split --direction right --mod maestro`.
+
+It puts what needs you first: blocked agents, posts to you, idle members and ended terminals, each one step from its action. Below that are the crew with each member's status and the board, where `@name …` posts to members. Under 640 px it is one column. Wider, it shows three columns: needs you and the crew, the board, and the selected member's terminal preview, task, leases and diff. With no crew open, it offers to start a pair or a trio. `?` lists the keys. [docs/panel.md](docs/panel.md) has the design and the snapshot contract it reads.
 
 ## Install
 
@@ -157,7 +159,9 @@ It runs `uname -sm` there through `hc` and picks the matching build. It then wri
 
 ```sh
 CGO_ENABLED=0 go build ./cmd/baton
-go test ./...
+make test       # go vet, go test -race, and the panel's node tests
 ```
+
+The panel's own tests run with `node --test 'mod/test/*.test.js'`. `mod/dev/fake-baton` stands in for `baton` while you work on the panel: link it as `mods/maestro/bin/baton`, then `fake-baton use busy|needs|longpost|overflow|hostile|empty` picks a fixture, and `fake-baton log` lists the actions the panel ran.
 
 `baton` talks to herdr-core by starting `hc connect`, which speaks JSON-RPC on standard input and output, so it does not depend on the core's socket protocol. Unit tests run against an in-memory fake of the core. End-to-end checks run a real core in its own `HC_SESSION` with scratch XDG paths, so they never touch your running session; stop that core with `hc server stop` when done.

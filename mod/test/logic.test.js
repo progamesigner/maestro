@@ -27,7 +27,7 @@ test("prefill replaces leading mentions and keeps what was typed", () => {
 
 test("mentions are required to post", () => {
   assert.ok(L.hasMention("@all standup"));
-  assert.ok(L.hasMention("hey @pm"));
+  assert.ok(!L.hasMention("hey @pm"), "baton routes by the names a post starts with");
   assert.ok(!L.hasMention("mail me at a@b"));
 });
 
@@ -58,12 +58,77 @@ test("names are suggested from the role and never collide", () => {
   assert.equal(L.suggestName("  ", []), "member");
 });
 
-test("starting a crew: you lead, or an agent leads and gets the baton", () => {
+test("starting a crew: you lead with init and add; an agent leads with one init --shape", () => {
   const me = L.startCommands({ title: "T", goal: "", shape: "pair", leader: "me", agent: "codex" });
-  assert.deepEqual(me, [["init", "--title", "T"], ["add", "engineer", "--agent", "codex", "--role", "engineer", "--mode", "worktree", "--spawn"]]);
-  const agent = L.startCommands({ title: "T", goal: "G", shape: "trio", leader: "agent", agent: "claude" });
-  assert.equal(agent.length, 5);
-  assert.deepEqual(agent.at(-1), ["pass", "lead"]);
+  assert.deepEqual(me, [["init", "--title", "T"], ["add", "--agent", "codex", "--role", "engineer", "--mode", "worktree", "--spawn", "--", "engineer"]]);
+  const trio = L.startCommands({ title: "T", goal: "G", shape: "trio", leader: "agent", agent: "claude" });
+  assert.deepEqual(trio, [["init", "--shape", "trio", "--title", "T", "--goal", "G", "--agent-lead", "claude", "--agent-impl", "claude", "--agent-review", "claude", "--json"]]);
+  const pair = L.startCommands({ title: "T", goal: "G", shape: "pair", leader: "agent", agent: "pi" });
+  assert.equal(pair.length, 1);
+  assert.ok(!pair[0].includes("--agent-review"), "a pair has no reviewer");
+});
+
+test("the new crew's id comes from init --json, or from its text before --json exists", () => {
+  assert.equal(L.crewFromInit('{"crew":{"id":"8c7a77","title":"T"},"lead":"lead"}'), "8c7a77");
+  assert.equal(L.crewFromInit('{"id":"abc123"}'), "abc123");
+  assert.equal(L.crewFromInit("Crew 7398ef (E2E panel) started as a pair; lead leads it.\nPosted the goal to lead (#1)."), "7398ef");
+  assert.equal(L.crewFromInit("nothing useful"), null);
+});
+
+test("a baton without --json gets the same command again, without the flag", () => {
+  const cmd = ["init", "--shape", "pair", "--title", "T", "--json"];
+  assert.deepEqual(L.withoutJson(cmd, { stderr: "flag provided but not defined: -json\nUsage…" }), cmd.slice(0, -1));
+  assert.equal(L.withoutJson(cmd, { stderr: "baton: --shape needs --goal" }), null, "other failures are not retried");
+  assert.equal(L.withoutJson(["cue", "--", "@pm hi"], { stderr: "flag provided but not defined: -json" }), null);
+});
+
+test("a timeout never runs the action again with another baton", async () => {
+  const calls = [];
+  const run = async (path) => {
+    calls.push(path);
+    throw new Error(`\`herdr.exec\`: ${path} took longer than 120 s and was stopped`);
+  };
+  await assert.rejects(L.runFirst(["/a/baton", "/b/baton", "baton"], run), (e) => e.timeout && !e.missing);
+  assert.deepEqual(calls, ["/a/baton"]);
+  assert.match(L.explainFailure({ timeout: true, message: "/a/baton took longer than 120 s and was stopped" }).text, /did not answer in time \(120 s\)/);
+});
+
+test("only a baton that cannot start passes on to the next path", async () => {
+  const calls = [];
+  const run = async (path) => {
+    calls.push(path);
+    if (path !== "baton") throw new Error(`\`herdr.exec\`: cannot run ${path}: No such file or directory (os error 2)`);
+    return { code: 0, stdout: "ok", stderr: "" };
+  };
+  assert.deepEqual(await L.runFirst(["/a/baton", "/b/baton", "baton"], run), { path: "baton", result: { code: 0, stdout: "ok", stderr: "" } });
+  assert.deepEqual(calls, ["/a/baton", "/b/baton", "baton"]);
+  await assert.rejects(L.runFirst(["/a/baton"], run), (e) => e.missing === true);
+  const other = L.runFirst(["/a", "/b"], async () => { throw new Error("`herdr.exec`: machine m1 cannot be reached"); });
+  await assert.rejects(other, (e) => !e.missing && !e.timeout && /cannot be reached/.test(e.message));
+});
+
+test("the user's text is always last, right after --, so it never reads as a flag", () => {
+  for (const args of [
+    L.cueArgs("c1", "-1 @pm"),
+    L.taskAddArgs("c1", "qa", "--dry-run support"),
+    L.addArgs("c1", "-v", { agent: "codex", role: "--note=x", mode: "shared" }),
+  ]) {
+    assert.equal(args.at(-2), "--");
+    assert.equal(args.indexOf("--"), args.length - 2);
+  }
+  assert.deepEqual(L.cueArgs("c1", "@pm hi"), ["cue", "--crew", "c1", "--", "@pm hi"]);
+  assert.deepEqual(L.taskAddArgs("c1", "qa", "-v flag"), ["task", "add", "--crew", "c1", "--to", "qa", "--", "-v flag"]);
+});
+
+test("a draft keeps its words but not the old crew's names", () => {
+  assert.equal(L.draftForNewCrew("@engineer take the tests"), "take the tests");
+  assert.equal(L.draftForNewCrew("@engineer "), "");
+});
+
+test("a hovered row that is no longer drawn stops freezing its list", () => {
+  const kept = L.pruneHovered(new Set(["pm", "qa+", "gone"]), ["pm", "qa"], (k) => k === "qa+");
+  assert.deepEqual([...kept], ["pm", "qa+"]);
+  assert.equal(L.pruneHovered(new Set(["qa+"]), ["qa"]).size, 0);
 });
 
 test("--crew goes before positional arguments", () => {
@@ -73,11 +138,29 @@ test("--crew goes before positional arguments", () => {
 
 test("failures become one line with the fix", () => {
   assert.match(L.explainFailure({ missing: true }).fix, /PATH/);
-  const core = L.explainFailure({ code: 1, stderr: "baton: cannot reach herdr-core: hc connect: refused\n  at stack" });
+  const core = L.explainFailure({ code: 1, stderr: "baton: cannot reach herdr-core: hc connect: connection refused\n  at stack" });
   assert.equal(core.fix, "hc server start");
-  assert.equal(core.text, "herdr-core is not reachable: hc connect: refused");
   assert.ok(!core.text.includes("stack"));
+  assert.equal(L.explainFailure({ code: 1, stderr: "baton: hc connect ended: EOF" }).fix, "hc server start");
+  assert.match(L.explainFailure({ code: 1, stderr: 'baton: start hc connect: exec: "hc": executable file not found in $PATH' }).fix, /Install herdr-core/);
   assert.match(L.explainFailure({ version: 2 }).text, /version 2/);
+});
+
+test("errors that only mention a core or a connection are not called unreachable", () => {
+  for (const stderr of ["baton: no crew 6e6ceb on this core", "baton: lease src/score/** is held by qa", "baton: reconnect the member first"]) {
+    const f = L.explainFailure({ code: 1, stderr });
+    assert.equal(f.fix, "", stderr);
+    assert.ok(!/not reachable/.test(f.text), stderr);
+  }
+});
+
+test("escape sequences, control characters and bidi overrides never reach the screen", () => {
+  assert.equal(L.clean("a\x1b[31mred\x1b[0m b"), "ared b");
+  assert.equal(L.clean("x\x1b]52;c;cm0gLXJm\x07y"), "xy");
+  assert.equal(L.clean("x\x1bP+q54\x1b\\y"), "xy");
+  assert.equal(L.clean("a\u202eexe.txt\u202c\u2066b\u2069"), "aexe.txtb");
+  assert.equal(L.clean("a\x00\x07\x7f\x9bb\r\nc\td"), "ab\nc\td");
+  assert.equal(L.clean("<b>stays text</b>"), "<b>stays text</b>");
 });
 
 test("times", () => {

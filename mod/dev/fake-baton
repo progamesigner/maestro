@@ -22,7 +22,8 @@ SNAP = os.path.join(STATE, "snapshot.json")
 LOG = os.path.join(STATE, "log")
 FAIL = os.path.join(STATE, "fail")
 VALUE_FLAGS = {"--crew", "--posts", "--changed", "--timeout", "--title", "--goal", "--agent", "--role", "--mode",
-               "--terminal", "--to", "--ttl", "--name", "--cwd", "--on", "--model", "--since", "--note"}
+               "--terminal", "--to", "--ttl", "--name", "--cwd", "--on", "--model", "--since", "--note",
+               "--shape", "--agent-lead", "--agent-impl", "--agent-review"}
 STAMP = re.compile(r'"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)"')
 
 
@@ -38,6 +39,9 @@ def parse(args):
     flags, pos, i = {}, [], 0
     while i < len(args):
         a = args[i]
+        if a == "--":
+            pos.extend(args[i + 1:])
+            break
         if a in VALUE_FLAGS and i + 1 < len(args):
             flags[a[2:]] = args[i + 1]
             i += 2
@@ -178,12 +182,34 @@ def main(argv):
         return 3
 
     s = load()
+    if "json" in flags and os.environ.get("FAKE_BATON_NO_JSON") and cmd != "snapshot":
+        print("flag provided but not defined: -json", file=sys.stderr)  # what an older baton says
+        return 2
     if cmd == "init":
         cid = os.urandom(3).hex()
         s.update(crew={"id": cid, "title": flags.get("title", "Crew"), "goal": flags.get("goal", ""), "lead": s["me"], "created": iso(now())},
                  members=[], needs_you=[], posts=[], last_seq=0, tasks=[], leases=[])
         s["crews"] = [{"id": cid, "title": s["crew"]["title"]}] + s["crews"]
-        print(f"Crew {cid} ({s['crew']['title']}) started; you lead it.")
+        shape = flags.get("shape")
+        if shape:
+            if not flags.get("goal"):
+                print("baton: --shape needs --goal; the lead's first post carries it", file=sys.stderr)
+                return 1
+            plan = [("lead", "lead", "shared"), ("impl", "implementer", "shared")]
+            if shape == "trio":
+                plan.append(("review", "reviewer", "readonly"))
+            for name, role, mode in plan:
+                s["members"].append({"name": name, "agent": flags.get("agent-" + name, "claude"), "role": role, "mode": mode,
+                                     "terminal": "t9%d" % len(s["members"]), "status": "idle", "kind": "", "msg": "", "progress": None,
+                                     "lead": name == "lead", "task": None, "undelivered": 0, "leases": 0})
+            s["crew"]["lead"] = "lead"
+            cue(s, f"@lead You lead this crew. Goal: {flags['goal']}")
+        if "json" in flags:
+            print(json.dumps({"crew": {"id": cid, "title": s["crew"]["title"]}, "lead": s["crew"]["lead"]}))
+        elif shape:
+            print(f"Crew {cid} ({s['crew']['title']}) started as a {shape}; lead leads it.")
+        else:
+            print(f"Crew {cid} ({s['crew']['title']}) started; you lead it.")
     elif s["crew"] is None:
         print("baton: no crew is open; start one with baton init", file=sys.stderr)
         return 1
@@ -234,7 +260,7 @@ def main(argv):
         return 0
     elif cmd == "diff":
         member(s, pos[0])
-        print(" src/cart/reducer.ts       | 84 ++++++++++++++------\n src/cart/reducer.test.ts  | 41 ++++++++++\n src/cart/flags.ts         |  6 +-\n 3 files changed, 112 insertions(+), 19 deletions(-)")
+        print(" src/cart/reducer.ts       | 84 ++++++++++++++------\n src/cart/reducer.test.ts  | 41 ++++++++++\n src/cart/flags.ts         |  6 +-\n src/cart/components/checkout/summary/PromotionCodeBreakdownRow.stories.tsx | 27 +++++++++++++++\n 4 files changed, 139 insertions(+), 19 deletions(-)")
         return 0
     else:
         print(f'baton: unknown command "{cmd}"', file=sys.stderr)

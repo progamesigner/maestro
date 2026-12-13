@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { validateSnapshot } from "../logic.js";
+import { validateSnapshot, cleanSnapshot } from "../logic.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtures = join(here, "..", "dev", "fixtures");
@@ -37,4 +37,36 @@ test("the validator catches what the contract forbids", () => {
   assert.ok(validateSnapshot({ ...s, posts: null }).length);
   assert.ok(validateSnapshot({ ...s, needs_you: [...s.needs_you].reverse() }).length);
   assert.ok(validateSnapshot({ ...s, members: [{ ...s.members[0], status: "sleeping" }, ...s.members.slice(1)] }).length);
+});
+
+test("the validator takes a crew you lead while baton runs as a member", () => {
+  const s = load(join(fixtures, "longpost.json"));
+  assert.equal(s.crew.lead, "you");
+  assert.deepEqual(validateSnapshot({ ...s, me: s.members[0].name }), []);
+});
+
+test("the validator checks task states and notes, last_seq and leases", () => {
+  const s = load(join(fixtures, "busy.json"));
+  const task = (t) => ({ ...s, tasks: [{ ...s.tasks[0], ...t }, ...s.tasks.slice(1)] });
+  assert.ok(validateSnapshot(task({ state: "dropped" })).length);
+  assert.ok(validateSnapshot(task({ note: undefined })).length);
+  assert.ok(validateSnapshot(task({ state: "open", owner: "pm" })).length);
+  assert.ok(validateSnapshot({ ...s, last_seq: "10" }).length);
+  assert.ok(validateSnapshot({ ...s, leases: [{ glob: "x", member: "nobody", expires: "2026-12-13T11:00:00Z" }] }).length);
+});
+
+test("a hostile snapshot stays a valid snapshot and comes out as plain one-line text", () => {
+  const raw = load(join(fixtures, "hostile.json"));
+  const s = cleanSnapshot(raw);
+  assert.deepEqual(validateSnapshot(s), []);
+  const strings = [];
+  const walk = (v, k) => (typeof v === "string" ? strings.push([k, v]) : v && typeof v === "object" && Object.entries(v).forEach(([kk, x]) => walk(x, kk)));
+  walk(s, "");
+  assert.ok(strings.length > 20);
+  for (const [k, v] of strings) {
+    assert.ok(!/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/.test(v), `${k}: ${JSON.stringify(v)}`);
+    if (k !== "text" && k !== "goal") assert.ok(!v.includes("\n"), `${k} is one line`);
+  }
+  assert.equal(s.members.length, raw.members.length);
+  assert.match(s.members[1].msg, /^<script>alert\(1\)<\/script>/, "markup stays as literal text");
 });

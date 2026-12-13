@@ -126,8 +126,9 @@ export function prefill(text, name) {
   return `@${name} ${rest}`;
 }
 
+// baton routes a post by the names it starts with, so a mention counts only up front.
 export function hasMention(text) {
-  return /(^|\s)@[\w.-]+/.test(text);
+  return stripMentions(text) !== String(text ?? "");
 }
 
 // Posts kept across snapshots, by seq, so the oldest do not drop off under a reader.
@@ -158,27 +159,119 @@ export function suggestName(role, taken) {
 }
 
 // The shapes "Start a crew" offers. The lead is added only when an agent leads.
+// Members the panel adds when you lead; an agent-led crew comes from baton init --shape instead.
 export const SHAPES = {
-  pair: [
-    { name: "lead", role: "lead", mode: "shared", lead: true },
-    { name: "engineer", role: "engineer", mode: "worktree" },
-  ],
+  pair: [{ name: "engineer", role: "engineer", mode: "worktree" }],
   trio: [
-    { name: "lead", role: "lead", mode: "shared", lead: true },
     { name: "engineer", role: "engineer", mode: "worktree" },
     { name: "reviewer", role: "reviewer", mode: "readonly" },
   ],
 };
 
-// The baton commands that start a crew from the panel, in order.
+// The baton commands that start a crew from the panel, in order. An agent-led crew needs a goal.
 export function startCommands({ title, goal, shape, leader, agent }) {
-  const cmds = [["init", "--title", title, ...(goal ? ["--goal", goal] : [])]];
-  for (const m of SHAPES[shape] ?? SHAPES.pair) {
-    if (m.lead && leader === "me") continue;
-    cmds.push(["add", m.name, "--agent", agent, "--role", m.role, "--mode", m.mode, "--spawn"]);
+  shape = shape === "trio" ? "trio" : "pair";
+  if (leader !== "me") {
+    const cmd = ["init", "--shape", shape, "--title", title, "--goal", goal, "--agent-lead", agent, "--agent-impl", agent];
+    if (shape === "trio") cmd.push("--agent-review", agent);
+    return [[...cmd, "--json"]];
   }
-  if (leader !== "me") cmds.push(["pass", "lead"]);
+  const cmds = [["init", "--title", title, ...(goal ? ["--goal", goal] : [])]];
+  for (const m of SHAPES[shape]) cmds.push(addArgs(null, m.name, { agent, role: m.role, mode: m.mode }));
   return cmds;
+}
+
+// The new crew's id from baton init: its --json object, or the text line "Crew <id> (<title>) started…".
+export function crewFromInit(out) {
+  const text = String(out ?? "").trim();
+  if (text.startsWith("{")) {
+    try {
+      const j = JSON.parse(text);
+      const id = j.crew?.id ?? j.id ?? (typeof j.crew === "string" ? j.crew : null);
+      if (typeof id === "string" && id) return id;
+    } catch {}
+  }
+  return text.match(/\bcrew\s+([0-9a-z]+)\b/i)?.[1] ?? null;
+}
+
+// A baton that predates --json rejects the flag before doing anything; returns the command without it.
+export function withoutJson(args, result) {
+  if (!Array.isArray(args) || !args.includes("--json")) return null;
+  if (!/flag provided but not defined: -+json/.test(String(result?.stderr ?? ""))) return null;
+  return args.filter((a) => a !== "--json");
+}
+
+// A draft written for one crew keeps its words but loses names that belonged to that crew.
+export function draftForNewCrew(text) {
+  return stripMentions(text).trimStart();
+}
+
+// Text from baton or a terminal, made safe to show: no escape sequences, control characters
+// (newlines and tabs stay) or bidi overrides that could disguise what a line says.
+export function clean(text) {
+  return String(text ?? "")
+    .replace(/\x1b\[[0-?]*[ -\/]*[@-~]/g, "")
+    .replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)?/g, "")
+    .replace(/\x1b[PX^_][^\x1b]*(\x1b\\)?/g, "")
+    .replace(/\x1b./g, "")
+    .replace(/\r\n?/g, "\n")
+    .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "");
+}
+
+// Every string in a snapshot comes from people and agents; clean them all once, on arrival.
+// Only post text and the goal may span lines; every other field is drawn on one.
+const MULTILINE = new Set(["text", "goal"]);
+export function cleanSnapshot(v, key = "") {
+  if (typeof v === "string") return MULTILINE.has(key) ? clean(v) : clean(v).replace(/\s*[\n\t]\s*/g, " ");
+  if (Array.isArray(v)) return v.map((x) => cleanSnapshot(x, key));
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [clean(k), cleanSnapshot(x, k)]));
+  return v;
+}
+
+// Hovered row keys that still name a row on screen. Removed rows send no hover-out, so a stale key
+// would freeze its list for good. `live(key)` says whether an extra row (such as "name+") is still shown.
+export function pruneHovered(hovered, rowKeys, live = () => false) {
+  const keys = new Set(rowKeys);
+  return new Set([...hovered].filter((k) => keys.has(k) || live(k)));
+}
+
+// How an exec rejection reads: the program never started, it ran past its timeout, or neither.
+export function execFailure(err) {
+  const msg = String(err?.message ?? err ?? "");
+  if (/took longer than .* and was stopped|timed out/i.test(msg)) return "timeout";
+  if (/cannot run .*(No such file|Permission denied|not found|os error (2|13)\b)/i.test(msg)) return "missing";
+  return "other";
+}
+
+// Runs the first baton that starts. Only a program that could not start passes on to the next path:
+// once one has run, even past its timeout, its action may have happened and must not run twice.
+export async function runFirst(paths, run) {
+  for (const path of paths) {
+    try {
+      return { path, result: await run(path) };
+    } catch (e) {
+      const kind = execFailure(e);
+      if (kind === "missing") continue;
+      const f = new Error(String(e?.message ?? e).replace(/^`herdr\.exec`:\s*/, ""));
+      f.timeout = kind === "timeout";
+      throw f;
+    }
+  }
+  const e = new Error("baton not found");
+  e.missing = true;
+  throw e;
+}
+
+// Argument lists for actions that carry the user's own text: flags first, then --, then the text,
+// so a title or post that starts with "-" never reads as a flag.
+export function cueArgs(crew, text) {
+  return withCrew(["cue"], crew, ["--", text]);
+}
+export function taskAddArgs(crew, to, title) {
+  return withCrew(["task", "add"], crew, ["--to", to, "--", title]);
+}
+export function addArgs(crew, name, { agent, role, mode }) {
+  return withCrew(["add"], crew, ["--agent", agent, "--role", role, "--mode", mode, "--spawn", "--", name]);
 }
 
 // Puts --crew right after the subcommand words, before any positional argument.
@@ -189,9 +282,13 @@ export function withCrew(words, crew, rest) {
 // One line for a failed baton run; never a stack trace.
 export function explainFailure(err) {
   if (err.missing) return { text: "baton was not found.", fix: "Put it in mods/maestro/bin/ or on PATH, or set its path in ⋯ → Settings." };
-  const first = String(err.stderr || err.stdout || "").split("\n").map((l) => l.trim()).find(Boolean) ?? "";
+  if (err.timeout) return { text: `baton did not answer in time (${String(err.message ?? "").replace(/^.*took longer than\s*/, "").replace(/\s*and was stopped.*$/, "") || "timeout"}).`, fix: "" };
+  const first = clean(err.stderr || err.stdout || err.message || "").split("\n").map((l) => l.trim()).find(Boolean) ?? "";
   const line = first.replace(/^baton:\s*/, "").slice(0, 160);
-  if (/herdr-core|hc connect|connect|socket|core/i.test(line)) return { text: `herdr-core is not reachable: ${line.replace(/^.*herdr-core:\s*/i, "")}`, fix: "hc server start" };
+  if (/\bstart hc connect\b/.test(line)) return { text: "baton cannot start hc, the herdr-core client.", fix: "Install herdr-core, or put hc on the PATH herdr-app runs baton with." };
+  if (/\bhc connect ended\b|connection refused|cannot (connect|reach)\b.*\bherdr-core\b|\bherdr-core\b.*\b(unreachable|not running|unavailable)\b/i.test(line)) {
+    return { text: `herdr-core is not reachable: ${line.replace(/^.*herdr-core:\s*/i, "")}`, fix: "hc server start" };
+  }
   if (err.version != null) return { text: `baton sent snapshot version ${err.version}; this panel reads version ${SNAPSHOT_VERSION}.`, fix: "Update baton and the mod together." };
   if (err.parse) return { text: "baton printed something that is not a snapshot.", fix: "baton snapshot --json" };
   return { text: line || `baton exited with code ${err.code}`, fix: "" };
@@ -221,7 +318,10 @@ export function validateSnapshot(s) {
     if (typeof m.undelivered !== "number" || typeof m.leases !== "number") bad.push(`${m.name}: counts`);
   }
   const lead = s.members.filter((m) => m.lead).map((m) => m.name);
-  if (s.crew.lead !== s.me && !(lead.length === 1 && lead[0] === s.crew.lead)) bad.push(`lead ${s.crew.lead} not marked`);
+  // When you lead, "you" is not a member row (even if `me` names one); otherwise exactly the lead is marked.
+  if (s.crew.lead === "you" || s.crew.lead === s.me) {
+    if (lead.length) bad.push(`${lead.join(", ")} marked lead, but ${s.crew.lead} leads`);
+  } else if (!(lead.length === 1 && lead[0] === s.crew.lead)) bad.push(`lead ${s.crew.lead} not marked`);
   const rank = { blocked: 0, post: 1, idle: 2, error: 3 };
   let last = -1;
   for (const n of s.needs_you) {
@@ -238,7 +338,15 @@ export function validateSnapshot(s) {
     if (typeof p.att !== "string" || typeof p.size !== "number") bad.push(`post ${p.seq}: att/size`);
     if (Number.isNaN(Date.parse(p.at))) bad.push(`post ${p.seq}: at`);
   }
-  if (s.posts.length && s.last_seq < seq) bad.push("last_seq behind posts");
-  for (const t of s.tasks) if (!["open", "claimed", "done", "dropped"].includes(t.state)) bad.push(`task ${t.id}: state ${t.state}`);
+  if (typeof s.last_seq !== "number") bad.push("last_seq is not a number");
+  else if (s.posts.length && s.last_seq < seq) bad.push("last_seq behind posts");
+  for (const l of s.leases) {
+    if (typeof l.glob !== "string" || !names.has(l.member) || typeof l.expires !== "string") bad.push(`lease ${l.glob}: fields`);
+  }
+  for (const t of s.tasks) {
+    if (!["open", "claimed", "done"].includes(t.state)) bad.push(`task ${t.id}: state ${t.state}`);
+    if (t.state === "open" && t.owner !== "") bad.push(`task ${t.id}: open with owner ${t.owner}`);
+    if (typeof t.note !== "string") bad.push(`task ${t.id}: note missing`);
+  }
   return bad;
 }

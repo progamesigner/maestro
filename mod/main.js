@@ -55,7 +55,7 @@ export default class MaestroPanel extends View {
 
     this.composer = this.input("@name message, Enter to send", (cx) => this.send(cx));
     this.titleIn = this.input("Title, e.g. Checkout revamp", (cx) => this.startCrew(cx));
-    this.goalIn = this.input("Goal (optional)", (cx) => this.startCrew(cx));
+    this.goalIn = this.input("Goal: what the crew should get done", (cx) => this.startCrew(cx));
     this.roleIn = this.input("Role, e.g. engineer", (cx) => this.addMember(cx));
     this.roleIn.on("change", (_e, cx) => cx.notify());
     this.nameIn = this.input("Name (suggested from the role)", (cx) => this.addMember(cx));
@@ -129,19 +129,18 @@ export default class MaestroPanel extends View {
   }
 
   async baton(args, timeout = 30000) {
-    const tries = this.batonPath ? [this.batonPath, ...this.candidates().filter((c) => c !== this.batonPath)] : this.candidates();
-    for (const path of tries) {
-      try {
-        const r = await exec(path, args, { timeout });
-        this.batonPath = path;
-        return r;
-      } catch {}
+    const rest = this.candidates().filter((c) => c !== this.batonPath);
+    const tries = this.batonPath ? [this.batonPath, ...rest] : rest;
+    try {
+      const { path, result } = await L.runFirst(tries, (path) => exec(path, args, { timeout }));
+      this.batonPath = path;
+      return result;
+    } catch (e) {
+      if (e.missing) this.batonPath = null;
+      throw e;
     }
-    this.batonPath = null;
-    const e = new Error("baton not found");
-    e.missing = true;
-    throw e;
   }
+
 
   async refresh(cx) {
     const gen = ++this.gen;
@@ -152,14 +151,14 @@ export default class MaestroPanel extends View {
       if (r.code !== 0) err = r;
       else {
         try {
-          next = JSON.parse(r.stdout);
+          next = L.cleanSnapshot(JSON.parse(r.stdout));
           if (next?.v !== L.SNAPSHOT_VERSION) err = { version: next?.v };
         } catch {
           err = { parse: true };
         }
       }
     } catch (e) {
-      err = e.missing ? { missing: true } : { stderr: String(e?.message ?? e) };
+      err = e;
     }
     if (gen !== this.gen) return !err;
     this.err = err ? L.explainFailure(err) : null;
@@ -180,7 +179,9 @@ export default class MaestroPanel extends View {
       this.scrollToEnd = true;
       this.diff = null;
       this.order = { needs: null, crew: null };
-      if (!L.stripMentions(this.composer.value()).trim()) this.composer.set_value("");
+      this.hovered = { needs: new Set(), crew: new Set() };
+      this.leftAt = { needs: 0, crew: 0 };
+      if (this.composer.value()) this.composer.set_value(L.draftForNewCrew(this.composer.value()));
     }
     const known = new Set(this.posts.map((p) => p.seq));
     const fresh = next.posts.filter((p) => !known.has(p.seq)).length;
@@ -200,7 +201,10 @@ export default class MaestroPanel extends View {
 
   // Runs baton commands one after another, then snapshots at once.
   act(cmds, cx, after) {
-    if (this.busy) return;
+    if (this.busy) {
+      this.notice = "Still running the last action; try again in a moment.";
+      return cx.notify();
+    }
     this.busy = true;
     this.notice = null;
     cx.notify();
@@ -209,9 +213,12 @@ export default class MaestroPanel extends View {
       for (const args of cmds) {
         let r;
         try {
-          r = await this.baton(typeof args === "function" ? args(out) : args, 120000);
+          const cmd = typeof args === "function" ? args(out) : args;
+          r = await this.baton(cmd, 120000);
+          const plain = r.code !== 0 && L.withoutJson(cmd, r);
+          if (plain) r = await this.baton(plain, 120000);
         } catch (e) {
-          r = { code: -1, missing: !!e.missing, stderr: String(e?.message ?? e) };
+          r = { code: -1, missing: !!e.missing, timeout: !!e.timeout, message: String(e?.message ?? e) };
         }
         if (r.code !== 0) {
           const f = L.explainFailure(r);
@@ -227,8 +234,13 @@ export default class MaestroPanel extends View {
     });
   }
 
+  // Actions always name the crew on screen; with two crews open baton cannot guess it.
+  get shownCrew() {
+    return this.crewId ?? this.snap?.crew?.id ?? null;
+  }
+
   crewArgs(words, rest) {
-    return L.withCrew(words, this.crewId, rest);
+    return L.withCrew(words, this.shownCrew, rest);
   }
 
   // ---- actions ----
@@ -265,7 +277,7 @@ export default class MaestroPanel extends View {
       cx.notify();
       return;
     }
-    this.act([this.crewArgs(["cue"], [text])], cx, (_out, cx) => {
+    this.act([L.cueArgs(this.shownCrew, text)], cx, (_out, cx) => {
       this.composer.set_value("");
       this.scrollToEnd = true;
       this.unseen = 0;
@@ -280,19 +292,32 @@ export default class MaestroPanel extends View {
       this.select({ kind: "member", key: n.member });
       this.assignFor = n.member;
       this.compose(n.member, cx);
-    } else if (a.act === "revive") this.act([this.crewArgs(["revive"], [n.member])], cx);
+    } else if (a.act === "revive") this.act([this.crewArgs(["revive"], ["--", n.member])], cx);
     cx.notify();
   }
 
+  // The member a selection is about: the member row itself, or the member (or author) of a need.
+  selectedWho(sel = this.sel) {
+    if (sel?.kind === "member") return sel.key;
+    if (sel?.kind !== "need") return null;
+    const n = this.snap?.needs_you.find((x) => L.needKey(x) === sel.key);
+    return n?.member ?? n?.from ?? null;
+  }
+
   select(sel) {
-    const was = this.sel?.kind === "member" ? this.sel.key : null;
+    const was = this.selectedWho();
     this.sel = sel;
-    if (sel?.kind === "member" && sel.key !== was) {
+    const now = this.selectedWho(sel);
+    if (now !== was) {
       this.confirmKill = null;
       this.assignFor = null;
       this.diff = null;
+      // A draft addressed to someone follows the selection to the next member.
+      const draft = this.composer.value();
+      if (now && L.hasMention(draft)) this.composer.set_value(L.prefill(draft, now));
     }
   }
+
 
   loadDiff(name, cx) {
     this.diff = { name, text: "", loading: true };
@@ -300,8 +325,8 @@ export default class MaestroPanel extends View {
     cx.spawn(async (cx) => {
       let text;
       try {
-        const r = await this.baton(this.crewArgs(["diff"], ["--stat", name]), 60000);
-        text = r.code === 0 ? r.stdout.trimEnd() || "No changes." : L.explainFailure(r).text;
+        const r = await this.baton(this.crewArgs(["diff"], ["--stat", "--", name]), 60000);
+        text = r.code === 0 ? L.clean(r.stdout).trimEnd() || "No changes." : L.explainFailure(r).text;
       } catch (e) {
         text = L.explainFailure(e).text;
       }
@@ -322,8 +347,8 @@ export default class MaestroPanel extends View {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const r = await this.baton(this.crewArgs(["read"], [String(seq)]));
-        this.bodies[seq] = r.code === 0 ? r.stdout.trimEnd() : L.explainFailure(r).text;
+        const r = await this.baton(this.crewArgs(["read"], ["--", String(seq)]));
+        this.bodies[seq] = r.code === 0 ? L.clean(r.stdout).trimEnd() : L.explainFailure(r).text;
       } catch (e) {
         this.bodies[seq] = L.explainFailure(e).text;
       }
@@ -333,21 +358,23 @@ export default class MaestroPanel extends View {
 
   startCrew(cx) {
     const title = this.titleIn.value().trim();
-    if (!title) {
-      this.notice = "Give the crew a title first.";
-      this.titleIn.focus();
+    const goal = this.goalIn.value().trim();
+    const missing = !title ? [this.titleIn, "Give the crew a title first."]
+      : this.form.leader !== "me" && !goal ? [this.goalIn, "An agent-led crew needs a goal: its lead's first post carries it."] : null;
+    if (missing) {
+      this.notice = missing[1];
+      missing[0].focus();
       return cx.notify();
     }
-    const [init, ...rest] = L.startCommands({ title, goal: this.goalIn.value().trim(), ...this.form });
+    const [init, ...rest] = L.startCommands({ title, goal, ...this.form });
     // A new crew is not the only open one, so later commands name it.
-    const crewOf = (out) => out.match(/crew\s+([0-9a-z]+)/i)?.[1];
     let made = null;
     const cmds = [init, ...rest.map((args) => (out) => {
-      made = made ?? crewOf(out);
+      made = made ?? L.crewFromInit(out);
       return made ? [args[0], "--crew", made, ...args.slice(1)] : args;
     })];
     this.act(cmds, cx, (out) => {
-      this.crewId = made ?? crewOf(out) ?? this.crewId;
+      this.crewId = made ?? L.crewFromInit(out) ?? this.crewId;
       this.titleIn.set_value("");
       this.goalIn.set_value("");
       this.drawer = null;
@@ -355,10 +382,11 @@ export default class MaestroPanel extends View {
     });
   }
 
+
   addMember(cx) {
     const role = this.roleIn.value().trim() || "engineer";
     const name = this.nameIn.value().trim() || L.suggestName(role, this.snap.members.map((m) => m.name));
-    this.act([this.crewArgs(["add"], [name, "--agent", this.form.addAgent, "--role", role, "--mode", this.form.mode, "--spawn"])], cx, () => {
+    this.act([L.addArgs(this.shownCrew, name, { agent: this.form.addAgent, role, mode: this.form.mode })], cx, () => {
       this.roleIn.set_value("");
       this.nameIn.set_value("");
       this.drawer = null;
@@ -370,7 +398,7 @@ export default class MaestroPanel extends View {
     const title = this.taskIn.value().trim();
     const to = this.assignFor;
     if (!title || !to) return;
-    this.act([this.crewArgs(["task", "add"], ["--to", to, title])], cx, () => {
+    this.act([L.taskAddArgs(this.shownCrew, to, title)], cx, () => {
       this.taskIn.set_value("");
       this.assignFor = null;
       this.handle.focus();
@@ -574,7 +602,7 @@ export default class MaestroPanel extends View {
   startForm(t) {
     const f = this.form;
     const who = f.leader === "me" ? "you" : `an agent (${f.agent})`;
-    const shape = (key, name, cap) => v_flex().id(`shape-${key}`).flex_1().p(8).gap(2).rounded(6).cursor_pointer()
+    const shape = (key, name, cap) => v_flex().id(`shape-${key}`).flex_1().min_w(0).p(8).gap(2).rounded(6).cursor_pointer()
       .border(1).border_color(f.shape === key ? t.accent : t.border).bg(f.shape === key ? t.selected : t.background)
       .on_click((_e, cx) => { f.shape = key; cx.notify(); })
       .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child(name))
@@ -582,6 +610,8 @@ export default class MaestroPanel extends View {
     return v_flex().gap(8)
       .child(this.field(t, this.titleIn, false))
       .child(this.field(t, this.goalIn, false))
+      .child(div().text_size(11.5).text_color(t.muted)
+        .child(f.leader === "me" ? "Goal is optional when you lead." : "Goal is required: the lead's first post carries it."))
       .child(h_flex().gap(8).items_center().child(div().w(64).text_size(12).text_color(t.muted).child("Who leads"))
         .child(this.chips(t, "lead", ["me", "agent"], f.leader, (v) => { f.leader = v; }, (v) => (v === "me" ? "You" : "An agent"))))
       .child(h_flex().gap(8).items_center().child(div().w(64).text_size(12).text_color(t.muted).child("Agents"))
@@ -621,6 +651,15 @@ export default class MaestroPanel extends View {
   }
 
   stable(kind, items, keyOf) {
+    if (this.order[kind] && this.hovered[kind].size) {
+      // A "name+" key is a member's action strip, drawn only under the selected member when narrow.
+      const strip = (k) => k.endsWith("+") && this.sel?.kind === "member" && this.sel.key === k.slice(0, -1) && this.width < L.NARROW;
+      const keep = L.pruneHovered(this.hovered[kind], this.order[kind].filter(Boolean), strip);
+      if (keep.size < this.hovered[kind].size) {
+        this.hovered[kind] = keep;
+        if (!keep.size) this.leftAt[kind] = Date.now();
+      }
+    }
     const frozen = this.frozen(kind) && !!this.order[kind];
     if (!frozen) this.order[kind] = null;
     const rows = L.stabilize(this.order[kind], items, keyOf, frozen);
@@ -701,14 +740,14 @@ export default class MaestroPanel extends View {
     const row = h_flex().gap(4).flex_wrap()
       .when(!gone, (el) => el.child(this.btn(t, `ma-open-${m.name}`, "Open terminal ⏎", () => this.openTerminal(m.name), { always: true })))
       .child(this.btn(t, `ma-assign-${m.name}`, "Assign task", (cx) => { this.assignFor = this.assignFor === m.name ? null : m.name; if (this.assignFor) this.taskIn.focus(); cx.notify(); }, { always: true }))
-      .when(!lead, (el) => el.child(this.btn(t, `ma-pass-${m.name}`, "Pass the baton", (cx) => this.act([this.crewArgs(["pass"], [m.name])], cx), { tip: `${m.name} leads the crew` })))
-      .when(gone, (el) => el.child(this.btn(t, `ma-revive-${m.name}`, "Revive", (cx) => this.act([this.crewArgs(["revive"], [m.name])], cx))))
+      .when(!lead, (el) => el.child(this.btn(t, `ma-pass-${m.name}`, "Pass the baton", (cx) => this.act([this.crewArgs(["pass"], ["--", m.name])], cx), { tip: `${m.name} leads the crew` })))
+      .when(gone, (el) => el.child(this.btn(t, `ma-revive-${m.name}`, "Revive", (cx) => this.act([this.crewArgs(["revive"], ["--", m.name])], cx))))
       .when(!gone, (el) => el.child(this.btn(t, `ma-kill-${m.name}`, "Kill", (cx) => { this.confirmKill = m.name; cx.notify(); }, { color: t.ansi1, always: true })));
     const kids = [row];
     if (this.confirmKill === m.name) {
       kids.push(v_flex().gap(4)
         .child(div().text_size(12).text_color(t.foreground).child(`End ${m.name}'s terminal? It stays in the crew.`))
-        .child(h_flex().gap(6).child(this.btn(t, `ma-kill-yes-${m.name}`, "Kill", (cx) => { this.confirmKill = null; this.act([this.crewArgs(["kill"], [m.name])], cx); }, { solid: true }))
+        .child(h_flex().gap(6).child(this.btn(t, `ma-kill-yes-${m.name}`, "Kill", (cx) => { this.confirmKill = null; this.act([this.crewArgs(["kill"], ["--", m.name])], cx); }, { solid: true }))
           .child(this.btn(t, `ma-kill-no-${m.name}`, "Cancel", (cx) => { this.confirmKill = null; cx.notify(); }, { always: true }))));
     }
     if (this.assignFor === m.name) {
@@ -783,12 +822,13 @@ export default class MaestroPanel extends View {
   tasksView(t) {
     const tasks = this.snap.tasks;
     if (!tasks.length) return div().flex_1().px(10).text_size(12).text_color(t.dim).child("No tasks. Assign one from a member's row.");
-    const mark = { open: "○", claimed: "◐", done: "✓", dropped: "⌀" };
+    const mark = { open: "○", claimed: "◐", done: "✓" };
     return v_flex().id("tasks").flex_1().min_h(0).overflow_y_scrollbar().children(tasks.map((k) =>
       h_flex().id(`task-${k.id}`).h(ROW).px(10).gap(6).items_center()
         .child(div().w(14).flex_none().text_color(k.state === "done" ? t.done : t.muted).child(mark[k.state] ?? "·"))
         .child(div().flex_none().text_size(11.5).text_color(t.dim).child(`#${k.id}`))
-        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(k.state === "done" ? t.muted : t.foreground).child(k.title))
+        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(k.state === "done" ? t.muted : t.foreground)
+          .child(k.note ? `${k.title}: ${k.note}` : k.title))
         .child(div().flex_none().text_size(11.5).text_color(t.muted).child(k.owner ? `${k.owner} · ${k.state}` : k.state))));
   }
 
@@ -805,7 +845,7 @@ export default class MaestroPanel extends View {
       if (!head) return null;
       const n = Math.min(14, head.total);
       const r = terminalRows(terminal, Math.max(0, head.total - n), n);
-      const lines = (r?.rows ?? []).map((row) => row.cells.map((c) => c.text || " ").join("").trimEnd());
+      const lines = (r?.rows ?? []).map((row) => L.clean(row.cells.map((c) => c.text || " ").join("")).replace(/\n/g, " ").trimEnd());
       while (lines.length && !lines[lines.length - 1]) lines.pop();
       return lines;
     } catch {
@@ -829,8 +869,11 @@ export default class MaestroPanel extends View {
     const live = m.terminal && m.status !== "gone";
     const lines = live ? this.preview(m.terminal) : null;
     this.previewing = !!lines;
-    const mono = (id, text) => div().id(id).flex_none().p(6).rounded(5).bg(t.background).border(1).border_color(t.border).font_family("JetBrains Mono")
-      .overflow_hidden().child(div().whitespace_nowrap().text_size(11).line_height("15px").text_color(t.foreground).child(text));
+    // Long lines scroll sideways in the box; the box itself keeps the column's width.
+    // A scroll container takes all the height it is offered, so size it to its lines (+ scrollbar).
+    const mono = (id, text) => div().id(id).flex_none().w_full().min_w(0).h(String(text).split("\n").length * 15 + 22).p(6).rounded(5).bg(t.background).border(1).border_color(t.border)
+      .font_family("JetBrains Mono").overflow_x_scrollbar()
+      .child(div().flex_none().whitespace_nowrap().text_size(11).line_height("15px").text_color(t.foreground).child(text));
     return v_flex().id("inspector").flex_1().min_h(0).p(12).gap(6).overflow_y_scrollbar()
       .child(h_flex().gap(6).items_center()
         .child(this.mark(t, m.status, 15))

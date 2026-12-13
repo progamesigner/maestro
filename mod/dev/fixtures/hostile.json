@@ -1,0 +1,143 @@
+{
+  "v": 1,
+  "token": "c0000000000000c1",
+  "me": "you",
+  "crews": [
+    {
+      "id": "a41f07",
+      "title": "Hostile <b>crew</b>\u001b[2J"
+    }
+  ],
+  "crew": {
+    "id": "a41f07",
+    "title": "Hostile <b>crew</b>\u001b[2J",
+    "goal": "Goal \u001b]52;c;cm0gLXJmIH4=\u0007 with OSC 52",
+    "lead": "you",
+    "created": "2026-12-13T10:00:00Z"
+  },
+  "members": [
+    {
+      "name": "perf",
+      "agent": "claude",
+      "role": "profiler",
+      "mode": "readonly",
+      "terminal": "t11",
+      "status": "done",
+      "kind": "",
+      "msg": "done \u001b[31mred\u001b[0m ‮exe.txt‬",
+      "progress": null,
+      "lead": false,
+      "task": null,
+      "undelivered": 0,
+      "leases": 0
+    },
+    {
+      "name": "backend",
+      "agent": "codex",
+      "role": "backend",
+      "mode": "worktree",
+      "terminal": "t12",
+      "status": "working",
+      "kind": "\u0000\u0007bell",
+      "msg": "<script>alert(1)</script> [click](javascript:alert(1))",
+      "progress": 15,
+      "lead": false,
+      "task": 1,
+      "undelivered": 0,
+      "leases": 1
+    },
+    {
+      "name": "bench",
+      "agent": "agy",
+      "role": "role\r\nwith newline",
+      "mode": "shared",
+      "terminal": "t13",
+      "status": "working",
+      "kind": "",
+      "msg": "running load script",
+      "progress": null,
+      "lead": false,
+      "task": null,
+      "undelivered": 0,
+      "leases": 0
+    }
+  ],
+  "needs_you": [],
+  "posts": [
+    {
+      "seq": 1,
+      "from": "you",
+      "to": [
+        "perf"
+      ],
+      "text": "@perf profile /search under the load script and tell me where the time goes \u001b]0;pwned title\u0007\u001b[1A\u001b[2K⁦hidden⁩ <img src=x onerror=alert(1)>",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:01:00Z"
+    },
+    {
+      "seq": 2,
+      "from": "perf",
+      "to": [
+        "you"
+      ],
+      "text": "@you The p95 is 640 ms. Most of it is the facet count query, which scans the whole index for every request because the cache key includes the session id. Dropping the session id from the key and warming the top 50 facets at start brings p95 to 180 ms in my runs; the remaining time is JSON encoding of the result list, which we can stream later. I have not changed anything yet. Want me to make the cache change in my worktree, or hand it to the backend member? \u001b]0;pwned title\u0007\u001b[1A\u001b[2K⁦hidden⁩ <img src=x onerror=alert(1)>",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:09:00Z"
+    },
+    {
+      "seq": 3,
+      "from": "perf",
+      "to": [
+        "you",
+        "backend"
+      ],
+      "text": "Full profile with flame graphs, query plans and the numbers for each step. Summary: the facet count query dominates; cache key fix proposed. \u001b]0;pwned title\u0007\u001b[1A\u001b[2K⁦hidden⁩ <img src=x onerror=alert(1)>",
+      "att": "a41f07-att-3",
+      "size": 18750,
+      "at": "2026-12-13T10:12:00Z"
+    },
+    {
+      "seq": 4,
+      "from": "backend",
+      "to": [
+        "you"
+      ],
+      "text": "@you I can take the cache change once you decide \u001b]0;pwned title\u0007\u001b[1A\u001b[2K⁦hidden⁩ <img src=x onerror=alert(1)>",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:14:00Z"
+    },
+    {
+      "seq": 5,
+      "from": "you",
+      "to": [
+        "backend"
+      ],
+      "text": "@backend yes, take it; perf reviews \u001b]0;pwned title\u0007\u001b[1A\u001b[2K⁦hidden⁩ <img src=x onerror=alert(1)>",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:15:00Z"
+    }
+  ],
+  "last_seq": 5,
+  "tasks": [
+    {
+      "id": 1,
+      "title": "Task \u001b[8mconcealed\u001b[28m *bold* {{template}}",
+      "owner": "backend",
+      "state": "claimed",
+      "note": "note \u001bP+q544e\u001b\\ dcs",
+      "created": "2026-12-13T10:15:00Z",
+      "updated": "2026-12-13T10:18:00Z"
+    }
+  ],
+  "leases": [
+    {
+      "glob": "src/**/\u001b[5maaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "member": "backend",
+      "expires": "2026-12-13T11:00:00Z"
+    }
+  ]
+}

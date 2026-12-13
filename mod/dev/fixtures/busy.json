@@ -291,6 +291,7 @@
       "title": "Plan the cart work",
       "owner": "pm",
       "state": "claimed",
+      "note": "",
       "created": "2026-12-13T10:01:00Z",
       "updated": "2026-12-13T10:04:00Z"
     },
@@ -299,6 +300,7 @@
       "title": "Build the cart reducer",
       "owner": "engineer",
       "state": "claimed",
+      "note": "",
       "created": "2026-12-13T10:02:00Z",
       "updated": "2026-12-13T10:05:00Z"
     },
@@ -307,6 +309,7 @@
       "title": "Empty and error states",
       "owner": "",
       "state": "open",
+      "note": "",
       "created": "2026-12-13T10:03:00Z",
       "updated": "2026-12-13T10:06:00Z"
     },
@@ -315,6 +318,7 @@
       "title": "Test the cart",
       "owner": "qa",
       "state": "claimed",
+      "note": "",
       "created": "2026-12-13T10:24:00Z",
       "updated": "2026-12-13T10:27:00Z"
     },
@@ -323,6 +327,7 @@
       "title": "Review #12",
       "owner": "reviewer",
       "state": "done",
+      "note": "two nits, nothing blocking",
       "created": "2026-12-13T10:25:00Z",
       "updated": "2026-12-13T10:28:00Z"
     }
