@@ -67,7 +67,7 @@ func (r *runner) spawnMember(c *crew.Crew, m *crew.Member, cwd string) error {
 		}
 		return err
 	}
-	fmt.Fprintf(r.Stdout, "%s joined crew %s: %s runs in %s, %s mode in %s.\n", m.Name, c.ID, m.Agent, m.Terminal, m.Mode, m.Cwd)
+	fmt.Fprintf(r.Stdout, "%s joined crew %s: %s runs in %s, %s mode in %s.\n", m.Name, c.ID, crew.Flat(m.Agent), m.Terminal, m.Mode, crew.Flat(m.Cwd))
 	return nil
 }
 
@@ -127,10 +127,10 @@ func (r *runner) kill(args []string) error {
 		return err
 	}
 	if m.Cwd == "" {
-		fmt.Fprintf(r.Stdout, "Ended %s (%s). It stays in the crew; restart its agent yourself.\n", m.Name, m.Terminal)
+		fmt.Fprintf(r.Stdout, "Ended %s (%s). It stays in the crew; restart its agent yourself.\n", m.Name, crew.Flat(m.Terminal))
 		return nil
 	}
-	fmt.Fprintf(r.Stdout, "Ended %s (%s). It stays in the crew; start it again with baton revive %s.\n", m.Name, m.Terminal, m.Name)
+	fmt.Fprintf(r.Stdout, "Ended %s (%s). It stays in the crew; start it again with baton revive %s.\n", m.Name, crew.Flat(m.Terminal), m.Name)
 	return nil
 }
 
@@ -188,10 +188,10 @@ func (r *runner) remove(args []string) error {
 		if err := r.core.Label(r.ctx, m.Terminal, map[string]string{crew.LabelCrew: "", crew.LabelMember: "", crew.LabelRole: ""}); err != nil {
 			fmt.Fprintf(r.Stderr, "baton: could not unlabel %s: %v\n", m.Terminal, err)
 		}
-		fmt.Fprintf(r.Stdout, "Its terminal %s keeps running: baton did not start it, so baton does not end it. End it yourself with hc kill %s.\n", m.Terminal, m.Terminal)
+		fmt.Fprintf(r.Stdout, "Its terminal %s keeps running: baton did not start it, so baton does not end it. End it yourself with hc kill %s.\n", crew.Flat(m.Terminal), crew.Flat(m.Terminal))
 	}
 	if m.Mode == crew.Worktree && m.Cwd != "" {
-		fmt.Fprintf(r.Stdout, "Its worktree stays at %s on branch %s.\n", m.Cwd, crew.Branch(c.ID, m.Name))
+		fmt.Fprintf(r.Stdout, "Its worktree stays at %s on branch %s.\n", crew.Flat(m.Cwd), crew.Branch(c.ID, m.Name))
 	}
 	return nil
 }

@@ -134,7 +134,7 @@ func (r *runner) courier(args []string) error {
 		return err
 	}
 	r.pollHub()
-	fmt.Fprintf(r.Stdout, "Courier for crew %s (%s). It delivers posts when members are idle or done; Ctrl-C stops it.\n", c.ID, c.Title)
+	fmt.Fprintf(r.Stdout, "Courier for crew %s (%s). It delivers posts when members are idle or done; Ctrl-C stops it.\n", c.ID, crew.Flat(c.Title))
 	failed := map[string]string{} // the last error logged for each member, so a gone terminal is not logged every sweep
 	err = r.st.Courier(r.ctx, r.core, c.ID, courierSweep, func(d crew.Delivery) {
 		stamp := r.now().Local().Format("15:04:05")
@@ -142,11 +142,11 @@ func (r *runner) courier(args []string) error {
 		case d.Err != nil:
 			if msg := d.Err.Error(); failed[d.Member] != msg {
 				failed[d.Member] = msg
-				fmt.Fprintf(r.Stdout, "%s  %s: %s\n", stamp, orName(d.Member), msg)
+				fmt.Fprintf(r.Stdout, "%s  %s: %s\n", stamp, crew.Flat(orName(d.Member)), crew.Flat(msg))
 			}
 		case d.Posts > 0:
 			delete(failed, d.Member)
-			fmt.Fprintf(r.Stdout, "%s  delivered %d post(s) to %s\n", stamp, d.Posts, d.Member)
+			fmt.Fprintf(r.Stdout, "%s  delivered %d post(s) to %s\n", stamp, d.Posts, crew.Flat(d.Member))
 		default:
 			delete(failed, d.Member)
 		}

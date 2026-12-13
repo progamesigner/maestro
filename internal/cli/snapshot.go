@@ -30,18 +30,18 @@ func (r *runner) snapshot(args []string) error {
 		fmt.Fprintln(r.Stdout, "No crew is open; start one with baton init.")
 		return nil
 	}
-	fmt.Fprintf(r.Stdout, "%s (crew %s), led by %s\n", snap.Crew.Title, snap.Crew.ID, snap.Crew.Lead)
+	fmt.Fprintf(r.Stdout, "%s (crew %s), led by %s\n", crew.Flat(snap.Crew.Title), crew.Flat(snap.Crew.ID), crew.Flat(snap.Crew.Lead))
 	if len(snap.NeedsYou) == 0 {
 		fmt.Fprintln(r.Stdout, "Nothing needs you.")
 	} else {
 		fmt.Fprintf(r.Stdout, "Needs you (%d):\n", len(snap.NeedsYou))
 		for _, n := range snap.NeedsYou {
-			fmt.Fprintln(r.Stdout, "  "+needLine(n))
+			fmt.Fprintln(r.Stdout, "  "+crew.Flat(needLine(n)))
 		}
 	}
 	var st []string
 	for _, m := range snap.Members {
-		st = append(st, m.Name+" "+orDash(m.Status))
+		st = append(st, crew.Flat(m.Name)+" "+orDash(m.Status))
 	}
 	fmt.Fprintf(r.Stdout, "Members: %s\n", strings.Join(st, ", "))
 	open := 0

@@ -158,4 +158,5 @@ Rules:
 - `tasks` lists every task in id order. `state` is `open`, `claimed` or `done`; `owner` is `""` while a task is open. `note` is what came of it, given with `baton task done N --note TEXT`, and `""` when there is none.
 - `token` changes whenever the index, the crew document, the log, the delivery cursors or any member's status record (word, kind, msg, progress) changes.
 - Times are RFC 3339 in UTC.
+- Text fields are stored as given by the core, so a document written with `hc doc set` can hold anything. baton drops control and format characters on entry, but it keeps variation selectors (U+FE00–FE0F, U+E0100–E01EF) and invisible letters such as U+3164. The panel should escape what it shows and not trust that a field is a single line.
 - Posts may carry `op` and tasks `op` and `last_op`: internal keys that let the hub recognize a retried op from a remote member's outbox. The panel ignores them.

@@ -32,7 +32,7 @@ func (r *runner) close(args []string) error {
 	if c, err = r.st.Close(r.ctx, c.ID, me); err != nil {
 		return err
 	}
-	fmt.Fprintf(r.Stdout, "Crew %s (%s) is closed.\n", c.ID, c.Title)
+	fmt.Fprintf(r.Stdout, "Crew %s (%s) is closed.\n", c.ID, crew.Flat(c.Title))
 
 	members := map[string]bool{}
 	var running []string
@@ -43,7 +43,7 @@ func (r *runner) close(args []string) error {
 		}
 		members[m.Terminal] = true
 		if t, err := r.core.Get(r.ctx, m.Terminal); err == nil && t.State != "finished" {
-			running = append(running, fmt.Sprintf("%s (%s)", n, m.Terminal))
+			running = append(running, crew.Flat(fmt.Sprintf("%s (%s)", n, m.Terminal)))
 		}
 	}
 	if *cleanup {
@@ -64,7 +64,7 @@ func (r *runner) close(args []string) error {
 		if cmds := r.worktreeRemovals(c); len(cmds) > 0 {
 			fmt.Fprintln(r.Stdout, "Worktrees members used; remove each once its work is merged or saved:")
 			for _, cmd := range cmds {
-				fmt.Fprintln(r.Stdout, "  "+cmd)
+				fmt.Fprintln(r.Stdout, "  "+crew.Flat(cmd))
 			}
 		}
 	}
@@ -89,7 +89,7 @@ func (r *runner) worktreeRemovals(c *crew.Crew) []string {
 			if err != nil {
 				why = fmt.Sprintf("terminal %s is gone", m.Terminal)
 			}
-			fmt.Fprintf(r.Stdout, "Could not find the worktree of %s (%s); check it by hand.\n", n, why)
+			fmt.Fprintf(r.Stdout, "Could not find the worktree of %s (%s); check it by hand.\n", crew.Flat(n), crew.Flat(why))
 			continue
 		}
 		cmd, ok := r.linkedWorktree(t)

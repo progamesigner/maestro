@@ -155,7 +155,7 @@ func (r *runner) report(err error) int {
 	if errors.Is(err, flag.ErrHelp) {
 		return 0
 	}
-	fmt.Fprintln(r.Stderr, "baton:", err)
+	fmt.Fprintln(r.Stderr, "baton:", crew.Flat(err.Error())) // errors can quote stored fields
 	if ee, ok := errors.AsType[exitError](err); ok {
 		return ee.code
 	}
@@ -281,7 +281,7 @@ func (r *runner) init(args []string) error {
 			fmt.Fprintln(r.Stderr, "baton: could not label your terminal:", err)
 		}
 	}
-	fmt.Fprintf(r.Stdout, "Crew %s (%s) started; %s leads it.\n", c.ID, c.Title, c.Lead)
+	fmt.Fprintf(r.Stdout, "Crew %s (%s) started; %s leads it.\n", c.ID, crew.Flat(c.Title), crew.Flat(c.Lead))
 	if !*noCourier {
 		r.launchCourier(c.ID)
 	}
@@ -418,13 +418,13 @@ func (r *runner) read(args []string) error {
 			p.Text, p.Att = full, ""
 			return json.NewEncoder(r.Stdout).Encode(p)
 		}
-		from := p.From
+		from := crew.Flat(p.From)
 		if p.Via != "" {
-			from += " via " + p.Via
+			from += " via " + crew.Flat(p.Via)
 		}
 		// Every body line is prefixed, so none passes for a post of its own.
 		body := crew.Continuation + strings.ReplaceAll(crew.Clean(full), "\n", "\n"+crew.Continuation)
-		fmt.Fprintf(r.Stdout, "#%d from %s to %s, %s\n\n%s\n", p.Seq, from, strings.Join(p.To, ", "), p.At.Local().Format("15:04"), body)
+		fmt.Fprintf(r.Stdout, "#%d from %s to %s, %s\n\n%s\n", p.Seq, from, crew.Flat(strings.Join(p.To, ", ")), p.At.Local().Format("15:04"), body)
 		return nil
 	}
 	posts, err := r.st.Posts(r.ctx, c, *since)
@@ -459,9 +459,9 @@ func (r *runner) status(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(r.Stdout, "%s (crew %s), led by %s\n", c.Title, c.ID, c.Lead)
+	fmt.Fprintf(r.Stdout, "%s (crew %s), led by %s\n", crew.Flat(c.Title), crew.Flat(c.ID), crew.Flat(c.Lead))
 	if c.Goal != "" {
-		fmt.Fprintf(r.Stdout, "Goal: %s\n", c.Goal)
+		fmt.Fprintf(r.Stdout, "Goal: %s\n", crew.Flat(c.Goal))
 	}
 	tw := tabwriter.NewWriter(r.Stdout, 0, 0, 2, ' ', 0)
 	for _, n := range c.MemberNames() {
@@ -474,13 +474,13 @@ func (r *runner) status(args []string) error {
 				st = orDash(s)
 			}
 		}
-		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\t%s\n", n, orDash(m.Agent), orDash(m.Role), m.Mode, orDash(m.Terminal), st)
+		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\t%s\n", crew.Flat(n), orDash(m.Agent), orDash(m.Role), crew.Flat(m.Mode), orDash(m.Terminal), orDash(st))
 	}
 	tw.Flush()
 	if live := c.Live(r.now()); len(live) > 0 {
 		fmt.Fprintln(r.Stdout, "Leases:")
 		for _, l := range live {
-			fmt.Fprintf(tw, "  %s\t%s\tuntil %s\n", l.Glob, l.Member, l.Expires.Local().Format("15:04"))
+			fmt.Fprintf(tw, "  %s\t%s\tuntil %s\n", crew.Flat(l.Glob), crew.Flat(l.Member), l.Expires.Local().Format("15:04"))
 		}
 		tw.Flush()
 	}
@@ -488,8 +488,9 @@ func (r *runner) status(args []string) error {
 	return nil
 }
 
+// orDash flattens a stored field for a table cell, or gives "-" for an empty one.
 func orDash(s string) string {
-	if s == "" {
+	if s = crew.Flat(s); s == "" {
 		return "-"
 	}
 	return s
@@ -523,7 +524,7 @@ func (r *runner) pass(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(r.Stdout, "%s now leads crew %s.\n", c.Lead, c.ID)
+	fmt.Fprintf(r.Stdout, "%s now leads crew %s.\n", crew.Flat(c.Lead), c.ID)
 	if c.Lead != crew.You {
 		p, err := r.st.PostVia(r.ctx, c, me, r.Getenv("HC_TERMINAL_ID"), "@"+c.Lead+" You lead this crew now. Run baton status and baton read to catch up.")
 		if err == nil {
@@ -555,7 +556,7 @@ func (r *runner) lease(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(r.Stdout, "%s holds %s until %s.\n", l.Member, l.Glob, l.Expires.Local().Format("15:04"))
+	fmt.Fprintf(r.Stdout, "%s holds %s until %s.\n", crew.Flat(l.Member), crew.Flat(l.Glob), l.Expires.Local().Format("15:04"))
 	return nil
 }
 

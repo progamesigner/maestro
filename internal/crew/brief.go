@@ -8,7 +8,15 @@ import (
 // Brief is a spawned member's first message: its whole onboarding to the crew.
 func Brief(c *Crew, m *Member) string {
 	var b strings.Builder
-	line := func(format string, a ...any) { fmt.Fprintf(&b, format+"\n", a...) }
+	// Every value is a stored field, so each is flattened to stay on its own line.
+	line := func(format string, a ...any) {
+		for i, v := range a {
+			if s, ok := v.(string); ok {
+				a[i] = Flat(s)
+			}
+		}
+		fmt.Fprintf(&b, format+"\n", a...)
+	}
 	role := m.Role
 	if role == "" {
 		role = "a member"
@@ -58,5 +66,5 @@ func Brief(c *Crew, m *Member) string {
 // RestartBrief is the first message of a revived member.
 func RestartBrief(c *Crew, m *Member) string {
 	return fmt.Sprintf("You are %s in the Maestro crew %q (crew %s). Your terminal was restarted. "+
-		"Run baton read --me to catch up, then carry on; baton status shows the crew.", m.Name, c.Title, c.ID)
+		"Run baton read --me to catch up, then carry on; baton status shows the crew.", Flat(m.Name), Flat(c.Title), Flat(c.ID))
 }

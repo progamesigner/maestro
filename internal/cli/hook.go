@@ -212,10 +212,10 @@ func (r *runner) leaseCheck(args []string) int {
 	holders := map[string]bool{}
 	var at []string
 	for _, cf := range res.conflicts {
-		fmt.Fprintf(r.Stderr, "  %s  (%s holds %s until %s)\n", cf.Path, cf.Lease.Member, cf.Lease.Glob, cf.Lease.Expires.Local().Format("15:04"))
+		fmt.Fprintf(r.Stderr, "  %s  (%s holds %s until %s)\n", crew.Flat(cf.Path), crew.Flat(cf.Lease.Member), crew.Flat(cf.Lease.Glob), cf.Lease.Expires.Local().Format("15:04"))
 		if !holders[cf.Lease.Member] {
 			holders[cf.Lease.Member] = true
-			at = append(at, "@"+cf.Lease.Member)
+			at = append(at, "@"+crew.Flat(cf.Lease.Member))
 		}
 	}
 	ask := fmt.Sprintf("baton cue \"%s may I take these files?\"", strings.Join(at, " "))

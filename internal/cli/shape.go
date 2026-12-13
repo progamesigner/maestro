@@ -104,7 +104,7 @@ func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) erro
 			return r.abandon(c, started, m.Name, err)
 		}
 	}
-	fmt.Fprintf(r.Stdout, "Crew %s (%s) started as a %s; %s leads it.\n", c.ID, c.Title, *o.name, lead)
+	fmt.Fprintf(r.Stdout, "Crew %s (%s) started as a %s; %s leads it.\n", c.ID, crew.Flat(c.Title), *o.name, lead)
 	if !noCourier {
 		r.launchCourier(c.ID)
 	}
