@@ -23,7 +23,7 @@ type Env struct {
 	Getenv     func(string) string
 	Stdout     io.Writer
 	Stderr     io.Writer
-	Dial       func(ctx context.Context, on string) (hc.Core, func(), error)
+	Dial       func(ctx context.Context, on string) (hc.Full, func(), error)
 	Git        func(ctx context.Context, args ...string) (string, error)
 	Executable string
 	Now        func() time.Time
@@ -33,13 +33,13 @@ type Env struct {
 func System(getenv func(string) string, stdout, stderr io.Writer, executable string) Env {
 	return Env{
 		Getenv: getenv, Stdout: stdout, Stderr: stderr, Executable: executable, Now: time.Now,
-		Dial: func(ctx context.Context, on string) (hc.Core, func(), error) {
+		Dial: func(ctx context.Context, on string) (hc.Full, func(), error) {
 			bin := getenv("BATON_HC")
 			c, err := hc.Dial(ctx, bin, on)
 			if err != nil {
 				return nil, nil, err
 			}
-			return c, func() { c.Close() }, nil
+			return hc.Conn{Client: c, Subscriber: hc.Subscriber{Bin: bin}}, func() { c.Close() }, nil
 		},
 		Git: func(ctx context.Context, args ...string) (string, error) {
 			out, err := exec.CommandContext(ctx, "git", args...).Output()
@@ -73,8 +73,21 @@ then the only open crew. MAESTRO_HUB sends everything to the core on that machin
 type runner struct {
 	Env
 	ctx  context.Context
-	core hc.Core
+	core hc.Full
 	st   *crew.Store
+}
+
+// commands maps each command that needs a core to its implementation. Files add theirs in init.
+var commands = map[string]func(r *runner, args []string) error{
+	"init":    (*runner).init,
+	"add":     (*runner).add,
+	"cue":     func(r *runner, a []string) error { return r.cue(a, "") },
+	"tutti":   func(r *runner, a []string) error { return r.cue(a, "@all ") },
+	"read":    (*runner).read,
+	"status":  (*runner).status,
+	"pass":    (*runner).pass,
+	"lease":   (*runner).lease,
+	"unlease": (*runner).unlease,
 }
 
 // Run executes one baton command and returns its exit code.
@@ -91,6 +104,11 @@ func Run(ctx context.Context, e Env, args []string) int {
 	if cmd == "lease" && len(rest) > 0 && rest[0] == "check" {
 		return r.leaseCheck(rest[1:])
 	}
+	run, ok := commands[cmd]
+	if !ok {
+		fmt.Fprintf(e.Stderr, "baton: unknown command %q\n\n%s", cmd, usage)
+		return 2
+	}
 	core, closeCore, err := e.Dial(ctx, e.Getenv("MAESTRO_HUB"))
 	if err != nil {
 		return r.report(err)
@@ -98,31 +116,7 @@ func Run(ctx context.Context, e Env, args []string) int {
 	defer closeCore()
 	r.core = core
 	r.st = &crew.Store{Core: core, Now: e.Now}
-	var run func([]string) error
-	switch cmd {
-	case "init":
-		run = r.init
-	case "add":
-		run = r.add
-	case "cue":
-		run = func(a []string) error { return r.cue(a, "") }
-	case "tutti":
-		run = func(a []string) error { return r.cue(a, "@all ") }
-	case "read":
-		run = r.read
-	case "status":
-		run = r.status
-	case "pass":
-		run = r.pass
-	case "lease":
-		run = r.lease
-	case "unlease":
-		run = r.unlease
-	default:
-		fmt.Fprintf(e.Stderr, "baton: unknown command %q\n\n%s", cmd, usage)
-		return 2
-	}
-	return r.report(run(rest))
+	return r.report(run(r, rest))
 }
 
 func (r *runner) report(err error) int {
@@ -200,6 +194,11 @@ func (r *runner) init(args []string) error {
 	if err != nil {
 		return err
 	}
+	if first != nil {
+		if err := crew.Bind(r.ctx, r.core, c.ID, c.Members[first.Name]); err != nil {
+			fmt.Fprintln(r.Stderr, "baton: could not label your terminal:", err)
+		}
+	}
 	fmt.Fprintf(r.Stdout, "Crew %s (%s) started; %s leads it.\n", c.ID, c.Title, c.Lead)
 	fmt.Fprintf(r.Stdout, "Add members with: baton add NAME --agent claude --terminal t7\n")
 	return nil
@@ -225,6 +224,9 @@ func (r *runner) add(args []string) error {
 	c, err = r.st.Add(r.ctx, c.ID, crew.Member{Name: pos[0], Agent: *agent, Role: *role, Mode: *mode, Terminal: *terminal})
 	if err != nil {
 		return err
+	}
+	if err := crew.Bind(r.ctx, r.core, c.ID, c.Members[pos[0]]); err != nil {
+		fmt.Fprintf(r.Stderr, "baton: could not label %s: %v\n", *terminal, err)
 	}
 	fmt.Fprintf(r.Stdout, "%s joined crew %s.\n", pos[0], c.ID)
 	return nil

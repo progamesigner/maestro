@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/progamesigner/maestro/internal/crew"
 	"github.com/progamesigner/maestro/internal/hc"
 	"github.com/progamesigner/maestro/internal/hctest"
 )
@@ -33,7 +34,7 @@ func (h *harness) run(args ...string) (string, string, int) {
 		Getenv: func(k string) string { return h.env[k] },
 		Stdout: &out, Stderr: &errb, Executable: "/opt/maestro/bin/baton",
 		Now:  func() time.Time { return time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC) },
-		Dial: func(context.Context, string) (hc.Core, func(), error) { return h.core, func() {}, nil },
+		Dial: func(context.Context, string) (hc.Full, func(), error) { return h.core, func() {}, nil },
 		Git: func(ctx context.Context, args ...string) (string, error) {
 			cmd := exec.CommandContext(ctx, "git", args...)
 			cmd.Dir = h.dir
@@ -67,11 +68,13 @@ func (h *harness) git(args ...string) {
 // crew starts a crew led by pm at t1, with engineer at t2.
 func (h *harness) crew() string {
 	h.env["HC_TERMINAL_ID"] = "t1"
+	h.core.AddTerminal("t1", nil)
 	out := h.ok("init", "--title", "Checkout", "--lead-self", "--name", "pm", "--agent", "claude")
 	id := regexp.MustCompile(`Crew ([a-z0-9]{6})`).FindStringSubmatch(out)
 	if id == nil {
 		h.t.Fatalf("init said %q", out)
 	}
+	h.core.AddTerminal("t2", nil)
 	h.ok("add", "engineer", "--agent", "codex", "--terminal", "t2")
 	h.core.Statuses = map[string]string{"t1": "working", "t2": "idle"}
 	return id[1]
@@ -100,6 +103,37 @@ func TestCueReadAndStatus(t *testing.T) {
 		if !strings.Contains(st, want) {
 			t.Errorf("status lacks %q:\n%s", want, st)
 		}
+	}
+}
+
+func TestJoiningLabelsTheTerminal(t *testing.T) {
+	h := newHarness(t)
+	id := h.crew()
+	for _, term := range []string{"t1", "t2"} {
+		got, _ := h.core.Get(context.Background(), term)
+		if got.Labels["maestro.crew"] != id || got.Labels["maestro.member"] == "" {
+			t.Errorf("%s labels = %v", term, got.Labels)
+		}
+	}
+}
+
+func TestTokenMovesWithStatusAndPosts(t *testing.T) {
+	h := newHarness(t)
+	id := h.crew()
+	st := &crew.Store{Core: h.core}
+	ctx := context.Background()
+	c, _ := st.Load(ctx, id)
+	a, _ := st.Token(ctx, c)
+	h.core.SetStatus("t2", "working")
+	b, _ := st.Token(ctx, c)
+	h.ok("cue", "@engineer hi")
+	c2, _ := st.Load(ctx, id)
+	d, _ := st.Token(ctx, c2)
+	if a == b || b == d || a == "" {
+		t.Fatalf("tokens %s %s %s", a, b, d)
+	}
+	if again, _ := st.Token(ctx, c2); again != d {
+		t.Fatal("token changed with nothing else changing")
 	}
 }
 

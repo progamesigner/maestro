@@ -25,10 +25,21 @@ type Core struct {
 	Sent     []Sent
 	// BeforeSet runs before each DocSet, outside the lock, so a test can write in between.
 	BeforeSet func(name string)
+	// Runs lists the programs started with Run, in order.
+	Runs []Started
+	// Screens is what Read returns for a terminal, before the texts sent to it.
+	Screens map[string]string
+	// ExecFunc answers Exec.
+	ExecFunc func(ctx context.Context, spec hc.ExecSpec) (hc.ExecResult, error)
+
+	terms map[string]*hc.Terminal
+	subs  []*sub
+	seq   uint64
+	next  int
 }
 
 func New() *Core {
-	return &Core{docs: map[string]json.RawMessage{}, versions: map[string]uint64{}, Statuses: map[string]string{}}
+	return &Core{docs: map[string]json.RawMessage{}, versions: map[string]uint64{}, Statuses: map[string]string{}, Screens: map[string]string{}}
 }
 
 func (c *Core) DocGet(_ context.Context, name string) (hc.Doc, error) {
@@ -55,7 +66,12 @@ func (c *Core) DocSet(_ context.Context, name string, value any, version uint64)
 	}
 	c.docs[name] = b
 	c.versions[name]++
-	return c.versions[name], nil
+	v := c.versions[name]
+	c.mu.Unlock()
+	data, _ := json.Marshal(map[string]any{"name": name, "version": v})
+	c.emit(hc.Event{Type: "doc", Data: data}, nil)
+	c.mu.Lock() // the deferred Unlock still runs
+	return v, nil
 }
 
 func (c *Core) Status(_ context.Context, terminal string) (string, error) {
