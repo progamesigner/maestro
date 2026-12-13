@@ -316,3 +316,81 @@ func TestSlowSendKeepsTheMember(t *testing.T) {
 		t.Fatalf("holder = %+v, sent = %q; want #1 then #2, each once", a, sent)
 	}
 }
+
+// TestNothingNewWritesNothing: the courier tries every member on every sweep and event. An attempt that finds
+// nothing to deliver must not write the cursor document, since every write wakes each panel.
+func TestNothingNewWritesNothing(t *testing.T) {
+	s, core, c := newCrew(t)
+	ctx := context.Background()
+	s.Post(ctx, c, "pm", "@engineer one")
+	s.Deliver(ctx, c, "engineer")
+	before, _ := core.DocGet(ctx, cursorDoc(c.ID))
+	for range 10 {
+		for _, m := range []string{"pm", "engineer", "qa"} {
+			if d := s.Deliver(ctx, c, m); d.Posts != 0 || d.Err != nil {
+				t.Fatalf("%s: %+v", m, d)
+			}
+		}
+	}
+	if after, _ := core.DocGet(ctx, cursorDoc(c.ID)); after.Version != before.Version {
+		t.Fatalf("idle attempts moved the cursor document from version %d to %d", before.Version, after.Version)
+	}
+	if d := s.Deliver(ctx, c, "engineer"); d.Cursor != 1 {
+		t.Fatalf("an attempt with nothing new reports cursor %d, want 1", d.Cursor)
+	}
+}
+
+// TestTakeoverKeepsTheRequestToLookAgain: a writer asked a crashed holder to read the log again. Whoever takes
+// the expired claim over inherits that request.
+func TestTakeoverKeepsTheRequestToLookAgain(t *testing.T) {
+	s, core, c := newCrew(t)
+	ctx := context.Background()
+	s.Post(ctx, c, "pm", "@engineer one")
+	stale := cursorState{At: map[string]int{}, Claims: map[string]claim{"engineer": {Holder: "crashed", Until: t0.Add(-time.Second), More: true}}}
+	if _, err := core.DocSet(ctx, cursorDoc(c.ID), stale, 0); err != nil {
+		t.Fatal(err)
+	}
+	var during claim
+	core.BeforeSend = func(string, string) {
+		var cur cursorState
+		json.Unmarshal([]byte(core.Doc(cursorDoc(c.ID))), &cur)
+		during = cur.Claims["engineer"]
+	}
+	if d := s.Deliver(ctx, c, "engineer"); d.Posts != 1 {
+		t.Fatalf("delivery = %+v", d)
+	}
+	if during.Holder == "crashed" || !during.More {
+		t.Fatalf("claim while sending = %+v, want ours with the request to look again", during)
+	}
+}
+
+// TestCommitAfterCtrlCSurvivesAConflict: baton is stopped while its send is in flight, and a courier writes
+// the shared cursor document at the same moment. The send went in, so the cursor must still move past it.
+func TestCommitAfterCtrlCSurvivesAConflict(t *testing.T) {
+	s, core, c := newCrew(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	s.Post(ctx, c, "pm", "@engineer one")
+	sent, raced := false, false
+	core.BeforeSend = func(string, string) { sent = true; cancel() }
+	core.BeforeSet = func(name string) {
+		if name != cursorDoc(c.ID) || !sent || raced {
+			return
+		}
+		raced = true
+		update(context.Background(), core, name, func(cur *cursorState, _ bool) error {
+			if cur.At == nil {
+				cur.At = map[string]int{}
+			}
+			cur.At["qa"] = 0
+			return nil
+		})
+	}
+	d := s.Deliver(ctx, c, "engineer")
+	core.BeforeSet = nil
+	if !raced || d.Posts != 1 || d.Cursor != 1 {
+		t.Fatalf("raced %v, delivery = %+v; want the cursor moved past the typed post", raced, d)
+	}
+	if !unclaimed(core, c.ID) {
+		t.Fatal("the claim was not released")
+	}
+}

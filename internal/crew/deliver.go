@@ -31,7 +31,8 @@ const longestSend = 65 * time.Second
 
 // claimFor is how long a deliverer holds a member; a claim held longer is taken to be a crashed deliverer's.
 // It must outlast the longest send, or a second deliverer types the same posts while the first still waits.
-// Deliver renews it before each send.
+// Deliver renews it before each send. Writers compare Until with their own clocks, so a machine whose clock
+// runs more than claimFor-longestSend (55 s) ahead could take over during a long send.
 const claimFor = 2 * time.Minute
 
 // cursorState is the cursor document: how far delivery has got for each member, and who is typing into whom.
@@ -125,6 +126,11 @@ func (s *Store) Deliver(ctx context.Context, c *Crew, name string) Delivery {
 				lines = append(lines, p.Line())
 			}
 		}
+		if !held && last == from {
+			// Nothing new: write nothing, since every write wakes each panel. A later post brings its own Notify.
+			d.Cursor = from
+			return d
+		}
 		cur, err := update(ctx, s.Core, cursorDoc(c.ID), func(cur *cursorState, _ bool) error {
 			d.Busy = false
 			now := s.now()
@@ -139,7 +145,7 @@ func (s *Store) Deliver(ctx context.Context, c *Crew, name string) Delivery {
 				cur.setClaim(name, cl)
 				return nil
 			}
-			cur.setClaim(name, claim{Holder: me, Until: now.Add(claimFor), More: mine && cl.More})
+			cur.setClaim(name, claim{Holder: me, Until: now.Add(claimFor), More: claimed && cl.More}) // a takeover keeps the request
 			return nil
 		})
 		if err != nil && !errors.Is(err, errStop) {
@@ -171,7 +177,7 @@ func (s *Store) Deliver(ctx context.Context, c *Crew, name string) Delivery {
 			}
 			d.Posts += len(lines)
 		}
-		cur, err = update(ctx, s.Core, cursorDoc(c.ID), func(cur *cursorState, _ bool) error {
+		cur, err = s.commit(ctx, c.ID, func(cur *cursorState, _ bool) error {
 			if cur.Claims[name].Holder != me {
 				return errStop // our claim ran out and someone took over
 			}
@@ -237,11 +243,16 @@ func (s *Store) letGo(ctx context.Context, id, name, holder string) (bool, error
 // holderID names one Deliver call in its claims. Unlike randomHex, tests never replace it.
 func holderID() string { return rand.Text() }
 
-// release drops holder's claim on a member, if it still has one. It runs even after ctx ends.
-func (s *Store) release(ctx context.Context, id, name, holder string) {
+// commit writes the cursor document even after ctx ends: the text has gone in, so the cursor must move past it.
+func (s *Store) commit(ctx context.Context, id string, fn func(*cursorState, bool) error) (cursorState, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	update(ctx, s.Core, cursorDoc(id), func(cur *cursorState, _ bool) error {
+	return update(ctx, s.Core, cursorDoc(id), fn)
+}
+
+// release drops holder's claim on a member, if it still has one. It runs even after ctx ends.
+func (s *Store) release(ctx context.Context, id, name, holder string) {
+	s.commit(ctx, id, func(cur *cursorState, _ bool) error {
 		if cur.Claims[name].Holder != holder {
 			return errStop
 		}
