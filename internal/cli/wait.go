@@ -181,6 +181,19 @@ func (r *runner) startCourier(id string) (hc.Terminal, error) {
 	return r.core.Run(r.ctx, spec)
 }
 
+// launchCourier starts a crew's courier and says where it runs, or how to start it by hand.
+func (r *runner) launchCourier(id string) {
+	if hub := r.Getenv("MAESTRO_HUB"); hub != "" {
+		fmt.Fprintf(r.Stdout, "No courier started: the crew lives on %s. Run this there:\n  %s\n", hub, r.courierCommand(id))
+		return
+	}
+	if t, err := r.startCourier(id); err != nil {
+		fmt.Fprintf(r.Stderr, "baton: could not start the courier: %v\nStart it with: %s\n", err, r.courierCommand(id))
+	} else {
+		fmt.Fprintf(r.Stdout, "Its courier runs in %s.\n", t.Address)
+	}
+}
+
 // courierCommand is how a person starts a crew's courier by hand.
 func (r *runner) courierCommand(id string) string {
 	return strings.Join([]string{"hc run --bg --outlive-parent --name", crew.CourierName(id),

@@ -19,7 +19,13 @@ func init() {
 }
 
 // spawn prepares the member's folder, starts its agent with the brief, and adds it to the crew.
-func (r *runner) spawn(c *crew.Crew, m crew.Member, cwd string) error {
+// It returns the member as added, with its terminal.
+func (r *runner) spawn(c *crew.Crew, m crew.Member, cwd string) (crew.Member, error) {
+	err := r.spawnMember(c, &m, cwd)
+	return m, err
+}
+
+func (r *runner) spawnMember(c *crew.Crew, m *crew.Member, cwd string) error {
 	if _, err := crew.AgentArgv(m.Agent, m.Model, ""); err != nil {
 		return err
 	}
@@ -43,16 +49,16 @@ func (r *runner) spawn(c *crew.Crew, m crew.Member, cwd string) error {
 		}
 		cwd = abs
 	}
-	if err := crew.Prepare(r.ctx, r.core, c.ID, &m, cwd); err != nil {
+	if err := crew.Prepare(r.ctx, r.core, c.ID, m, cwd); err != nil {
 		return err
 	}
-	if err := crew.Start(r.ctx, r.core, c.ID, &m, r.Getenv("MAESTRO_HUB"), crew.Brief(c, &m)); err != nil {
+	if err := crew.Start(r.ctx, r.core, c.ID, m, r.Getenv("MAESTRO_HUB"), crew.Brief(c, m)); err != nil {
 		if m.Mode == crew.Worktree {
 			return fmt.Errorf("%w (its worktree stays at %s)", err, m.Cwd)
 		}
 		return err
 	}
-	if _, err := r.st.Add(r.ctx, c.ID, m); err != nil {
+	if _, err := r.st.Add(r.ctx, c.ID, *m); err != nil {
 		if kerr := r.core.Kill(r.ctx, m.Terminal); kerr != nil {
 			err = fmt.Errorf("%w; also could not end %s: %v", err, m.Terminal, kerr)
 		}

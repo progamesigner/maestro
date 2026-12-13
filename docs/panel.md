@@ -81,7 +81,7 @@ The lead has a baton mark next to its name. A member with undelivered posts show
 
 ### Empty and error states
 
-- No crew: a short explanation, "Start a crew", and two starting shapes: "Pair" (a lead and an implementer) and "Trio" (lead, implementer, reviewer).
+- No crew: a short explanation, "Start a crew", and two starting shapes: "Pair" (a lead and an implementer) and "Trio" (lead, implementer, reviewer). Both run `baton init --shape pair|trio --title T --goal G`, which starts the agents and posts the goal to the lead.
 - Several crews: a switcher in the header.
 - `baton` missing or the core unreachable: one line saying which, with the command that fixes it. The panel never shows a stack trace.
 
