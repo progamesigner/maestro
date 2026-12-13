@@ -4,7 +4,33 @@
 const ANNOTATIONS = new Set(["$schema", "$id", "$defs", "title", "description", "$comment"]);
 const RULES = new Set(["$ref", "type", "const", "enum", "properties", "required", "additionalProperties", "items",
   "minItems", "maxItems", "minimum", "maximum", "minLength", "pattern", "format", "oneOf"]);
-const RFC3339 = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/;
+const RFC3339 = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(\.\d+)?(Z|[+-]\d\d:\d\d)$/;
+const TYPES = new Set(["null", "boolean", "string", "object", "array", "number", "integer"]);
+const own = (o, k) => o != null && typeof o === "object" && Object.hasOwn(o, k);
+
+// isTime is RFC 3339 with a real calendar date, as Go's time.Parse checks: no February 30, no hour 24.
+function isTime(v) {
+  const m = RFC3339.exec(v);
+  if (!m) return false;
+  const [y, mo, d, h, mi, s] = m.slice(1, 7).map(Number);
+  const t = new Date(Date.UTC(y, mo - 1, d, h, mi, s));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d &&
+    t.getUTCHours() === h && t.getUTCMinutes() === mi && t.getUTCSeconds() === s;
+}
+
+// lint throws on a keyword, type or format this checker does not know, wherever it sits in the schema, so a rule
+// on a branch no data reaches cannot pass silently.
+function lint(sc, at) {
+  if (sc === null || typeof sc !== "object" || Array.isArray(sc)) throw new Error(`schema: ${at} is not a schema`);
+  for (const [k, v] of Object.entries(sc)) {
+    if (!RULES.has(k) && !ANNOTATIONS.has(k)) throw new Error(`schema: keyword ${k} at ${at} is not supported by this checker`);
+    if (k === "$defs" || k === "properties") for (const [n, x] of Object.entries(v)) lint(x, `${at}/${k}/${n}`);
+    if (k === "items") lint(v, `${at}/items`);
+    if (k === "oneOf") v.forEach((x, i) => lint(x, `${at}/oneOf/${i}`));
+    if (k === "type") for (const t of [].concat(v)) if (!TYPES.has(t)) throw new Error(`schema: type ${t} at ${at} is not supported by this checker`);
+    if (k === "format" && v !== "date-time") throw new Error(`schema: format ${v} at ${at} is not supported by this checker`);
+  }
+}
 
 const kind = (v) => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
 
@@ -15,24 +41,22 @@ function isType(v, t) {
     case "number": return typeof v === "number" && Number.isFinite(v);
     case "integer": return Number.isInteger(v);
   }
-  throw new Error(`schema: type ${t} is not supported by this checker`);
+  return false;
 }
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 export function checker(root) {
+  lint(root, "#");
   const resolve = (ref) => {
     if (ref === "#") return root;
-    const def = ref.startsWith("#/$defs/") && root.$defs?.[ref.slice(8)];
+    const def = ref.startsWith("#/$defs/") && own(root.$defs, ref.slice(8)) && root.$defs[ref.slice(8)];
     if (!def) throw new Error(`schema: unknown $ref ${ref}`);
     return def;
   };
 
   function walk(sc, v, at, bad) {
     const fail = (msg) => bad.push(`${at}: ${msg}`);
-    for (const k of Object.keys(sc)) {
-      if (!RULES.has(k) && !ANNOTATIONS.has(k)) throw new Error(`schema: keyword ${k} at ${at} is not supported by this checker`);
-    }
     if (sc.$ref) walk(resolve(sc.$ref), v, at, bad);
     if ("type" in sc) {
       const types = [].concat(sc.type);
@@ -41,9 +65,9 @@ export function checker(root) {
     if ("const" in sc && !same(sc.const, v)) fail(`want ${JSON.stringify(sc.const)}, got ${JSON.stringify(v)}`);
     if (sc.enum && !sc.enum.some((x) => same(x, v))) fail(`${JSON.stringify(v)} is not one of ${JSON.stringify(sc.enum)}`);
     if (kind(v) === "object") {
-      for (const r of sc.required ?? []) if (!(r in v)) fail(`missing "${r}"`);
+      for (const r of sc.required ?? []) if (!own(v, r)) fail(`missing "${r}"`);
       for (const [k, x] of Object.entries(v)) {
-        if (sc.properties && k in sc.properties) walk(sc.properties[k], x, `${at}.${k}`, bad);
+        if (own(sc.properties, k)) walk(sc.properties[k], x, `${at}.${k}`, bad);
         else if (sc.additionalProperties === false) fail(`unexpected key "${k}"`);
       }
     }
@@ -60,8 +84,7 @@ export function checker(root) {
       if ("minLength" in sc && [...v].length < sc.minLength) fail(`${JSON.stringify(v)} is shorter than ${sc.minLength}`);
       if ("pattern" in sc && !new RegExp(sc.pattern, "u").test(v)) fail(`${JSON.stringify(v)} does not match ${sc.pattern}`);
       if ("format" in sc) {
-        if (sc.format !== "date-time") throw new Error(`schema: format ${sc.format} is not supported by this checker`);
-        if (!RFC3339.test(v) || Number.isNaN(Date.parse(v))) fail(`${JSON.stringify(v)} is not an RFC 3339 time`);
+        if (!isTime(v)) fail(`${JSON.stringify(v)} is not an RFC 3339 time`);
       }
     }
     if (sc.oneOf) {

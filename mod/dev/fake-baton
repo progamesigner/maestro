@@ -304,7 +304,7 @@ def main(argv):
         m = member(s, pos[0])
         m["status"] = "gone"
         drop_needs(s, lambda n: n.get("member") != m["name"])
-        s["needs_you"].append({"type": "error", "member": m["name"], "msg": "terminal ended"})
+        s["needs_you"].append({"type": "error", "member": m["name"], "msg": "terminal ended", "since_ms": 0})
     elif cmd == "revive":
         m = member(s, pos[0])
         m.update(status="idle", kind="", msg="")
@@ -321,7 +321,7 @@ def main(argv):
         tid = max([t["id"] for t in s["tasks"]] + [0]) + 1
         owner = flags.get("to", "")
         s["tasks"].append({"id": tid, "title": " ".join(pos[1:]), "owner": owner, "state": "claimed" if owner else "open",
-                           "created": iso(now()), "updated": iso(now())})
+                           "note": "", "created": iso(now()), "updated": iso(now())})
         if owner:
             member(s, owner)["task"] = tid
             drop_needs(s, lambda n: not (n["type"] == "idle" and n["member"] == owner))

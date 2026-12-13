@@ -3,7 +3,10 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -35,7 +38,64 @@ func loadSchema(t *testing.T) *schema {
 	if err := json.Unmarshal(b, &root); err != nil {
 		t.Fatal(err)
 	}
-	return &schema{root: root}
+	s, err := newSchema(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// newSchema refuses a schema with a keyword, type or format this checker does not know, wherever it sits, so a
+// rule on a branch no test reaches cannot pass silently.
+func newSchema(root map[string]any) (*schema, error) {
+	if err := lint(root, "#"); err != nil {
+		return nil, err
+	}
+	return &schema{root: root}, nil
+}
+
+func lint(sc map[string]any, at string) error {
+	for k, v := range sc {
+		if !slices.Contains(rules, k) && !slices.Contains(annotations, k) {
+			return fmt.Errorf("schema: keyword %s at %s is not supported by this checker", k, at)
+		}
+		var subs map[string]any
+		switch k {
+		case "$defs", "properties":
+			subs, _ = v.(map[string]any)
+		case "items":
+			subs = map[string]any{"": v}
+		case "oneOf":
+			subs = map[string]any{}
+			for i, x := range asList(v) {
+				subs[fmt.Sprint(i)] = x
+			}
+		case "type":
+			types := asList(v)
+			if t, ok := v.(string); ok {
+				types = []any{t}
+			}
+			for _, t := range types {
+				if t, _ := t.(string); !slices.Contains([]string{"null", "boolean", "string", "object", "array", "number", "integer"}, t) {
+					return fmt.Errorf("schema: type %v at %s is not supported by this checker", t, at)
+				}
+			}
+		case "format":
+			if v != "date-time" {
+				return fmt.Errorf("schema: format %v at %s is not supported by this checker", v, at)
+			}
+		}
+		for name, sub := range subs {
+			m, ok := sub.(map[string]any)
+			if !ok {
+				return fmt.Errorf("schema: %s/%s/%s is not a schema", at, k, name)
+			}
+			if err := lint(m, at+"/"+k+"/"+name); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // check validates doc, raw JSON, against the definition at ref ("#" or "#/$defs/name"). It returns every problem.
@@ -45,6 +105,9 @@ func (s *schema) check(ref string, doc []byte) []string {
 	var v any
 	if err := d.Decode(&v); err != nil {
 		return []string{"not JSON: " + err.Error()}
+	}
+	if _, err := d.Token(); !errors.Is(err, io.EOF) {
+		return []string{"not JSON: more after the first value"}
 	}
 	var bad []string
 	s.walk(map[string]any{"$ref": ref}, v, "$", &bad)
@@ -65,11 +128,6 @@ func (s *schema) resolve(ref string) map[string]any {
 
 func (s *schema) walk(sc map[string]any, v any, at string, bad *[]string) {
 	fail := func(format string, args ...any) { *bad = append(*bad, at+": "+fmt.Sprintf(format, args...)) }
-	for k := range sc {
-		if !slices.Contains(rules, k) && !slices.Contains(annotations, k) {
-			panic("schema: keyword " + k + " at " + at + " is not supported by this checker")
-		}
-	}
 	if ref, ok := sc["$ref"].(string); ok {
 		s.walk(s.resolve(ref), v, at, bad)
 	}
@@ -137,10 +195,7 @@ func (s *schema) walk(sc map[string]any, v any, at string, bad *[]string) {
 		if p, ok := sc["pattern"].(string); ok && !regexp.MustCompile(p).MatchString(str) {
 			fail("%q does not match %s", str, p)
 		}
-		if f, ok := sc["format"].(string); ok {
-			if f != "date-time" {
-				panic("schema: format " + f + " is not supported by this checker")
-			}
+		if _, ok := sc["format"]; ok {
 			if _, err := time.Parse(time.RFC3339Nano, str); err != nil {
 				fail("%q is not an RFC 3339 time", str)
 			}
@@ -183,16 +238,11 @@ func isType(v any, t string) bool {
 	case "number":
 		_, ok := num(v)
 		return ok
-	case "integer":
-		n, ok := v.(json.Number)
-		if !ok {
-			f, ok := v.(float64)
-			return ok && f == float64(int64(f))
-		}
-		_, err := n.Int64()
-		return err == nil
+	case "integer": // by value, as JSON Schema says: 1.0 and 1e0 are integers
+		f, ok := num(v)
+		return ok && f == math.Trunc(f)
 	}
-	panic("schema: type " + t + " is not supported by this checker")
+	return false
 }
 
 func num(v any) (float64, bool) {
@@ -279,5 +329,44 @@ func TestSchemaCheckerCatchesWhatTheSchemaForbids(t *testing.T) {
 	}
 	if len(snap) == 0 {
 		t.Fatal("golden is empty")
+	}
+}
+
+// testdata/schema-cases.json holds cases both checkers must judge alike; mod/test/contract.test.js runs them too.
+func TestSchemaCheckersAgree(t *testing.T) {
+	s := loadSchema(t)
+	b, err := os.ReadFile(filepath.Join("..", "..", "testdata", "schema-cases.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Name, Ref, Doc string
+		OK             bool
+	}
+	if err := json.Unmarshal(b, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		if bad := s.check(c.Ref, []byte(c.Doc)); (len(bad) == 0) != c.OK {
+			t.Errorf("%s: %s against %s: %v, want ok %v", c.Name, c.Doc, c.Ref, bad, c.OK)
+		}
+	}
+	// JSON.parse refuses these before the Node checker sees them; the Go checker must refuse them too.
+	for _, doc := range []string{"[] garbage", "[] []", `{"checks":[]} {}`} {
+		if bad := s.check("#/$defs/tasks", []byte(doc)); len(bad) == 0 {
+			t.Errorf("%q passed", doc)
+		}
+	}
+	// A rule the checker does not know fails at load, even where no data reaches it.
+	for _, root := range []string{
+		`{"$defs":{"t":{"type":"array","items":{"properties":{"x":{"maxLength":0}}}}}}`,
+		`{"$defs":{"t":{"oneOf":[{"type":"string","format":"email"}]}}}`,
+		`{"$defs":{"t":{"type":"int"}}}`,
+	} {
+		var m map[string]any
+		json.Unmarshal([]byte(root), &m)
+		if _, err := newSchema(m); err == nil {
+			t.Errorf("%s loaded", root)
+		}
 	}
 }

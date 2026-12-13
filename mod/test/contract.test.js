@@ -37,7 +37,21 @@ test("the checker catches what the schema forbids", () => {
     "need of no type": { ...s, needs_you: [{ type: "lunch" }] },
   };
   for (const [name, doc] of Object.entries(cases)) assert.ok(check("#", doc).length, name);
-  assert.throws(() => checker({ $defs: { x: { type: "string", maxLength: 3 } } })("#/$defs/x", "abcd"), /maxLength/);
+  assert.throws(() => checker({ $defs: { x: { type: "string", maxLength: 3 } } }), /maxLength/);
+});
+
+// testdata/schema-cases.json holds cases both checkers must judge alike; internal/cli/schema_test.go runs them too.
+test("the checker judges the shared cases as the Go checker does", () => {
+  for (const c of load(join(repo, "testdata", "schema-cases.json"))) {
+    assert.equal(check(c.ref, JSON.parse(c.doc)).length === 0, c.ok, `${c.name}: ${c.doc}`);
+  }
+  // A rule the checker does not know fails at load, even where no data reaches it.
+  for (const root of [
+    { $defs: { t: { type: "array", items: { properties: { x: { maxLength: 0 } } } } } },
+    { $defs: { t: { oneOf: [{ type: "string", format: "email" }] } } },
+    { $defs: { t: { type: "int" } } },
+  ]) assert.throws(() => checker(root), /not supported/, JSON.stringify(root));
+  assert.throws(() => check("#/$defs/constructor", {}), /unknown \$ref/);
 });
 
 // fake-baton stands in for baton while the panel is built, so what it prints must follow the same contract.
@@ -71,6 +85,19 @@ test("fake-baton's --json outputs follow docs/snapshot.schema.json", { skip: !py
     assert.deepEqual(check("#", snap), [], "snapshot after init");
     assert.deepEqual(check("#/$defs/peek", run("peek", snap.members[0].name, "--json", "--lines", "3")), [], "peek");
     assert.deepEqual(check("#/$defs/init", run("init", "--json", "--title", "Plain")), [], "plain init");
+    // Every action the panel runs must leave a snapshot that still follows the contract.
+    spawnSync("python3", [join(here, "..", "dev", "fake-baton"), "use", "busy"], { env: { ...process.env, FAKE_BATON_STATE: state } });
+    const [a, b] = run("snapshot", "--json").members.filter((m) => m.terminal && m.status !== "gone").map((m) => m.name);
+    for (const next of [
+      ["cue", "--", `@${a} hello`], ["tutti", "--", "standup"], ["say", b, "@you a question"],
+      ["task", "add", "--", "open one"], ["task", "add", "--to", a, "--", "given one"], () => ["task", "give", String(run("snapshot", "--json").tasks.find((t) => t.state === "open").id), "--", b],
+      ["kill", "--", a], ["revive", "--", a], ["add", "--agent", "codex", "--", "newbie"], ["pass", "--", b],
+    ].map((x) => (typeof x === "function" ? x : () => x))) {
+      const action = next();
+      const r = spawnSync("python3", [join(here, "..", "dev", "fake-baton"), ...action], { env: { ...process.env, FAKE_BATON_STATE: state }, encoding: "utf8" });
+      assert.equal(r.status, 0, `fake-baton ${action.join(" ")}: ${r.stderr}`);
+      assert.deepEqual(check("#", run("snapshot", "--json")), [], `snapshot after ${action.join(" ")}`);
+    }
     for (const mode of ["off", "core", "missing-crew"]) {
       spawnSync("python3", [join(here, "..", "dev", "fake-baton"), "fail", mode], { env: { ...process.env, FAKE_BATON_STATE: state } });
       // doctor exits 1 when a check fails, as baton does, and prints the same shape either way.
