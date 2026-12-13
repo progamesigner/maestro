@@ -38,7 +38,7 @@ Member status is not stored. herdr-core already knows whether each agent is idle
 2. The writer then tries to deliver at once with `hc send --if idle` to each recipient that is idle or done.
 3. A courier terminal, which herdr shows like any other, follows the documents. When a recipient becomes idle or done it sends what is still undelivered and moves that member's cursor. It never types into a member that is blocked on a permission prompt; the panel shows a "waiting for you" banner instead.
 
-Because both the writer and the courier move the cursor with a versioned write, a post is delivered once even when they race.
+Before typing into a member, a deliverer claims it in `maestro-<id>-cur` with a versioned write. It sends, moves that member's cursor past what went in, and keeps going until nothing new is left. While the claim lasts, the writer, the courier and any other `baton` leave that member alone, so its posts go in once and in order. A failed send leaves the cursor where it was. A claim whose deliverer died runs out after 15 seconds, and then someone else delivers those posts.
 
 ### Long posts
 

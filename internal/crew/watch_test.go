@@ -235,7 +235,7 @@ func TestCourierSweepsAndCatchesUpAfterMissed(t *testing.T) {
 	s.Post(ctx, c, "pm", "@engineer before the courier")
 	k := startCourier(s, core, c.ID, time.Hour)
 	defer k.stop()
-	eventually(t, "first look", func() bool { return len(core.SentTo("t2")) == 1 })
+	eventually(t, "first look", func() bool { return len(core.SentTo("t2")) == 1 && unclaimed(core, c.ID) })
 
 	core.Mute(true)
 	s.Post(ctx, c, "pm", "@engineer unheard")

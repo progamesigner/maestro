@@ -185,7 +185,7 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 	if err != nil {
 		return nil, err
 	}
-	cur, _, err := get[cursors](ctx, s.Core, cursorDoc(c.ID))
+	cur, _, err := get[cursorState](ctx, s.Core, cursorDoc(c.ID))
 	if err != nil {
 		return nil, err
 	}
@@ -222,7 +222,7 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 			v.Task = &t.ID
 		}
 		for _, p := range posts {
-			if p.Seq > cur[name] && p.Addressed(name) {
+			if p.Seq > cur.At[name] && p.Addressed(name) {
 				v.Undelivered++
 			}
 		}

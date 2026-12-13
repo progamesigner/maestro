@@ -23,8 +23,12 @@ type Core struct {
 	versions map[string]uint64
 	Statuses map[string]string
 	Sent     []Sent
+	// BeforeGet runs before each DocGet, outside the lock, so a test can write between two reads.
+	BeforeGet func(name string)
 	// BeforeSet runs before each DocSet, outside the lock, so a test can write in between.
 	BeforeSet func(name string)
+	// BeforeSend runs before each Send is checked and recorded, outside the lock, so a test can hold a send in flight.
+	BeforeSend func(terminal, text string)
 	// Runs lists the programs started with Run, in order.
 	Runs []Started
 	// Screens is what Read returns for a terminal, before the texts sent to it.
@@ -52,6 +56,9 @@ func New() *Core {
 }
 
 func (c *Core) DocGet(_ context.Context, name string) (hc.Doc, error) {
+	if hook := c.BeforeGet; hook != nil {
+		hook(name)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return hc.Doc{Value: c.docs[name], Version: c.versions[name]}, nil
@@ -88,9 +95,13 @@ func (c *Core) DocSet(_ context.Context, name string, value any, version uint64)
 	return v, nil
 }
 
+// Status fails with kind finished for a finished terminal, as hc.Client.Status does.
 func (c *Core) Status(_ context.Context, terminal string) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.finishedLocked(terminal) {
+		return "", &hc.Error{Message: "terminal " + terminal + " has finished", Kind: "finished"}
+	}
 	s, ok := c.Statuses[terminal]
 	if !ok {
 		return "", &hc.Error{Message: "no such terminal " + terminal, Kind: "not_found"}
@@ -98,18 +109,30 @@ func (c *Core) Status(_ context.Context, terminal string) (string, error) {
 	return s, nil
 }
 
+// Send answers as the real core does: kind finished for an ended terminal, status_mismatch for another status.
 func (c *Core) Send(_ context.Context, terminal, text, ifStatus string) error {
+	if hook := c.BeforeSend; hook != nil {
+		hook(terminal, text)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.finishedLocked(terminal) {
+		return &hc.Error{Message: terminal + " has finished", Kind: "finished", Hint: "hc read " + terminal}
+	}
 	s, ok := c.Statuses[terminal]
 	if !ok {
 		return &hc.Error{Message: "no such terminal " + terminal, Kind: "not_found"}
 	}
 	if ifStatus != "" && s != ifStatus {
-		return &hc.Error{Message: "status is " + s, Kind: "status"}
+		return &hc.Error{Message: fmt.Sprintf("%s is %s, not %s", terminal, s, ifStatus), Kind: "status_mismatch"}
 	}
 	c.Sent = append(c.Sent, Sent{terminal, text})
 	return nil
+}
+
+func (c *Core) finishedLocked(terminal string) bool {
+	t, ok := c.terms[terminal]
+	return ok && t.State == "finished"
 }
 
 // Doc returns a document's raw value.
