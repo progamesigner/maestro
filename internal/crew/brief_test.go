@@ -20,6 +20,7 @@ func TestBriefCarriesTheOnboarding(t *testing.T) {
 		"baton task add|claim|done",
 		`report to the lead: baton cue "@pm ...".`,
 		"Ask @you",
+		"baton peek NAME",
 	} {
 		if !strings.Contains(b, want) {
 			t.Errorf("brief lacks %q:\n%s", want, b)

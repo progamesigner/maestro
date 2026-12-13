@@ -182,16 +182,19 @@ func (r *runner) startCourier(id string) (hc.Terminal, error) {
 }
 
 // launchCourier starts a crew's courier and says where it runs, or how to start it by hand.
-func (r *runner) launchCourier(id string) {
+// It returns the courier's terminal, or "" when none started.
+func (r *runner) launchCourier(id string) string {
 	if hub := r.Getenv("MAESTRO_HUB"); hub != "" {
-		fmt.Fprintf(r.Stdout, "No courier started: the crew lives on %s. Run this there:\n  %s\n", hub, r.courierCommand(id))
-		return
+		fmt.Fprintf(r.Stderr, "baton: no courier started: the crew lives on %s. Run this there:\n  %s\n", hub, r.courierCommand(id))
+		return ""
 	}
-	if t, err := r.startCourier(id); err != nil {
+	t, err := r.startCourier(id)
+	if err != nil {
 		fmt.Fprintf(r.Stderr, "baton: could not start the courier: %v\nStart it with: %s\n", err, r.courierCommand(id))
-	} else {
-		fmt.Fprintf(r.Stdout, "Its courier runs in %s.\n", t.Address)
+		return ""
 	}
+	fmt.Fprintf(r.Stdout, "Its courier runs in %s.\n", t.Address)
+	return t.Address
 }
 
 // courierCommand is how a person starts a crew's courier by hand.

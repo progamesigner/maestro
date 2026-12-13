@@ -56,14 +56,15 @@ func System(getenv func(string) string, stdout, stderr io.Writer, executable str
 
 const usage = `baton leads a Maestro crew of coding agents in herdr.
 
-  baton init --title T [--goal G] [--lead-self --name N --agent A]
-  baton init --shape pair|trio --title T --goal G [--agent-lead A] [--agent-impl A] [--agent-review A] [--cwd DIR]
+  baton init --title T [--goal G] [--lead-self --name N --agent A] [--json]
+  baton init --shape pair|trio --title T --goal G [--agent-lead A] [--agent-impl A] [--agent-review A] [--cwd DIR] [--json]
   baton add NAME --agent A [--role R] [--mode shared|worktree|readonly] [--terminal T]
   baton add NAME --agent A --spawn [--cwd DIR] [--on MACHINE] [--model M]   start a new agent
   baton kill NAME [--force]    end a member's terminal; it stays in the crew
   baton revive NAME            start a killed member again
   baton remove NAME            drop a member; end its terminal if baton started it
   baton diff NAME [--stat]     what a member changed in its folder
+  baton peek NAME [--lines 40] [--json]   a member's recent screen (at most 2000 lines)
   baton cue "@name text"       post to members; @all or @you work too
   baton tutti "text"           post to everyone
   baton read [N] [--me] [--since N] [--json]
@@ -210,9 +211,14 @@ func (r *runner) init(args []string) error {
 	agent := fs.String("agent", "", "your agent with --lead-self (claude, codex, agy, pi…)")
 	role := fs.String("role", "lead", "your role with --lead-self")
 	noCourier := fs.Bool("no-courier", false, "do not start a courier terminal")
+	asJSON := fs.Bool("json", false, "print only one JSON object describing the new crew")
 	sh := shapeFlags(fs)
 	if _, err := parse(fs, args); err != nil {
 		return err
+	}
+	out := r.Stdout
+	if *asJSON {
+		r.Stdout = io.Discard // the JSON object is the only output
 	}
 	if *sh.name != "" {
 		if *self {
@@ -227,7 +233,14 @@ func (r *runner) init(args []string) error {
 		if len(selfOnly) > 0 {
 			return fmt.Errorf("%s go with --lead-self; with --shape use --agent-lead, --agent-impl and --agent-review", strings.Join(selfOnly, ", "))
 		}
-		return r.initShape(*title, *goal, sh, *noCourier)
+		done, err := r.initShape(*title, *goal, sh, *noCourier)
+		if *asJSON && done.id != "" {
+			// Agents run, so stdout names the crew even when a later step failed.
+			if perr := printInit(out, done); err == nil {
+				err = perr
+			}
+		}
+		return err
 	}
 	if sh.given() {
 		return errors.New("--agent-lead, --agent-impl, --agent-review and --cwd need --shape")
@@ -252,11 +265,47 @@ func (r *runner) init(args []string) error {
 		}
 	}
 	fmt.Fprintf(r.Stdout, "Crew %s (%s) started; %s leads it.\n", c.ID, c.Title, c.Lead)
+	done := initDone{id: c.ID, title: c.Title, lead: c.Lead}
+	if first != nil {
+		done.members = []crew.Member{*c.Members[first.Name]}
+	}
 	if !*noCourier {
-		r.launchCourier(c.ID)
+		done.courier = r.launchCourier(c.ID)
 	}
 	fmt.Fprintf(r.Stdout, "Add members with: baton add NAME --agent claude --terminal t7\n")
+	if *asJSON {
+		return printInit(out, done)
+	}
 	return nil
+}
+
+// initDone is what baton init started: the crew, its members in start order and its courier terminal.
+type initDone struct {
+	id, title, lead, courier string
+	members                  []crew.Member
+}
+
+type initMember struct {
+	Name     string `json:"name"`
+	Agent    string `json:"agent"`
+	Role     string `json:"role"`
+	Mode     string `json:"mode"`
+	Terminal string `json:"terminal"`
+}
+
+// printInit writes `baton init --json`: {crew, title, lead, members, courier}.
+func printInit(w io.Writer, d initDone) error {
+	members := []initMember{}
+	for _, m := range d.members {
+		members = append(members, initMember{m.Name, m.Agent, m.Role, m.Mode, m.Terminal})
+	}
+	return json.NewEncoder(w).Encode(struct {
+		Crew    string       `json:"crew"`
+		Title   string       `json:"title"`
+		Lead    string       `json:"lead"`
+		Members []initMember `json:"members"`
+		Courier string       `json:"courier"`
+	}{d.id, d.title, d.lead, members, d.courier})
 }
 
 func (r *runner) add(args []string) error {
