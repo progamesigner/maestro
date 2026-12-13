@@ -108,8 +108,10 @@ baton lease GLOB [--ttl D]    baton unlease [GLOB]
 baton hook install|uninstall  baton lease check --staged
 baton wait [--since N] [--me] baton wait --changed TOKEN
 baton courier                 baton outbox wait
-baton task add|claim|done *   baton diff NAME [--stat] baton kill|revive|remove NAME
-baton close [--cleanup] *     baton snapshot --json *
+baton task add|claim|done|drop|list    baton snapshot [--json]
+baton diff NAME [--stat]      baton kill NAME [--force]
+baton revive NAME             baton remove NAME
+baton close [--cleanup]
 ```
 
 Every command takes `--crew ID`. Without it, `baton` uses `MAESTRO_CREW`, then the crew whose member runs in this terminal, then the only open crew. It acts as `MAESTRO_MEMBER`, else the member at this terminal, else you. Agents learn the commands from their first brief and from `baton help`. Maestro does not write to any agent's own configuration (`~/.claude`, `~/.codex`, `~/.gemini` and so on).

@@ -54,7 +54,8 @@ func TestAgentArgv(t *testing.T) {
 	for _, tc := range []struct{ agent, model, want string }{
 		{"claude", "", "claude|hi"},
 		{"codex", "gpt-6", "codex|--model|gpt-6|hi"},
-		{"agy", "fast", "agy|--model|fast|hi"},
+		{"agy", "fast", "agy|--model|fast|-i|hi"},
+		{"agy", "", "agy|-i|hi"},
 		{"pi", "", "pi|hi"},
 	} {
 		argv, err := AgentArgv(tc.agent, tc.model, "hi")

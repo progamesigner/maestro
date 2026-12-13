@@ -59,9 +59,9 @@ const usage = `baton leads a Maestro crew of coding agents in herdr.
   baton init --title T [--goal G] [--lead-self --name N --agent A]
   baton add NAME --agent A [--role R] [--mode shared|worktree|readonly] [--terminal T]
   baton add NAME --agent A --spawn [--cwd DIR] [--on MACHINE] [--model M]   start a new agent
-  baton kill NAME              end a member's terminal; it stays in the crew
+  baton kill NAME [--force]    end a member's terminal; it stays in the crew
   baton revive NAME            start a killed member again
-  baton remove NAME            kill a member and drop it from the crew
+  baton remove NAME            drop a member; end its terminal if baton started it
   baton diff NAME [--stat]     what a member changed in its folder
   baton cue "@name text"       post to members; @all or @you work too
   baton tutti "text"           post to everyone
