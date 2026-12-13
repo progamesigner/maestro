@@ -29,6 +29,7 @@ type Post struct {
 	Att  string    `json:"att,omitempty"`
 	Size int       `json:"size,omitempty"`
 	At   time.Time `json:"at"`
+	Op   string    `json:"op,omitempty"` // member#n for a post that came from a remote outbox
 }
 
 type segment struct {
@@ -68,25 +69,38 @@ func Recipients(text string) []string {
 	return to
 }
 
-// Post appends a message to the crew's log. Its leading @names are the recipients.
-func (s *Store) Post(ctx context.Context, c *Crew, from, text string) (Post, error) {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return Post{}, errors.New("nothing to post")
+// CheckPost validates a message from a sender and returns its recipients.
+func (c *Crew) CheckPost(from, text string) ([]string, error) {
+	if strings.TrimSpace(text) == "" {
+		return nil, errors.New("nothing to post")
 	}
 	if from != You && c.Members[from] == nil {
-		return Post{}, fmt.Errorf("%s is not in the crew", from)
+		return nil, fmt.Errorf("%s is not in the crew", from)
 	}
 	to := Recipients(text)
 	if len(to) == 0 {
-		return Post{}, errors.New(`start the message with @name, @you or @all, for example: baton cue "@engineer the cart is yours"`)
+		return nil, errors.New(`start the message with @name, @you or @all, for example: baton cue "@engineer the cart is yours"`)
 	}
 	for _, n := range to {
 		if n != "all" && n != You && c.Members[n] == nil {
-			return Post{}, fmt.Errorf("@%s is not in the crew; members: %s", n, strings.Join(c.MemberNames(), ", "))
+			return nil, fmt.Errorf("@%s is not in the crew; members: %s", n, strings.Join(c.MemberNames(), ", "))
 		}
 	}
-	p := Post{From: from, To: to, Text: text, At: s.now()}
+	return to, nil
+}
+
+// Post appends a message to the crew's log. Its leading @names are the recipients.
+func (s *Store) Post(ctx context.Context, c *Crew, from, text string) (Post, error) {
+	return s.post(ctx, c, from, text, "")
+}
+
+func (s *Store) post(ctx context.Context, c *Crew, from, text, op string) (Post, error) {
+	text = strings.TrimSpace(text)
+	to, err := c.CheckPost(from, text)
+	if err != nil {
+		return Post{}, err
+	}
+	p := Post{From: from, To: to, Text: text, At: s.now(), Op: op}
 	if len(text) > InlineLimit {
 		// The body is written first, under a fresh key, so a reader never sees a post whose body is missing.
 		key := randomHex(8)
@@ -119,6 +133,10 @@ func (s *Store) appendPost(ctx context.Context, c *Crew, p Post) (Post, error) {
 				}
 				g.First = 1
 			}
+			if i := slices.IndexFunc(g.Posts, func(o Post) bool { return p.Op != "" && o.Op == p.Op }); i >= 0 {
+				p = g.Posts[i] // a racing drainer applied this op already
+				return errStop
+			}
 			if g.full() {
 				full, lastSeq = true, g.First+len(g.Posts)-1
 				return errStop
@@ -135,7 +153,7 @@ func (s *Store) appendPost(ctx context.Context, c *Crew, p Post) (Post, error) {
 			}
 			continue
 		}
-		if err != nil {
+		if err != nil && err != errStop {
 			return Post{}, err
 		}
 		if n > c.Segments {

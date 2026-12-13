@@ -78,9 +78,11 @@ const usage = `baton leads a Maestro crew of coding agents in herdr.
   baton wait [--since N] [--me] [--timeout 10m]   block until new posts arrive; exit 3 on timeout
   baton wait --changed TOKEN [--timeout 25s]      block until the snapshot token moves
   baton courier                delivers posts as members become idle; baton init starts one
+  baton outbox wait --crew ID --member NAME --after N [--timeout 25s]   the hub collects a remote outbox
 
 Every command takes --crew ID; otherwise MAESTRO_CREW, then the crew this terminal belongs to,
 then the only open crew. MAESTRO_HUB sends everything to the core on that machine.
+MAESTRO_OUTBOX=1 queues writes in this member's outbox for the hub to collect.
 `
 
 type runner struct {
