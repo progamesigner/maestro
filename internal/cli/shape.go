@@ -64,8 +64,16 @@ func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) (ini
 	if !ok {
 		return done, fmt.Errorf("shape %q: use pair or trio", *o.name)
 	}
+	var missing []string
+	if title == "" {
+		missing = append(missing, "--title")
+	}
 	if goal == "" {
-		return done, errors.New("--shape needs --goal; the lead's first post carries it")
+		missing = append(missing, "--goal (the lead's first post carries it)")
+	}
+	if len(missing) > 0 {
+		return done, fmt.Errorf(`--shape %s needs %s; for example: baton init --shape %[1]s --title "Checkout revamp" --goal "Ship the cart behind a flag"`,
+			*o.name, strings.Join(missing, " and "))
 	}
 	plan := make([]crew.Member, len(base))
 	copy(plan, base)
@@ -116,7 +124,7 @@ func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) (ini
 			return done, r.abandon(c, started, m.Name, err)
 		}
 	}
-	fmt.Fprintf(r.Stdout, "Crew %s (%s) started as a %s; %s leads it.\n", c.ID, c.Title, *o.name, lead)
+	fmt.Fprintf(r.Stdout, "Crew %s (%s) started as a %s, led by %s.\n", c.ID, crew.Flat(c.Title), *o.name, lead)
 	done = initDone{id: c.ID, title: c.Title, lead: lead, members: started}
 	if !noCourier {
 		done.courier = r.launchCourier(c.ID)
@@ -128,15 +136,23 @@ func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) (ini
 	for _, m := range started[1:] {
 		roster = append(roster, fmt.Sprintf("%s (%s, %s, %s)", m.Name, m.Agent, m.Role, m.Mode))
 	}
-	text := fmt.Sprintf("@%s You lead this crew. Goal: %s\nCrew: %s.\n"+
-		"Split the goal into tasks (baton task add \"title\" --to NAME), cue each member, and ask @you for decisions.",
-		lead, goal, strings.Join(roster, ", "))
-	p, err := r.st.Post(r.ctx, c, crew.You, text)
+	// An agent may start a crew of its own. It posts as you, since it is not a member here, but says who it is.
+	via, by := r.terminalID(), ""
+	if t, err := r.core.Get(r.ctx, via); via != "" && err == nil && t.Labels[crew.LabelMember] != "" {
+		by = fmt.Sprintf("Started by %s of crew %s (terminal %s), not by the person: ",
+			t.Labels[crew.LabelMember], t.Labels[crew.LabelCrew], via)
+	}
+	text := fmt.Sprintf("@%s %sYou lead this crew. Goal: %s Members: %s. "+
+		"Split the goal into tasks with baton task add \"title\" --to NAME, and ask @you for decisions.",
+		lead, by, crew.Sentence(goal), strings.Join(roster, ", "))
+	p, err := r.st.PostVia(r.ctx, c, crew.You, via, text)
 	if err != nil {
 		return done, fmt.Errorf("crew %s runs, but the goal post to %s failed: %w", done.id, lead, err)
 	}
 	r.st.Notify(r.ctx, c, p)
 	fmt.Fprintf(r.Stdout, "Posted the goal to %s (#%d).\n", lead, p.Seq)
+	fmt.Fprintf(r.Stdout, "Next: baton status to watch the crew, baton log to read the board, hc attach %s to see %s work.\n",
+		r.hcAddr(started[0].Terminal), lead)
 	return done, nil
 }
 

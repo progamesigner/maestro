@@ -27,13 +27,17 @@ type TaskArgs struct {
 // CheckTask validates a task op against a crew as the local task command would, and returns the task it names.
 func (c *Crew) CheckTask(member, op string, a TaskArgs) (*Task, error) {
 	if op == OpTaskAdd {
-		if strings.TrimSpace(a.Title) == "" {
+		title := strings.TrimSpace(Flat(a.Title))
+		if title == "" {
 			return nil, errors.New("a task needs a title")
+		}
+		if err := capped("the task title", title, MaxTaskTitle); err != nil {
+			return nil, err
 		}
 		if a.To != "" && !c.isMember(a.To) {
 			return nil, fmt.Errorf("%s is not in the crew; members: %s", a.To, strings.Join(c.MemberNames(), ", "))
 		}
-		return nil, nil
+		return nil, c.taskRoom()
 	}
 	t := c.Task(a.N)
 	if t == nil {
@@ -51,6 +55,9 @@ func (c *Crew) CheckTask(member, op string, a TaskArgs) (*Task, error) {
 		if t.State == Done {
 			return nil, fmt.Errorf("task #%d is already done", a.N)
 		}
+		if err := capped("the note", strings.TrimSpace(Clean(a.Note)), MaxNote); err != nil {
+			return nil, err
+		}
 		if err := mayRelease(c, t, member); err != nil {
 			return nil, err
 		}
@@ -66,6 +73,9 @@ func (c *Crew) CheckTask(member, op string, a TaskArgs) (*Task, error) {
 			return nil, err
 		}
 	case OpTaskReopen:
+		if err := capped("the note", strings.TrimSpace(Clean(a.Note)), MaxNote); err != nil {
+			return nil, err
+		}
 		if err := mayReopen(c, t, member); err != nil {
 			return nil, err
 		}
@@ -98,7 +108,7 @@ func (s *Store) applyTask(ctx context.Context, c *Crew, member string, op Op, ke
 			return 0, err
 		}
 		if added.Owner != "" && added.Owner != member {
-			notice = fmt.Sprintf("@%s task #%d: %s", added.Owner, added.ID, added.Title)
+			notice = TaskNotice(added.Owner, added.ID, added.Title)
 		}
 	case OpTaskClaim:
 		if _, err := s.claimTask(ctx, c.ID, a.N, member, key); err != nil {
@@ -114,7 +124,7 @@ func (s *Store) applyTask(ctx context.Context, c *Crew, member string, op Op, ke
 			if what == "" {
 				what = done.Title
 			}
-			notice = fmt.Sprintf("@%s task #%d done: %s", c2.Lead, done.ID, what)
+			notice = TaskDoneNotice(c2.Lead, done.ID, what)
 		}
 		c = c2
 	case OpTaskDrop:

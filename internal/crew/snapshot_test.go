@@ -125,7 +125,7 @@ func TestSnapshotNeedsYou(t *testing.T) {
 		}, "post:1"},
 		{"a notice from you answers no one", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
 			s.Post(ctx, c, "pm", "@you may I merge?")
-			s.Notice(ctx, c, You, "@engineer @pm task #4 reopened: totals are off")
+			s.Notice(ctx, c, You, "", "@engineer @pm task #4 reopened: totals are off")
 		}, "post:1"},
 		{"posts to all or others are not for you", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
 			s.Post(ctx, c, "pm", "@all standup")
@@ -317,5 +317,59 @@ func TestSnapshotNeedsSince(t *testing.T) {
 		if !regexp.MustCompile(want[i]).Match(b) {
 			t.Errorf("need %d = %s, want %s", i, b, want[i])
 		}
+	}
+}
+
+// segmentReads counts the log segments read through it.
+type segmentReads struct {
+	*hctest.Core
+	n int
+}
+
+func (c *segmentReads) DocGet(ctx context.Context, name string) (hc.Doc, error) {
+	if strings.Contains(name, "-log-") {
+		c.n++
+	}
+	return c.Core.DocGet(ctx, name)
+}
+
+func TestUndeliveredReadsOnlyPastTheLowestCursor(t *testing.T) {
+	core := &segmentReads{Core: hctest.New()}
+	s := &Store{Core: core}
+	ctx := context.Background()
+	c, err := s.Init(ctx, "T", "", You, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"a", "b"} {
+		if c, err = s.Add(ctx, c.ID, Member{Name: n, Agent: "pi", Mode: Shared}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	last := SegmentMaxPosts*2 + 5
+	for i := range last {
+		if _, err := s.Post(ctx, c, You, fmt.Sprintf("@a @b n%d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c, err = s.Load(ctx, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := update(ctx, core, cursorDoc(c.ID), func(cur *cursorState, _ bool) error {
+		if cur.At == nil {
+			cur.At = map[string]int{}
+		}
+		cur.At["a"], cur.At["b"] = last-3, last-1
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	core.n = 0
+	got, err := s.Undelivered(ctx, c)
+	if err != nil || got["a"] != 3 || got["b"] != 1 {
+		t.Fatalf("Undelivered = %v, %v", got, err)
+	}
+	if core.n > 2 {
+		t.Errorf("Undelivered read %d log segments for posts in the last one", core.n)
 	}
 }

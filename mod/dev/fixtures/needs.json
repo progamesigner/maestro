@@ -1,0 +1,124 @@
+{
+  "v": 1,
+  "token": "d0000000000000d1",
+  "me": "you",
+  "crews": [
+    {
+      "id": "77ab01",
+      "title": "Config parser"
+    }
+  ],
+  "crew": {
+    "id": "77ab01",
+    "title": "Config parser",
+    "goal": "",
+    "lead": "lead",
+    "created": "2026-12-13T10:00:00Z"
+  },
+  "members": [
+    {
+      "name": "lead",
+      "agent": "claude",
+      "role": "lead",
+      "mode": "shared",
+      "terminal": "t21",
+      "status": "working",
+      "kind": "",
+      "msg": "reading the spec",
+      "progress": null,
+      "lead": true,
+      "task": null,
+      "undelivered": 0,
+      "leases": 0
+    },
+    {
+      "name": "impl",
+      "agent": "codex",
+      "role": "implementer",
+      "mode": "worktree",
+      "terminal": "t22",
+      "status": "idle",
+      "kind": "",
+      "msg": "",
+      "progress": null,
+      "lead": false,
+      "task": null,
+      "undelivered": 0,
+      "leases": 0
+    },
+    {
+      "name": "review",
+      "agent": "agy",
+      "role": "reviewer",
+      "mode": "readonly",
+      "terminal": "t23",
+      "status": "blocked",
+      "kind": "question",
+      "msg": "which branch should I review?",
+      "progress": null,
+      "lead": false,
+      "task": null,
+      "undelivered": 0,
+      "leases": 0
+    }
+  ],
+  "needs_you": [
+    {
+      "type": "blocked",
+      "member": "review",
+      "kind": "question",
+      "msg": "which branch should I review?",
+      "since": "2026-12-13T10:30:00Z"
+    },
+    {
+      "type": "post",
+      "seq": 3,
+      "from": "lead",
+      "text": "@you the spec says tabs or spaces?",
+      "since": "2026-12-13T10:25:00Z"
+    },
+    {
+      "type": "idle",
+      "member": "impl",
+      "since": "2026-12-13T10:20:00Z"
+    }
+  ],
+  "posts": [
+    {
+      "seq": 1,
+      "from": "lead",
+      "to": [
+        "impl"
+      ],
+      "text": "@impl start with the parser",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:01:00Z"
+    },
+    {
+      "seq": 2,
+      "from": "impl",
+      "to": [
+        "lead"
+      ],
+      "text": "@lead parser done",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:20:00Z"
+    },
+    {
+      "seq": 3,
+      "from": "lead",
+      "to": [
+        "you"
+      ],
+      "text": "@you the spec says tabs or spaces?",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:25:00Z"
+    }
+  ],
+  "last_seq": 3,
+  "tasks": [],
+  "leases": []
+}

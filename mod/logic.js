@@ -1,0 +1,432 @@
+// Pure helpers for the Maestro panel: no herdr or gpui imports, so node --test can load them.
+
+export const NARROW = 640;
+export const SNAPSHOT_VERSION = 1;
+
+// Symbol, word and theme color name for each member status; color is never the only signal.
+export const STATUS = {
+  working: { symbol: "◐", word: "working", color: "working" },
+  blocked: { symbol: "!", word: "waiting for you", color: "blocked" },
+  done: { symbol: "✓", word: "done", color: "done" },
+  idle: { symbol: "○", word: "idle", color: "idle" },
+  error: { symbol: "✕", word: "error", color: "ansi1" },
+  gone: { symbol: "⌀", word: "terminal ended", color: "dim" },
+  "": { symbol: "·", word: "no status", color: "dim" },
+};
+
+export const SPINNER = ["◐", "◓", "◑", "◒"];
+
+export function statusOf(status) {
+  return STATUS[status] ?? STATUS[""];
+}
+
+// The line a roster row shows after the agent name.
+export function memberLine(m, idleSince, now = Date.now()) {
+  const msg = (m.msg ?? "").trim();
+  switch (m.status) {
+    case "working":
+      return msg || "working";
+    case "blocked":
+      return "waiting for you";
+    case "idle":
+      return idleSince ? `idle ${ago(idleSince, now)}` : "idle";
+    case "done":
+      return msg ? `done: ${msg}` : "done";
+    case "error":
+      return msg || "error";
+    case "gone":
+      return "terminal ended";
+    default:
+      return m.terminal ? "no status" : "no terminal";
+  }
+}
+
+export function progressText(p) {
+  if (p == null || !Number.isFinite(Number(p))) return "";
+  return `${Math.max(0, Math.min(100, Math.round(Number(p))))}%`;
+}
+
+export function ago(at, now = Date.now()) {
+  const t = Date.parse(at);
+  if (!Number.isFinite(t)) return "";
+  const s = Math.max(0, Math.round((now - t) / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h`;
+  return `${Math.floor(h / 24)}d`;
+}
+
+export function clock(at) {
+  const d = new Date(at);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+export function size(bytes) {
+  if (!bytes) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  return `${(bytes / 1024).toFixed(1)} KB`;
+}
+
+export function needKey(n) {
+  return n.type === "post" ? `post:${n.seq}` : `${n.type}:${n.member}`;
+}
+
+// The one action that resolves a "needs you" item, and its key hint.
+// The open task an idle member would get next: the oldest one.
+export function nextOpenTask(tasks) {
+  return (tasks ?? []).filter((t) => t.state === "open").sort((a, b) => a.id - b.id)[0] ?? null;
+}
+
+export function needAction(n, members, tasks = []) {
+  const m = members.find((x) => x.name === n.member);
+  switch (n.type) {
+    case "blocked":
+      return { act: "open", hint: "⏎", label: "Open" };
+    case "post":
+      return { act: "reply", hint: "r", label: "Reply" };
+    case "idle": {
+      const t = nextOpenTask(tasks);
+      return t ? { act: "give", task: t, hint: "⏎", label: `Give #${t.id}` } : { act: "assign", hint: "⏎", label: "Give work" };
+    }
+    default:
+      return m?.status === "gone" ? { act: "revive", hint: "⏎", label: "Revive" } : { act: "open", hint: "⏎", label: "Open" };
+  }
+}
+
+// How long a need has waited, for the row: "waiting 12m". Idle rows say it in their own words.
+export function needWait(n, now = Date.now()) {
+  if (n.type === "idle" || !n.since) return "";
+  const a = ago(n.since, now);
+  return a ? `waiting ${a}` : "";
+}
+
+export function needText(n, now = Date.now(), tasks = []) {
+  switch (n.type) {
+    case "blocked": {
+      const what = [n.kind && n.kind !== "permission" ? n.kind : "", n.msg].filter(Boolean).join(": ");
+      return n.kind === "permission" ? `${n.member} wants permission${what ? `: ${what}` : ""}` : `${n.member} is waiting for you${what ? `: ${what}` : ""}`;
+    }
+    case "post":
+      return `${n.from}: ${stripMentions(n.text)}`;
+    case "idle":
+    {
+      const t = nextOpenTask(tasks);
+      return `${n.member} is idle${n.since ? ` for ${ago(n.since, now)}` : ""}, ${t ? `#${t.id} ${t.title} is open` : "nothing queued"}`;
+    }
+    default:
+      return `${n.member}: ${n.msg || "error"}`;
+  }
+}
+
+export function stripMentions(text) {
+  return String(text ?? "").replace(/^(\s*@[\w.-]+[\s,]*)+/, "");
+}
+
+// Keeps rows where they are while the pointer is over a list. Unfrozen, the list takes the
+// snapshot's order. Frozen, known rows keep their place, new ones go to the end, and a row
+// that went away leaves a gap (item null) instead of pulling the rows below it up.
+export function stabilize(prevKeys, items, keyOf, frozen) {
+  const byKey = new Map(items.map((it) => [keyOf(it), it]));
+  if (!frozen || !prevKeys) return items.map((it) => ({ key: keyOf(it), item: it }));
+  const rows = prevKeys.map((k) => ({ key: k, item: byKey.get(k) ?? null }));
+  const seen = new Set(prevKeys);
+  for (const it of items) if (!seen.has(keyOf(it))) rows.push({ key: keyOf(it), item: it });
+  return rows;
+}
+
+// Puts "@name " in front of the composer text, replacing the mentions already there.
+export function prefill(text, name) {
+  const rest = stripMentions(text).trimStart();
+  return `@${name} ${rest}`;
+}
+
+// baton routes a post by the names it starts with, so a mention counts only up front.
+export function hasMention(text) {
+  return stripMentions(text) !== String(text ?? "");
+}
+
+// Posts kept across snapshots, by seq, so the oldest do not drop off under a reader.
+export function mergePosts(kept, incoming, limit = 500) {
+  const by = new Map(kept.map((p) => [p.seq, p]));
+  for (const p of incoming) by.set(p.seq, p);
+  const all = [...by.values()].sort((a, b) => a.seq - b.seq);
+  return all.length > limit ? all.slice(all.length - limit) : all;
+}
+
+export function filterPosts(posts, filter, me) {
+  if (filter === "me") return posts.filter((p) => (p.to ?? []).includes(me) || (p.to ?? []).includes("all"));
+  return posts;
+}
+
+export function recipients(p, me) {
+  const to = p.to ?? [];
+  if (!to.length) return "all";
+  return to.map((n) => (n === me ? "you" : n)).join(", ");
+}
+
+// A name for a new member from its role: the role itself, or role-2, role-3 … when taken.
+export function suggestName(role, taken) {
+  const base = String(role ?? "").toLowerCase().trim().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "member";
+  const used = new Set(taken);
+  if (!used.has(base)) return base;
+  for (let i = 2; ; i++) if (!used.has(`${base}-${i}`)) return `${base}-${i}`;
+}
+
+// The shapes "Start a crew" offers. The lead is added only when an agent leads.
+// Members the panel adds when you lead; an agent-led crew comes from baton init --shape instead.
+export const SHAPES = {
+  pair: [{ name: "engineer", role: "engineer", mode: "worktree" }],
+  trio: [
+    { name: "engineer", role: "engineer", mode: "worktree" },
+    { name: "reviewer", role: "reviewer", mode: "readonly" },
+  ],
+};
+
+// The baton commands that start a crew from the panel, in order. An agent-led crew needs a goal.
+export function startCommands({ title, goal, shape, leader, agent }) {
+  shape = shape === "trio" ? "trio" : "pair";
+  if (leader !== "me") {
+    const cmd = ["init", "--shape", shape, "--title", title, "--goal", goal, "--agent-lead", agent, "--agent-impl", agent];
+    if (shape === "trio") cmd.push("--agent-review", agent);
+    return [[...cmd, "--json"]];
+  }
+  const cmds = [["init", "--title", title, ...(goal ? ["--goal", goal] : [])]];
+  for (const m of SHAPES[shape]) cmds.push(addArgs(null, m.name, { agent, role: m.role, mode: m.mode }));
+  return cmds;
+}
+
+// The new crew's id from baton init: its --json object, or the text line "Crew <id> (<title>) started…".
+export function crewFromInit(out) {
+  const text = String(out ?? "").trim();
+  if (text.startsWith("{")) {
+    try {
+      const j = JSON.parse(text);
+      const id = j.crew?.id ?? j.id ?? (typeof j.crew === "string" ? j.crew : null);
+      if (typeof id === "string" && id) return id;
+    } catch {}
+  }
+  return text.match(/\bcrew\s+([0-9a-z]+)\b/i)?.[1] ?? null;
+}
+
+// A baton that predates --json rejects the flag before doing anything; returns the command without it.
+export function withoutJson(args, result) {
+  if (!Array.isArray(args) || !args.includes("--json")) return null;
+  if (!/flag provided but not defined: -+json/.test(String(result?.stderr ?? ""))) return null;
+  return args.filter((a) => a !== "--json");
+}
+
+// A draft that is only "@name " follows the selection to the next member. A draft with words stays
+// addressed as written: moving the selection must never change who a message goes to.
+export function retarget(draft, name) {
+  return hasMention(draft) && !stripMentions(draft).trim() ? prefill(draft, name) : draft;
+}
+
+// What clicking a member does to the draft: no recipient yet gets "@name", an empty "@x " moves to
+// "@name", and words already written to someone stay theirs.
+export function addressTo(draft, name) {
+  return hasMention(draft) ? retarget(draft, name) : prefill(draft, name);
+}
+
+// A draft written for one crew keeps its words but loses names that belonged to that crew.
+export function draftForNewCrew(text) {
+  return stripMentions(text).trimStart();
+}
+
+// Text from baton or a terminal, made safe to show: no escape sequences, control characters
+// (newlines and tabs stay) or bidi overrides that could disguise what a line says.
+export function clean(text) {
+  return String(text ?? "")
+    .replace(/\x1b\[[0-?]*[ -\/]*[@-~]/g, "")
+    .replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)?/g, "")
+    .replace(/\x1b[PX^_][^\x1b]*(\x1b\\)?/g, "")
+    .replace(/\x1b./g, "")
+    .replace(/\r\n?/g, "\n")
+    .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/g, "");
+}
+
+// Every string in a snapshot comes from people and agents; clean them all once, on arrival.
+// Only post text and the goal may span lines; every other field is drawn on one.
+const MULTILINE = new Set(["text", "goal"]);
+export function cleanSnapshot(v, key = "") {
+  if (typeof v === "string") return MULTILINE.has(key) ? clean(v) : clean(v).replace(/\s*[\n\t]\s*/g, " ");
+  if (Array.isArray(v)) return v.map((x) => cleanSnapshot(x, key));
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [clean(k), cleanSnapshot(x, k)]));
+  return v;
+}
+
+// Hovered row keys that still name a row on screen. Removed rows send no hover-out, so a stale key
+// would freeze its list for good. `live(key)` says whether an extra row (such as "name+") is still shown.
+export function pruneHovered(hovered, rowKeys, live = () => false) {
+  const keys = new Set(rowKeys);
+  return new Set([...hovered].filter((k) => keys.has(k) || live(k)));
+}
+
+// Whether to run `baton peek` now: only for the member an inspector drawn this frame asked for,
+// only with the window visible, one at a time, and at most every 3 seconds per member.
+export function shouldPeek({ want, visible, peeking, peeked, now = Date.now() }) {
+  if (!want || visible === false || peeking) return false;
+  return !(peeked?.name === want && now - peeked.at < 3000);
+}
+
+// The lines of `baton peek NAME --json`, cleaned; null when the output is not that object.
+export function peekLines(out) {
+  try {
+    const j = JSON.parse(out);
+    return Array.isArray(j?.lines) ? j.lines.map((l) => clean(String(l)).replace(/\n/g, " ").trimEnd()) : null;
+  } catch {
+    return null;
+  }
+}
+
+// Whether the snapshot loop runs now. Hidden, it pauses, unless posts to you can still notify:
+// then it keeps waiting, since `baton wait` blocks on the core and costs nothing while idle.
+export function shouldPoll({ visible, canNotify }) {
+  return visible !== false || !!canNotify;
+}
+
+// Notification tags are "post-<crew>-<seq>"; null for anything else.
+export function parseTag(tag) {
+  const m = /^post-([0-9a-z]+)-(\d+)$/.exec(String(tag ?? ""));
+  return m ? { crew: m[1], seq: Number(m[2]) } : null;
+}
+
+// Tags to take down: those of crews no longer open, and the shown crew's posts that no longer need you.
+export function staleTags(tags, openCrews, shown, openSeqs) {
+  const crews = new Set(openCrews), seqs = new Set(openSeqs);
+  return [...tags].filter((tag) => {
+    const t = parseTag(tag);
+    if (!t || !crews.has(t.crew)) return true;
+    return t.crew === shown && !seqs.has(t.seq);
+  });
+}
+
+// A baton without `task give` answers with the task usage line, which then does not mention give.
+export function lacksTaskGive(result) {
+  const err = String(result?.stderr ?? result?.message ?? "");
+  return /usage: baton task\b/.test(err) && !/\bgive\b/.test(err);
+}
+
+// Posts to you that arrived since `seen` (the highest seq already announced), oldest first.
+export function postsToAnnounce(needs, seen) {
+  return (needs ?? []).filter((n) => n.type === "post" && n.seq > seen).sort((a, b) => a.seq - b.seq);
+}
+
+// How an exec rejection reads: the program never started, it ran past its timeout, or neither.
+export function execFailure(err) {
+  const msg = String(err?.message ?? err ?? "");
+  if (/took longer than .* and was stopped|timed out/i.test(msg)) return "timeout";
+  if (/cannot run .*(No such file|Permission denied|not found|os error (2|13)\b)/i.test(msg)) return "missing";
+  return "other";
+}
+
+// Runs the first baton that starts. Only a program that could not start passes on to the next path:
+// once one has run, even past its timeout, its action may have happened and must not run twice.
+export async function runFirst(paths, run) {
+  for (const path of paths) {
+    try {
+      return { path, result: await run(path) };
+    } catch (e) {
+      const kind = execFailure(e);
+      if (kind === "missing") continue;
+      const f = new Error(String(e?.message ?? e).replace(/^`herdr\.exec`:\s*/, ""));
+      f.timeout = kind === "timeout";
+      throw f;
+    }
+  }
+  const e = new Error("baton not found");
+  e.missing = true;
+  throw e;
+}
+
+// Argument lists for actions that carry the user's own text: flags first, then --, then the text,
+// so a title or post that starts with "-" never reads as a flag.
+export function cueArgs(crew, text) {
+  return withCrew(["cue"], crew, ["--", text]);
+}
+export function taskAddArgs(crew, to, title) {
+  return withCrew(["task", "add"], crew, ["--to", to, "--", title]);
+}
+export function addArgs(crew, name, { agent, role, mode }) {
+  return withCrew(["add"], crew, ["--agent", agent, "--role", role, "--mode", mode, "--spawn", "--", name]);
+}
+
+// Puts --crew right after the subcommand words, before any positional argument.
+export function withCrew(words, crew, rest) {
+  return crew ? [...words, "--crew", crew, ...rest] : [...words, ...rest];
+}
+
+// One line for a failed baton run; never a stack trace.
+export function explainFailure(err) {
+  if (err.missing) return { text: "baton was not found.", fix: "Put it in mods/maestro/bin/ or on PATH, or set its path in ⋯ → Settings." };
+  if (err.timeout) return { text: `baton did not answer in time (${String(err.message ?? "").replace(/^.*took longer than\s*/, "").replace(/\s*and was stopped.*$/, "") || "timeout"}).`, fix: "" };
+  const first = clean(err.stderr || err.stdout || err.message || "").split("\n").map((l) => l.trim()).find(Boolean) ?? "";
+  const line = first.replace(/^baton:\s*/, "").slice(0, 160);
+  if (/\bstart hc connect\b/.test(line)) return { text: "baton cannot start hc, the herdr-core client.", fix: "Install herdr-core, or put hc on the PATH herdr-app runs baton with." };
+  if (/\bhc connect ended\b|connection refused|cannot (connect|reach)\b.*\bherdr-core\b|\bherdr-core\b.*\b(unreachable|not running|unavailable)\b/i.test(line)) {
+    return { text: `herdr-core is not reachable: ${line.replace(/^.*herdr-core:\s*/i, "")}`, fix: "hc server start" };
+  }
+  if (err.version != null) return { text: `baton sent snapshot version ${err.version}; this panel reads version ${SNAPSHOT_VERSION}.`, fix: "Update baton and the mod together." };
+  if (err.parse) return { text: "baton printed something that is not a snapshot.", fix: "baton snapshot --json" };
+  return { text: line || `baton exited with code ${err.code}`, fix: "" };
+}
+
+// Checks a snapshot against docs/panel.md and returns the problems found.
+export function validateSnapshot(s) {
+  const bad = [];
+  if (!s || typeof s !== "object") return ["not an object"];
+  if (s.v !== SNAPSHOT_VERSION) bad.push(`v is ${s.v}`);
+  if (typeof s.token !== "string" || !s.token) bad.push("token missing");
+  if (typeof s.me !== "string") bad.push("me missing");
+  for (const k of ["crews", "members", "needs_you", "posts", "tasks", "leases"]) if (!Array.isArray(s[k])) bad.push(`${k} is not an array`);
+  if (bad.length) return bad;
+  if (s.crew === null) {
+    for (const k of ["members", "posts", "tasks", "leases", "needs_you"]) if (s[k].length) bad.push(`${k} not empty without a crew`);
+    return bad;
+  }
+  for (const k of ["id", "title", "lead", "created"]) if (typeof s.crew[k] !== "string") bad.push(`crew.${k} missing`);
+  const names = new Set(s.members.map((m) => m.name));
+  for (const m of s.members) {
+    if (!(m.status in STATUS)) bad.push(`${m.name}: status ${m.status}`);
+    for (const k of ["name", "agent", "role", "mode", "terminal", "kind", "msg"]) if (typeof m[k] !== "string") bad.push(`${m.name}: ${k} not a string`);
+    if (m.progress !== null && typeof m.progress !== "number") bad.push(`${m.name}: progress`);
+    if (typeof m.lead !== "boolean") bad.push(`${m.name}: lead`);
+    if (m.task !== null && typeof m.task !== "number") bad.push(`${m.name}: task`);
+    if (typeof m.undelivered !== "number" || typeof m.leases !== "number") bad.push(`${m.name}: counts`);
+  }
+  const lead = s.members.filter((m) => m.lead).map((m) => m.name);
+  // When you lead, "you" is not a member row (even if `me` names one); otherwise exactly the lead is marked.
+  if (s.crew.lead === "you" || s.crew.lead === s.me) {
+    if (lead.length) bad.push(`${lead.join(", ")} marked lead, but ${s.crew.lead} leads`);
+  } else if (!(lead.length === 1 && lead[0] === s.crew.lead)) bad.push(`lead ${s.crew.lead} not marked`);
+  const rank = { blocked: 0, post: 1, idle: 2, error: 3 };
+  let last = -1;
+  for (const n of s.needs_you) {
+    if (!(n.type in rank)) bad.push(`need type ${n.type}`);
+    if (rank[n.type] < last) bad.push(`needs_you not sorted at ${needKey(n)}`);
+    last = rank[n.type];
+    if (n.type !== "post" && !names.has(n.member)) bad.push(`need for unknown member ${n.member}`);
+    if (n.since !== undefined && (typeof n.since !== "string" || !Number.isFinite(Date.parse(n.since)))) bad.push(`need ${needKey(n)}: since`);
+  }
+  let seq = 0;
+  for (const p of s.posts) {
+    if (p.seq <= seq) bad.push(`posts not oldest first at ${p.seq}`);
+    seq = p.seq;
+    if (!Array.isArray(p.to)) bad.push(`post ${p.seq}: to`);
+    if (typeof p.att !== "string" || typeof p.size !== "number") bad.push(`post ${p.seq}: att/size`);
+    if (Number.isNaN(Date.parse(p.at))) bad.push(`post ${p.seq}: at`);
+  }
+  if (typeof s.last_seq !== "number") bad.push("last_seq is not a number");
+  else if (s.posts.length && s.last_seq < seq) bad.push("last_seq behind posts");
+  for (const l of s.leases) {
+    if (typeof l.glob !== "string" || !(names.has(l.member) || l.member === "you") || typeof l.expires !== "string") bad.push(`lease ${l.glob}: fields`);
+  }
+  for (const t of s.tasks) {
+    if (!["open", "claimed", "done"].includes(t.state)) bad.push(`task ${t.id}: state ${t.state}`);
+    if (t.state === "open" && t.owner !== "") bad.push(`task ${t.id}: open with owner ${t.owner}`);
+    if (typeof t.note !== "string") bad.push(`task ${t.id}: note missing`);
+  }
+  return bad;
+}

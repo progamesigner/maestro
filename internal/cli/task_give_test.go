@@ -38,6 +38,7 @@ func TestTaskGiveAndReopen(t *testing.T) {
 		t.Fatalf("engineer gave: %d %s", code, errs)
 	}
 
+	delete(h.env, "HC_TERMINAL_ID") // qa has no terminal, so MAESTRO_MEMBER names it
 	h.env["MAESTRO_MEMBER"] = "qa"
 	h.ok("task", "done", "1", "--note", "written")
 	// The reviewer reopens it with a reason.

@@ -110,3 +110,23 @@ func TestDrainAppliesGiveAndReopen(t *testing.T) {
 		t.Fatalf("applied = %s", got)
 	}
 }
+
+// A reopen note is cleaned and capped like a done note, locally and when it is queued from a remote member.
+func TestReopenNoteIsCappedAndCleaned(t *testing.T) {
+	s, _, c := newCrew(t)
+	ctx := context.Background()
+	s.AddTask(ctx, c.ID, "pm", "Build the cart", "engineer")
+	s.FinishTask(ctx, c.ID, 1, "engineer", "")
+	long := strings.Repeat("x", MaxNote+1)
+	if _, _, err := s.ReopenTask(ctx, c.ID, 1, "pm", long); err == nil || !strings.Contains(err.Error(), "the limit is") {
+		t.Errorf("reopen with a long note: %v", err)
+	}
+	c, _ = s.Load(ctx, c.ID)
+	if _, err := c.CheckTask("pm", OpTaskReopen, TaskArgs{N: 1, Note: long}); err == nil || !strings.Contains(err.Error(), "the limit is") {
+		t.Errorf("queued reopen with a long note: %v", err)
+	}
+	got, _, err := s.ReopenTask(ctx, c.ID, 1, "pm", " totals\x1b[31m are off ")
+	if err != nil || got.Note != "totals[31m are off" {
+		t.Fatalf("reopen = %q, %v", got.Note, err)
+	}
+}

@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/progamesigner/maestro/internal/crew"
@@ -87,7 +89,7 @@ func (r *runner) wait(args []string) error {
 		return timedOut(err)
 	}
 	for _, p := range posts {
-		fmt.Fprintf(r.Stdout, "%s  %s\n", p.At.Local().Format("15:04"), p.Line())
+		fmt.Fprintf(r.Stdout, "%s  %s\n", clock(p.At, r.now()), p.Listing())
 	}
 	return nil
 }
@@ -126,6 +128,7 @@ func timedOut(err error) error {
 
 func (r *runner) courier(args []string) error {
 	fs, id := r.flags("courier")
+	remote := fs.String("remote-baton", r.Getenv("MAESTRO_REMOTE_BATON"), "baton's path on remote members' machines (default: ~/.local/bin/baton there if present, else baton)")
 	if _, err := parse(fs, args); err != nil {
 		return err
 	}
@@ -134,23 +137,28 @@ func (r *runner) courier(args []string) error {
 		return err
 	}
 	r.pollHub()
-	fmt.Fprintf(r.Stdout, "Courier for crew %s (%s). It delivers posts when members are idle or done; Ctrl-C stops it.\n", c.ID, c.Title)
+	var mu sync.Mutex // pull loops log from their own goroutines
+	logf := func(format string, a ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+		fmt.Fprintf(r.Stdout, r.now().Local().Format("15:04:05")+"  "+format+"\n", a...)
+	}
+	fmt.Fprintf(r.Stdout, "Courier for crew %s (%s). It delivers posts when members are idle or done; Ctrl-C stops it.\n", c.ID, crew.Flat(c.Title))
 	failed := map[string]string{} // the last error logged for each member, so a gone terminal is not logged every sweep
 	err = r.st.Courier(r.ctx, r.core, c.ID, courierSweep, func(d crew.Delivery) {
-		stamp := r.now().Local().Format("15:04:05")
 		switch {
 		case d.Err != nil:
 			if msg := d.Err.Error(); failed[d.Member] != msg {
 				failed[d.Member] = msg
-				fmt.Fprintf(r.Stdout, "%s  %s: %s\n", stamp, orName(d.Member), msg)
+				logf("%s: %s", crew.Flat(orName(d.Member)), crew.Flat(msg))
 			}
 		case d.Posts > 0:
 			delete(failed, d.Member)
-			fmt.Fprintf(r.Stdout, "%s  delivered %d post(s) to %s\n", stamp, d.Posts, d.Member)
+			logf("delivered %d post(s) to %s", d.Posts, crew.Flat(d.Member))
 		default:
 			delete(failed, d.Member)
 		}
-	})
+	}, r.loops(*remote, logf))
 	if err != nil {
 		return err
 	}
@@ -158,6 +166,83 @@ func (r *runner) courier(args []string) error {
 		fmt.Fprintf(r.Stdout, "Crew %s is closed; the courier is done.\n", c.ID)
 	}
 	return nil
+}
+
+// loops runs each remote loop on its own hc connection: an outbox wait holds one for up to crew.RemoteWait,
+// which would stall the mirror and every delivery on a shared one.
+func (r *runner) loops(remote string, logf func(string, ...any)) crew.Loops {
+	return crew.Loops{
+		Drain: func(ctx context.Context, c *crew.Crew, m crew.Member) {
+			machine := crew.MachineOf(m.Terminal)
+			r.ownStore(ctx, logf, m.Name+"'s outbox", func(core hc.Full, st *crew.Store) {
+				want := cmp.Or(m.Baton, remote)
+				if !retry(ctx, logf, m.Name, func() (err error) {
+					st.RemoteBaton, err = crew.BatonOn(ctx, core, machine, want)
+					return err
+				}) {
+					return
+				}
+				logf("collecting %s's outbox on %s with %s", m.Name, machine, st.RemoteBaton)
+				for retry(ctx, logf, m.Name, func() error {
+					_, err := st.Drain(ctx, c, machine, m.Name)
+					if errors.Is(err, crew.ErrNoBaton) && want == "" {
+						// Installed since the last probe, perhaps: look again, so no courier restart is needed.
+						if p, perr := crew.BatonOn(ctx, core, machine, ""); perr == nil && p != st.RemoteBaton {
+							st.RemoteBaton = p
+							logf("collecting %s's outbox on %s with %s", m.Name, machine, p)
+						}
+					}
+					return err
+				}) {
+				}
+				if r.ctx.Err() == nil {
+					logf("stopped collecting %s's outbox on %s", m.Name, machine)
+				}
+			})
+		},
+		Mirror: func(ctx context.Context, c *crew.Crew, machine string) {
+			r.ownStore(ctx, logf, "the copy on "+machine, func(_ hc.Full, st *crew.Store) { st.MirrorLoop(ctx, c, machine) })
+		},
+	}
+}
+
+// ownStore dials a connection of its own for what, retrying until it works or ctx ends, and runs f on it.
+func (r *runner) ownStore(ctx context.Context, logf func(string, ...any), what string, f func(hc.Full, *crew.Store)) {
+	var core hc.Full
+	var closeCore func()
+	if !retry(ctx, logf, what, func() (err error) {
+		core, closeCore, err = r.Dial(ctx, r.Getenv("MAESTRO_HUB"))
+		return err
+	}) {
+		return
+	}
+	defer closeCore()
+	f(core, &crew.Store{Core: core, Now: r.Now, Poll: r.st.Poll})
+}
+
+// loopBackoff is the first wait before a remote loop tries again; it doubles up to 30 s.
+var loopBackoff = time.Second
+
+// retry runs try until it succeeds, waiting longer each time and logging each new error once. It reports
+// false when ctx ends first.
+func retry(ctx context.Context, logf func(string, ...any), who string, try func() error) bool {
+	backoff, last := loopBackoff, ""
+	for {
+		err := try()
+		if err == nil {
+			return true
+		}
+		if msg := err.Error(); msg != last && ctx.Err() == nil {
+			last = msg
+			logf("%s: %s; trying again", who, msg)
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(backoff):
+		}
+		backoff = min(2*backoff, 30*time.Second)
+	}
 }
 
 func orName(member string) string {
@@ -168,15 +253,20 @@ func orName(member string) string {
 }
 
 // startCourier runs `baton courier` for a crew in its own herdr terminal, which outlives the one that started it.
-func (r *runner) startCourier(id string) (hc.Terminal, error) {
+func (r *runner) startCourier(id, baton string) (hc.Terminal, error) {
 	spec := hc.RunSpec{
-		Argv:          []string{r.Executable, "courier", "--crew", id},
+		Argv:          []string{baton, "courier", "--crew", id},
 		Labels:        map[string]string{crew.LabelCrew: id, crew.LabelKind: "courier"},
 		Name:          crew.CourierName(id),
 		OutliveParent: true,
 	}
-	if bin := r.Getenv("BATON_HC"); bin != "" {
-		spec.Env = map[string]string{"BATON_HC": bin}
+	for _, k := range []string{"BATON_HC", "MAESTRO_REMOTE_BATON"} {
+		if v := r.Getenv(k); v != "" && r.Getenv("MAESTRO_HUB") == "" { // both name paths on this machine
+			if spec.Env == nil {
+				spec.Env = map[string]string{}
+			}
+			spec.Env[k] = v
+		}
 	}
 	return r.core.Run(r.ctx, spec)
 }
@@ -185,12 +275,22 @@ func (r *runner) startCourier(id string) (hc.Terminal, error) {
 // It returns the courier's terminal, or "" when none started.
 func (r *runner) launchCourier(id string) string {
 	if hub := r.Getenv("MAESTRO_HUB"); hub != "" {
-		fmt.Fprintf(r.Stderr, "baton: no courier started: the crew lives on %s. Run this there:\n  %s\n", hub, r.courierCommand(id))
-		return ""
+		// The courier runs on the hub, with the hub's baton; the connection routes Run there.
+		baton, err := crew.BatonOn(r.ctx, r.core, hub, "")
+		var t hc.Terminal
+		if err == nil {
+			t, err = r.startCourier(id, baton)
+		}
+		if err != nil {
+			fmt.Fprintf(r.Stderr, "baton: could not start the courier on %s: %v\nRun this there:\n  %s\n", hub, err, r.courierCommand(id, "baton"))
+			return ""
+		}
+		fmt.Fprintf(r.Stdout, "Its courier runs in %s on %s.\n", t.Address, hub)
+		return t.Address
 	}
-	t, err := r.startCourier(id)
+	t, err := r.startCourier(id, r.Executable)
 	if err != nil {
-		fmt.Fprintf(r.Stderr, "baton: could not start the courier: %v\nStart it with: %s\n", err, r.courierCommand(id))
+		fmt.Fprintf(r.Stderr, "baton: could not start the courier: %v\nStart it with: %s\n", err, r.courierCommand(id, r.Executable))
 		return ""
 	}
 	fmt.Fprintf(r.Stdout, "Its courier runs in %s.\n", t.Address)
@@ -198,10 +298,10 @@ func (r *runner) launchCourier(id string) string {
 }
 
 // courierCommand is how a person starts a crew's courier by hand.
-func (r *runner) courierCommand(id string) string {
+func (r *runner) courierCommand(id, baton string) string {
 	return strings.Join([]string{"hc run --bg --outlive-parent --name", crew.CourierName(id),
 		"--label", crew.LabelCrew + "=" + id, "--label", crew.LabelKind + "=courier",
-		shellQuote(r.Executable), "courier --crew", id}, " ")
+		shellQuote(baton), "courier --crew", id}, " ")
 }
 
 // courierStatus says whether a crew's courier is live and, if not, how to start one.
@@ -213,5 +313,8 @@ func (r *runner) courierStatus(id string) string {
 	case len(live) > 0:
 		return fmt.Sprintf("Courier: live in %s", live[0].Address)
 	}
-	return "Courier: not running; posts reach members only when sent. Start one with:\n  " + r.courierCommand(id)
+	if hub := r.Getenv("MAESTRO_HUB"); hub != "" {
+		return "Courier: not running; posts reach members only when sent. Start one on " + hub + " with:\n  " + r.courierCommand(id, "baton")
+	}
+	return "Courier: not running; posts reach members only when sent. Start one with:\n  " + r.courierCommand(id, r.Executable)
 }

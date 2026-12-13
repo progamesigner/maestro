@@ -19,7 +19,7 @@ func (r *runner) snapshot(args []string) error {
 		return err
 	}
 	snap, err := r.st.Snapshot(r.ctx, r.core, crew.SnapshotOptions{
-		Crew: *id, Terminal: r.Getenv("HC_TERMINAL_ID"), Member: r.Getenv("MAESTRO_MEMBER"), Posts: *posts,
+		Crew: *id, Terminal: r.terminalID(), Member: r.Getenv("MAESTRO_MEMBER"), Posts: *posts,
 	})
 	if err != nil {
 		return err
@@ -28,14 +28,14 @@ func (r *runner) snapshot(args []string) error {
 		return json.NewEncoder(r.Stdout).Encode(snap)
 	}
 	if snap.Crew == nil {
-		fmt.Fprintln(r.Stdout, "No crew is open; start one with baton init.")
+		fmt.Fprintln(r.Stdout, `No crew is open; start one with: baton init --shape trio --title "T" --goal "G"`)
 		return nil
 	}
-	fmt.Fprintf(r.Stdout, "%s (crew %s), led by %s\n", snap.Crew.Title, snap.Crew.ID, snap.Crew.Lead)
+	fmt.Fprintf(r.Stdout, "%s (crew %s), led by %s\n", crew.Flat(snap.Crew.Title), crew.Flat(snap.Crew.ID), crew.Flat(snap.Crew.Lead))
 	r.printNeeds(snap.NeedsYou)
 	var st []string
 	for _, m := range snap.Members {
-		st = append(st, m.Name+" "+orDash(m.Status))
+		st = append(st, crew.Flat(m.Name)+" "+orDash(m.Status))
 	}
 	fmt.Fprintf(r.Stdout, "Members: %s\n", strings.Join(st, ", "))
 	open := 0
@@ -55,7 +55,7 @@ func (r *runner) printNeeds(needs []crew.Need) {
 	}
 	fmt.Fprintf(r.Stdout, "Needs you (%d):\n", len(needs))
 	for _, n := range needs {
-		fmt.Fprintln(r.Stdout, "  "+needLine(n, r.now()))
+		fmt.Fprintln(r.Stdout, "  "+crew.Flat(needLine(n, r.now())))
 	}
 }
 

@@ -66,11 +66,15 @@ func (s *Store) ReopenTask(ctx context.Context, id string, n int, by, note strin
 }
 
 func (s *Store) reopenTask(ctx context.Context, id string, n int, by, note, op string) (Task, *Crew, error) {
+	note = strings.TrimSpace(Clean(note))
+	if err := capped("the note", note, MaxNote); err != nil {
+		return Task{}, nil, err
+	}
 	return s.changeTask(ctx, id, n, op, func(c *Crew, t *Task) error {
 		if err := mayReopen(c, t, by); err != nil {
 			return err
 		}
-		t.State, t.Note = Claimed, strings.TrimSpace(note)
+		t.State, t.Note = Claimed, note
 		if t.Owner == "" {
 			t.State = Open
 		}

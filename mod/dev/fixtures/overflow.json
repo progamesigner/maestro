@@ -1,0 +1,557 @@
+{
+  "v": 1,
+  "token": "f0000000000000f1",
+  "me": "you",
+  "crews": [
+    {
+      "id": "9c0de1",
+      "title": "Mobile launch"
+    },
+    {
+      "id": "6e6ceb",
+      "title": "Checkout revamp"
+    },
+    {
+      "id": "a41f07",
+      "title": "Search latency"
+    }
+  ],
+  "crew": {
+    "id": "9c0de1",
+    "title": "Mobile launch",
+    "goal": "Ship 3.0 on every platform",
+    "lead": "lead",
+    "created": "2026-12-13T10:00:00Z"
+  },
+  "members": [
+    {
+      "name": "lead",
+      "agent": "claude",
+      "role": "lead",
+      "mode": "shared",
+      "terminal": "t30",
+      "status": "working",
+      "kind": "",
+      "msg": "lead on its task",
+      "progress": 0,
+      "lead": true,
+      "task": null,
+      "undelivered": 2,
+      "leases": 0
+    },
+    {
+      "name": "api",
+      "agent": "codex",
+      "role": "api",
+      "mode": "worktree",
+      "terminal": "t31",
+      "status": "working",
+      "kind": "",
+      "msg": "api on its task",
+      "progress": 9,
+      "lead": false,
+      "task": null,
+      "undelivered": 0,
+      "leases": 0
+    },
+    {
+      "name": "web",
+      "agent": "agy",
+      "role": "web",
+      "mode": "worktree",
+      "terminal": "t32",
+      "status": "idle",
+      "kind": "",
+      "msg": "",
+      "progress": null,
+      "lead": false,
+      "task": null,
+      "undelivered": 0,
+      "leases": 0
+    },
+    {
+      "name": "ios",
+      "agent": "pi",
+      "role": "ios",
+      "mode": "shared",
+      "terminal": "t33",
+      "status": "working",
+      "kind": "",
+      "msg": "ios on its task",
+      "progress": 27,
+      "lead": false,
+      "task": null,
+      "undelivered": 0,
+      "leases": 0
+    },
+    {
+      "name": "android",
+      "agent": "claude",
+      "role": "android",
+      "mode": "worktree",
+      "terminal": "t34",
+      "status": "done",
+      "kind": "",
+      "msg": "android finished",
+      "progress": null,
+      "lead": false,
+      "task": null,
+      "undelivered": 2,
+      "leases": 0
+    },
+    {
+      "name": "infra",
+      "agent": "codex",
+      "role": "infra",
+      "mode": "worktree",
+      "terminal": "t35",
+      "status": "working",
+      "kind": "",
+      "msg": "infra on its task",
+      "progress": 45,
+      "lead": false,
+      "task": null,
+      "undelivered": 0,
+      "leases": 0
+    },
+    {
+      "name": "db",
+      "agent": "agy",
+      "role": "db",
+      "mode": "shared",
+      "terminal": "t36",
+      "status": "blocked",
+      "kind": "permission",
+      "msg": "db run migrations on staging",
+      "progress": null,
+      "lead": false,
+      "task": null,
+      "undelivered": 0,
+      "leases": 0
+    },
+    {
+      "name": "search",
+      "agent": "pi",
+      "role": "search",
+      "mode": "worktree",
+      "terminal": "t37",
+      "status": "working",
+      "kind": "",
+      "msg": "search on its task",
+      "progress": 63,
+      "lead": false,
+      "task": null,
+      "undelivered": 0,
+      "leases": 0
+    },
+    {
+      "name": "auth",
+      "agent": "claude",
+      "role": "auth",
+      "mode": "worktree",
+      "terminal": "t38",
+      "status": "idle",
+      "kind": "",
+      "msg": "",
+      "progress": null,
+      "lead": false,
+      "task": null,
+      "undelivered": 2,
+      "leases": 0
+    },
+    {
+      "name": "billing",
+      "agent": "codex",
+      "role": "billing",
+      "mode": "shared",
+      "terminal": "t39",
+      "status": "working",
+      "kind": "",
+      "msg": "billing on its task",
+      "progress": 81,
+      "lead": false,
+      "task": null,
+      "undelivered": 0,
+      "leases": 0
+    },
+    {
+      "name": "qa",
+      "agent": "agy",
+      "role": "qa",
+      "mode": "worktree",
+      "terminal": "t40",
+      "status": "working",
+      "kind": "",
+      "msg": "qa on its task",
+      "progress": 90,
+      "lead": false,
+      "task": null,
+      "undelivered": 0,
+      "leases": 0
+    },
+    {
+      "name": "docs",
+      "agent": "pi",
+      "role": "docs",
+      "mode": "worktree",
+      "terminal": "t41",
+      "status": "gone",
+      "kind": "",
+      "msg": "",
+      "progress": null,
+      "lead": false,
+      "task": null,
+      "undelivered": 0,
+      "leases": 0
+    }
+  ],
+  "needs_you": [
+    {
+      "type": "blocked",
+      "member": "db",
+      "kind": "permission",
+      "msg": "run migrations on staging",
+      "since": "2026-12-13T10:30:00Z"
+    },
+    {
+      "type": "idle",
+      "member": "web",
+      "since": "2026-12-13T10:05:00Z"
+    },
+    {
+      "type": "idle",
+      "member": "auth",
+      "since": "2026-12-13T10:09:00Z"
+    },
+    {
+      "type": "error",
+      "member": "docs",
+      "msg": "terminal ended",
+      "since": "2026-12-13T10:51:00Z"
+    }
+  ],
+  "posts": [
+    {
+      "seq": 1,
+      "from": "api",
+      "to": [
+        "db"
+      ],
+      "text": "@db update 1: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:02:00Z"
+    },
+    {
+      "seq": 2,
+      "from": "web",
+      "to": [
+        "docs"
+      ],
+      "text": "@docs update 2: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:04:00Z"
+    },
+    {
+      "seq": 3,
+      "from": "ios",
+      "to": [
+        "android"
+      ],
+      "text": "@android update 3: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:06:00Z"
+    },
+    {
+      "seq": 4,
+      "from": "android",
+      "to": [
+        "billing"
+      ],
+      "text": "@billing update 4: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:08:00Z"
+    },
+    {
+      "seq": 5,
+      "from": "infra",
+      "to": [
+        "web"
+      ],
+      "text": "@web update 5: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:10:00Z"
+    },
+    {
+      "seq": 6,
+      "from": "db",
+      "to": [
+        "search"
+      ],
+      "text": "@search update 6: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:12:00Z"
+    },
+    {
+      "seq": 7,
+      "from": "search",
+      "to": [
+        "lead"
+      ],
+      "text": "@lead update 7: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:14:00Z"
+    },
+    {
+      "seq": 8,
+      "from": "auth",
+      "to": [
+        "infra"
+      ],
+      "text": "@infra update 8: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:16:00Z"
+    },
+    {
+      "seq": 9,
+      "from": "billing",
+      "to": [
+        "qa"
+      ],
+      "text": "@qa update 9: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:18:00Z"
+    },
+    {
+      "seq": 10,
+      "from": "qa",
+      "to": [
+        "ios"
+      ],
+      "text": "@ios update 10: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:20:00Z"
+    },
+    {
+      "seq": 11,
+      "from": "docs",
+      "to": [
+        "auth"
+      ],
+      "text": "@auth update 11: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:22:00Z"
+    },
+    {
+      "seq": 12,
+      "from": "lead",
+      "to": [
+        "api"
+      ],
+      "text": "@api update 12: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:24:00Z"
+    },
+    {
+      "seq": 13,
+      "from": "api",
+      "to": [
+        "db"
+      ],
+      "text": "@db update 13: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:26:00Z"
+    },
+    {
+      "seq": 14,
+      "from": "web",
+      "to": [
+        "docs"
+      ],
+      "text": "@docs update 14: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:28:00Z"
+    },
+    {
+      "seq": 15,
+      "from": "ios",
+      "to": [
+        "android"
+      ],
+      "text": "@android update 15: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:30:00Z"
+    },
+    {
+      "seq": 16,
+      "from": "android",
+      "to": [
+        "billing"
+      ],
+      "text": "@billing update 16: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:32:00Z"
+    },
+    {
+      "seq": 17,
+      "from": "infra",
+      "to": [
+        "web"
+      ],
+      "text": "@web update 17: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:34:00Z"
+    },
+    {
+      "seq": 18,
+      "from": "db",
+      "to": [
+        "search"
+      ],
+      "text": "@search update 18: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:36:00Z"
+    },
+    {
+      "seq": 19,
+      "from": "search",
+      "to": [
+        "lead"
+      ],
+      "text": "@lead update 19: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:38:00Z"
+    },
+    {
+      "seq": 20,
+      "from": "auth",
+      "to": [
+        "infra"
+      ],
+      "text": "@infra update 20: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:40:00Z"
+    },
+    {
+      "seq": 21,
+      "from": "billing",
+      "to": [
+        "qa"
+      ],
+      "text": "@qa update 21: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:42:00Z"
+    },
+    {
+      "seq": 22,
+      "from": "qa",
+      "to": [
+        "ios"
+      ],
+      "text": "@ios update 22: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:44:00Z"
+    },
+    {
+      "seq": 23,
+      "from": "docs",
+      "to": [
+        "auth"
+      ],
+      "text": "@auth update 23: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:46:00Z"
+    },
+    {
+      "seq": 24,
+      "from": "lead",
+      "to": [
+        "api"
+      ],
+      "text": "@api update 24: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:48:00Z"
+    },
+    {
+      "seq": 25,
+      "from": "api",
+      "to": [
+        "db"
+      ],
+      "text": "@db update 25: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:50:00Z"
+    },
+    {
+      "seq": 26,
+      "from": "web",
+      "to": [
+        "docs"
+      ],
+      "text": "@docs update 26: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:52:00Z"
+    },
+    {
+      "seq": 27,
+      "from": "ios",
+      "to": [
+        "android"
+      ],
+      "text": "@android update 27: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:54:00Z"
+    },
+    {
+      "seq": 28,
+      "from": "android",
+      "to": [
+        "billing"
+      ],
+      "text": "@billing update 28: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:56:00Z"
+    },
+    {
+      "seq": 29,
+      "from": "infra",
+      "to": [
+        "web"
+      ],
+      "text": "@web update 29: moving along",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:58:00Z"
+    }
+  ],
+  "last_seq": 29,
+  "tasks": [],
+  "leases": []
+}

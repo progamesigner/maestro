@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"time"
 )
@@ -30,6 +31,12 @@ func cleanPath(p string) string {
 // ValidGlob checks a lease pattern. `**` matches any number of folders; other parts follow path.Match.
 // A pattern without wildcards covers that file or everything under that folder.
 func ValidGlob(glob string) error {
+	if err := capped("the pattern", glob, MaxGlob); err != nil {
+		return err
+	}
+	if Flat(glob) != glob {
+		return fmt.Errorf("pattern %q has a control, format or line-break character", glob)
+	}
 	g := cleanPath(glob)
 	if g == "" || g == "." {
 		return errors.New("lease an actual path or pattern, for example 'src/ui/**'")
@@ -88,9 +95,9 @@ func (c *Crew) Live(now time.Time) []Lease {
 }
 
 // Check returns the paths that member may not commit because another member holds them.
-// Members outside shared mode commit only their own tree, so nothing blocks them.
+// Worktree members commit only their own tree, so nothing blocks them; readonly members share the checkout.
 func (c *Crew) Check(member string, paths []string, now time.Time) []Conflict {
-	if m := c.Members[member]; m != nil && m.Mode != Shared {
+	if m := c.Members[member]; m != nil && m.Mode == Worktree {
 		return nil
 	}
 	var out []Conflict
@@ -113,11 +120,31 @@ func (c *Crew) heldByOther(member, glob string, now time.Time) error {
 			continue
 		}
 		if w, ok := Overlap(o.Glob, glob); ok {
-			return fmt.Errorf("%s holds %s until %s, which covers %s too; ask @%s or lease a narrower path",
-				o.Member, o.Glob, o.Expires.Local().Format("15:04"), w, o.Member)
+			return fmt.Errorf("%[1]s holds %[2]s until %[3]s, which covers %[4]s too; ask: baton cue \"@%[1]s may I take %[2]s?\" or lease a narrower path",
+				o.Member, o.Glob, o.Expires.Local().Format("15:04"), w)
 		}
 	}
 	return nil
+}
+
+// MayLease reports, as an error, why member may never take a lease: it is not in the crew or does not edit files.
+func (c *Crew) MayLease(member string) error {
+	m := c.Members[member]
+	if member != You && m == nil {
+		return fmt.Errorf("%s is not in the crew", member)
+	}
+	if m != nil && m.Mode == Readonly {
+		return fmt.Errorf("%s works in readonly mode and does not edit files, so it cannot take a lease", member)
+	}
+	return nil
+}
+
+// canLease reports, as an error, why member may not lease glob now.
+func (c *Crew) canLease(member, glob string, now time.Time) error {
+	if err := c.MayLease(member); err != nil {
+		return err
+	}
+	return c.heldByOther(member, glob, now)
 }
 
 // Lease takes or renews a lease. It fails if another member holds a pattern that overlaps it.
@@ -134,10 +161,10 @@ func (s *Store) Lease(ctx context.Context, id, member, glob string, ttl time.Dur
 		if !exists {
 			return fmt.Errorf("no crew %s on this core", id)
 		}
-		if member != You && c.Members[member] == nil {
-			return fmt.Errorf("%s is not in the crew", member)
+		if err := c.canLease(member, l.Glob, now); err != nil {
+			return err
 		}
-		if err := c.heldByOther(member, l.Glob, now); err != nil {
+		if err := c.leaseRoom(member, l.Glob, now); err != nil {
 			return err
 		}
 		var keep []Lease
@@ -175,4 +202,51 @@ func (s *Store) Unlease(ctx context.Context, id, member, glob string) (int, erro
 		return nil
 	})
 	return dropped, err
+}
+
+// Kinds of BreakLease target. Auto takes a member name or a leased pattern, whichever target is.
+const (
+	BreakAuto   = ""
+	BreakMember = "member"
+	BreakGlob   = "glob"
+)
+
+// BreakLease releases leases another member holds: those on the pattern target, or every lease of the member
+// named target. Only the lead or You may break a lease. It returns the leases it released.
+func (s *Store) BreakLease(ctx context.Context, id, by, target, kind string) ([]Lease, error) {
+	var broken []Lease
+	now := s.now()
+	_, err := update(ctx, s.Core, crewDoc(id), func(c *Crew, exists bool) error {
+		if !exists {
+			return fmt.Errorf("no crew %s on this core", id)
+		}
+		if by != c.Lead && by != You {
+			return fmt.Errorf("only the lead (%s) or you can break a lease", c.Lead)
+		}
+		live := c.Live(now)
+		glob := cleanPath(target)
+		byGlob := kind != BreakMember && slices.ContainsFunc(live, func(l Lease) bool { return l.Glob == glob })
+		byName := kind != BreakGlob && (c.Members[target] != nil || target == You)
+		if byGlob && byName {
+			return fmt.Errorf("%s is both a member and a leased pattern; add --member or --glob", target)
+		}
+		broken = nil
+		var keep []Lease
+		for _, l := range live {
+			if (byGlob && l.Glob == glob) || (byName && l.Member == target) {
+				broken = append(broken, l)
+				continue
+			}
+			keep = append(keep, l)
+		}
+		if len(broken) == 0 {
+			if byName {
+				return fmt.Errorf("%s holds no lease", target)
+			}
+			return fmt.Errorf("no live lease on %s; see baton status", target)
+		}
+		c.Leases = keep
+		return nil
+	})
+	return broken, err
 }

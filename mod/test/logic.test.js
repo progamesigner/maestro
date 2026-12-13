@@ -1,0 +1,264 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as L from "../logic.js";
+
+test("every status has a symbol and a word, and unknown ones fall back", () => {
+  for (const s of ["working", "blocked", "done", "idle", "error", "gone", ""]) {
+    assert.ok(L.statusOf(s).symbol && L.statusOf(s).word, s);
+  }
+  assert.equal(L.statusOf("weird"), L.STATUS[""]);
+});
+
+test("a frozen list keeps rows in place, leaves a gap and appends new ones", () => {
+  const key = (x) => x.k;
+  const before = L.stabilize(null, [{ k: "a" }, { k: "b" }, { k: "c" }], key, false).map((r) => r.key);
+  const after = L.stabilize(before, [{ k: "new" }, { k: "c" }, { k: "a" }], key, true);
+  assert.deepEqual(after.map((r) => r.key), ["a", "b", "c", "new"]);
+  assert.equal(after[1].item, null);
+  const thawed = L.stabilize(before, [{ k: "new" }, { k: "c" }], key, false);
+  assert.deepEqual(thawed.map((r) => r.key), ["new", "c"]);
+});
+
+test("prefill replaces leading mentions and keeps what was typed", () => {
+  assert.equal(L.prefill("", "pm"), "@pm ");
+  assert.equal(L.prefill("@qa @design ship it", "pm"), "@pm ship it");
+  assert.equal(L.prefill("ship it", "pm"), "@pm ship it");
+});
+
+test("mentions are required to post", () => {
+  assert.ok(L.hasMention("@all standup"));
+  assert.ok(!L.hasMention("hey @pm"), "baton routes by the names a post starts with");
+  assert.ok(!L.hasMention("mail me at a@b"));
+});
+
+test("merging posts keeps old ones, replaces by seq and stays sorted", () => {
+  const kept = [{ seq: 1, text: "a" }, { seq: 2, text: "b" }];
+  const merged = L.mergePosts(kept, [{ seq: 3, text: "c" }, { seq: 2, text: "B" }]);
+  assert.deepEqual(merged.map((p) => p.text), ["a", "B", "c"]);
+  assert.equal(L.mergePosts(merged, [], 2).length, 2);
+});
+
+test("each needs-you kind gets one action", () => {
+  const members = [{ name: "ops", status: "gone" }, { name: "docs", status: "error" }];
+  assert.equal(L.needAction({ type: "blocked", member: "qa" }, members).act, "open");
+  assert.equal(L.needAction({ type: "post", seq: 1, from: "pm" }, members).act, "reply");
+  assert.equal(L.needAction({ type: "idle", member: "design" }, members).act, "assign");
+  assert.equal(L.needAction({ type: "error", member: "ops" }, members).act, "revive");
+  assert.equal(L.needAction({ type: "error", member: "docs" }, members).act, "open");
+});
+
+test("an idle member is given the oldest open task in one step, else the task field", () => {
+  const tasks = [
+    { id: 4, title: "Test the cart", state: "claimed", owner: "qa" },
+    { id: 7, title: "Release note", state: "open", owner: "" },
+    { id: 3, title: "Empty states", state: "open", owner: "" },
+    { id: 1, title: "Plan", state: "done", owner: "pm" },
+  ];
+  const n = { type: "idle", member: "design", since: "2026-12-13T10:00:00Z" };
+  const a = L.needAction(n, [], tasks);
+  assert.deepEqual([a.act, a.task.id, a.label], ["give", 3, "Give #3"]);
+  assert.equal(L.needAction(n, [], tasks.filter((t) => t.state !== "open")).act, "assign");
+  const now = Date.parse("2026-12-13T10:14:00Z");
+  assert.equal(L.needText(n, now, tasks), "design is idle for 14m, #3 Empty states is open");
+  assert.equal(L.needText(n, now, []), "design is idle for 14m, nothing queued");
+});
+
+test("needs show how long they have waited", () => {
+  const now = Date.parse("2026-12-13T11:00:00Z");
+  assert.equal(L.needWait({ type: "blocked", member: "qa", since: "2026-12-13T10:48:00Z" }, now), "waiting 12m");
+  assert.equal(L.needWait({ type: "post", seq: 3, from: "pm", since: "2026-12-13T09:00:00Z" }, now), "waiting 2h");
+  assert.equal(L.needWait({ type: "idle", member: "d", since: "2026-12-13T10:00:00Z" }, now), "", "idle rows say it in words");
+  assert.equal(L.needWait({ type: "error", member: "ops" }, now), "", "no since, no wait");
+});
+
+test("only posts to you newer than the mark are announced, oldest first", () => {
+  const needs = [
+    { type: "blocked", member: "qa" },
+    { type: "post", seq: 12, from: "pm", text: "@you b" },
+    { type: "post", seq: 9, from: "qa", text: "@you a" },
+  ];
+  assert.deepEqual(L.postsToAnnounce(needs, 8).map((n) => n.seq), [9, 12]);
+  assert.deepEqual(L.postsToAnnounce(needs, 9).map((n) => n.seq), [12]);
+  assert.deepEqual(L.postsToAnnounce(needs, 12), []);
+});
+
+test("needs text reads like the design", () => {
+  assert.equal(L.needText({ type: "blocked", member: "qa", kind: "permission", msg: "run npm test" }), "qa wants permission: run npm test");
+  assert.equal(L.needText({ type: "post", from: "pm", text: "@you ship it?" }), "pm: ship it?");
+});
+
+test("names are suggested from the role and never collide", () => {
+  assert.equal(L.suggestName("Engineer", []), "engineer");
+  assert.equal(L.suggestName("engineer", ["engineer", "engineer-2"]), "engineer-3");
+  assert.equal(L.suggestName("  ", []), "member");
+});
+
+test("starting a crew: you lead with init and add; an agent leads with one init --shape", () => {
+  const me = L.startCommands({ title: "T", goal: "", shape: "pair", leader: "me", agent: "codex" });
+  assert.deepEqual(me, [["init", "--title", "T"], ["add", "--agent", "codex", "--role", "engineer", "--mode", "worktree", "--spawn", "--", "engineer"]]);
+  const trio = L.startCommands({ title: "T", goal: "G", shape: "trio", leader: "agent", agent: "claude" });
+  assert.deepEqual(trio, [["init", "--shape", "trio", "--title", "T", "--goal", "G", "--agent-lead", "claude", "--agent-impl", "claude", "--agent-review", "claude", "--json"]]);
+  const pair = L.startCommands({ title: "T", goal: "G", shape: "pair", leader: "agent", agent: "pi" });
+  assert.equal(pair.length, 1);
+  assert.ok(!pair[0].includes("--agent-review"), "a pair has no reviewer");
+});
+
+test("the new crew's id comes from init --json, or from its text before --json exists", () => {
+  assert.equal(L.crewFromInit('{"crew":"8c7a77","title":"T","lead":"lead","members":[],"courier":"t9"}'), "8c7a77");
+  assert.equal(L.crewFromInit('{"id":"abc123"}'), "abc123");
+  assert.equal(L.crewFromInit("Crew 7398ef (E2E panel) started as a pair; lead leads it.\nPosted the goal to lead (#1)."), "7398ef");
+  assert.equal(L.crewFromInit("nothing useful"), null);
+});
+
+test("a baton without --json gets the same command again, without the flag", () => {
+  const cmd = ["init", "--shape", "pair", "--title", "T", "--json"];
+  assert.deepEqual(L.withoutJson(cmd, { stderr: "flag provided but not defined: -json\nUsage…" }), cmd.slice(0, -1));
+  assert.equal(L.withoutJson(cmd, { stderr: "baton: --shape needs --goal" }), null, "other failures are not retried");
+  assert.equal(L.withoutJson(["cue", "--", "@pm hi"], { stderr: "flag provided but not defined: -json" }), null);
+});
+
+test("a timeout never runs the action again with another baton", async () => {
+  const calls = [];
+  const run = async (path) => {
+    calls.push(path);
+    throw new Error(`\`herdr.exec\`: ${path} took longer than 120 s and was stopped`);
+  };
+  await assert.rejects(L.runFirst(["/a/baton", "/b/baton", "baton"], run), (e) => e.timeout && !e.missing);
+  assert.deepEqual(calls, ["/a/baton"]);
+  assert.match(L.explainFailure({ timeout: true, message: "/a/baton took longer than 120 s and was stopped" }).text, /did not answer in time \(120 s\)/);
+});
+
+test("only a baton that cannot start passes on to the next path", async () => {
+  const calls = [];
+  const run = async (path) => {
+    calls.push(path);
+    if (path !== "baton") throw new Error(`\`herdr.exec\`: cannot run ${path}: No such file or directory (os error 2)`);
+    return { code: 0, stdout: "ok", stderr: "" };
+  };
+  assert.deepEqual(await L.runFirst(["/a/baton", "/b/baton", "baton"], run), { path: "baton", result: { code: 0, stdout: "ok", stderr: "" } });
+  assert.deepEqual(calls, ["/a/baton", "/b/baton", "baton"]);
+  await assert.rejects(L.runFirst(["/a/baton"], run), (e) => e.missing === true);
+  const other = L.runFirst(["/a", "/b"], async () => { throw new Error("`herdr.exec`: machine m1 cannot be reached"); });
+  await assert.rejects(other, (e) => !e.missing && !e.timeout && /cannot be reached/.test(e.message));
+});
+
+test("the user's text is always last, right after --, so it never reads as a flag", () => {
+  for (const args of [
+    L.cueArgs("c1", "-1 @pm"),
+    L.taskAddArgs("c1", "qa", "--dry-run support"),
+    L.addArgs("c1", "-v", { agent: "codex", role: "--note=x", mode: "shared" }),
+  ]) {
+    assert.equal(args.at(-2), "--");
+    assert.equal(args.indexOf("--"), args.length - 2);
+  }
+  assert.deepEqual(L.cueArgs("c1", "@pm hi"), ["cue", "--crew", "c1", "--", "@pm hi"]);
+  assert.deepEqual(L.taskAddArgs("c1", "qa", "-v flag"), ["task", "add", "--crew", "c1", "--to", "qa", "--", "-v flag"]);
+});
+
+test("moving the selection retargets only a draft with no words yet", () => {
+  assert.equal(L.retarget("@pm ", "design"), "@design ");
+  assert.equal(L.retarget("@pm @qa", "design"), "@design ");
+  assert.equal(L.retarget("@pm ship the cart behind the flag", "qa"), "@pm ship the cart behind the flag");
+  assert.equal(L.retarget("@pm @qa ship it now", "design"), "@pm @qa ship it now");
+  assert.equal(L.retarget("", "design"), "");
+  assert.equal(L.retarget("notes to self", "design"), "notes to self");
+});
+
+test("clicking a member addresses a draft only when it has no words for someone else", () => {
+  assert.equal(L.addressTo("", "qa"), "@qa ");
+  assert.equal(L.addressTo("ship it", "qa"), "@qa ship it");
+  assert.equal(L.addressTo("@pm ", "qa"), "@qa ");
+  assert.equal(L.addressTo("@pm ship it", "qa"), "@pm ship it");
+});
+
+test("baton peek runs only for a drawn inspector, with the window visible, every 3 s", () => {
+  const now = 100000;
+  assert.equal(L.shouldPeek({ want: null, visible: true, now }), false, "no inspector drawn");
+  assert.equal(L.shouldPeek({ want: "qa", visible: false, now }), false, "window hidden");
+  assert.equal(L.shouldPeek({ want: "qa", visible: true, peeking: true, now }), false, "one at a time");
+  assert.equal(L.shouldPeek({ want: "qa", visible: true, peeked: { name: "qa", at: now - 1000 }, now }), false);
+  assert.equal(L.shouldPeek({ want: "qa", visible: true, peeked: { name: "qa", at: now - 3000 }, now }), true);
+  assert.equal(L.shouldPeek({ want: "qa", visible: undefined, peeked: { name: "pm", at: now }, now }), true, "no window info: run");
+});
+
+test("hidden, the loop keeps waiting only when posts to you can still notify", () => {
+  assert.equal(L.shouldPoll({ visible: true, canNotify: false }), true);
+  assert.equal(L.shouldPoll({ visible: undefined, canNotify: false }), true, "no window info");
+  assert.equal(L.shouldPoll({ visible: false, canNotify: false }), false);
+  assert.equal(L.shouldPoll({ visible: false, canNotify: true }), true);
+});
+
+test("notifications of closed crews and answered posts are taken down", () => {
+  assert.deepEqual(L.parseTag("post-6e6ceb-12"), { crew: "6e6ceb", seq: 12 });
+  assert.equal(L.parseTag("other"), null);
+  const tags = new Set(["post-aaa111-3", "post-aaa111-4", "post-bbb222-9", "post-ccc333-1", "junk"]);
+  // aaa111 is shown and #4 still needs you; bbb222 is open but not shown; ccc333 closed.
+  assert.deepEqual(L.staleTags(tags, ["aaa111", "bbb222"], "aaa111", [4]).sort(), ["junk", "post-aaa111-3", "post-ccc333-1"]);
+  assert.deepEqual(L.staleTags(tags, [], null, []).length, 5, "no crew open: all go");
+});
+
+test("a baton without task give is recognised by its usage line", () => {
+  const usage = 'baton: usage: baton task add "title" [--to NAME] | claim N | done N [--note TEXT] | drop N | list [--json]';
+  assert.equal(L.lacksTaskGive({ code: 2, stderr: usage }), true);
+  assert.equal(L.lacksTaskGive({ code: 2, stderr: usage.replace("| list", "| give N NAME | list") }), false);
+  assert.equal(L.lacksTaskGive({ code: 1, stderr: "baton: task 3 is not open" }), false);
+});
+
+test("baton peek --json gives the preview lines, cleaned", () => {
+  assert.deepEqual(L.peekLines('{"member":"qa","terminal":"t3","status":"working","lines":["\\u001b[1mclaude\\u001b[0m","ok  "]}'), ["claude", "ok"]);
+  assert.equal(L.peekLines("baton: no member qa"), null);
+  assert.equal(L.peekLines('{"member":"qa"}'), null);
+});
+
+test("a draft keeps its words but not the old crew's names", () => {
+  assert.equal(L.draftForNewCrew("@engineer take the tests"), "take the tests");
+  assert.equal(L.draftForNewCrew("@engineer "), "");
+});
+
+test("a hovered row that is no longer drawn stops freezing its list", () => {
+  const kept = L.pruneHovered(new Set(["pm", "qa+", "gone"]), ["pm", "qa"], (k) => k === "qa+");
+  assert.deepEqual([...kept], ["pm", "qa+"]);
+  assert.equal(L.pruneHovered(new Set(["qa+"]), ["qa"]).size, 0);
+});
+
+test("--crew goes before positional arguments", () => {
+  assert.deepEqual(L.withCrew(["cue"], "abc", ["@pm hi"]), ["cue", "--crew", "abc", "@pm hi"]);
+  assert.deepEqual(L.withCrew(["cue"], null, ["@pm hi"]), ["cue", "@pm hi"]);
+});
+
+test("failures become one line with the fix", () => {
+  assert.match(L.explainFailure({ missing: true }).fix, /PATH/);
+  const core = L.explainFailure({ code: 1, stderr: "baton: cannot reach herdr-core: hc connect: connection refused\n  at stack" });
+  assert.equal(core.fix, "hc server start");
+  assert.ok(!core.text.includes("stack"));
+  assert.equal(L.explainFailure({ code: 1, stderr: "baton: hc connect ended: EOF" }).fix, "hc server start");
+  assert.match(L.explainFailure({ code: 1, stderr: 'baton: start hc connect: exec: "hc": executable file not found in $PATH' }).fix, /Install herdr-core/);
+  assert.match(L.explainFailure({ version: 2 }).text, /version 2/);
+});
+
+test("errors that only mention a core or a connection are not called unreachable", () => {
+  for (const stderr of ["baton: no crew 6e6ceb on this core", "baton: lease src/score/** is held by qa", "baton: reconnect the member first"]) {
+    const f = L.explainFailure({ code: 1, stderr });
+    assert.equal(f.fix, "", stderr);
+    assert.ok(!/not reachable/.test(f.text), stderr);
+  }
+});
+
+test("escape sequences, control characters and bidi overrides never reach the screen", () => {
+  assert.equal(L.clean("a\x1b[31mred\x1b[0m b"), "ared b");
+  assert.equal(L.clean("x\x1b]52;c;cm0gLXJm\x07y"), "xy");
+  assert.equal(L.clean("x\x1bP+q54\x1b\\y"), "xy");
+  assert.equal(L.clean("a\u202eexe.txt\u202c\u2066b\u2069"), "aexe.txtb");
+  assert.equal(L.clean("a\x00\x07\x7f\x9bb\r\nc\td"), "ab\nc\td");
+  assert.equal(L.clean("<b>stays text</b>"), "<b>stays text</b>");
+  assert.equal(L.clean("a\u200bb\u200c\u200dc\u061cd\u2028e\u2029f\ufeffg"), "abcdefg");
+});
+
+test("times", () => {
+  const now = Date.parse("2026-12-13T10:30:00Z");
+  assert.equal(L.ago("2026-12-13T10:18:00Z", now), "12m");
+  assert.equal(L.ago("2026-12-13T08:00:00Z", now), "2h");
+  assert.equal(L.progressText(40), "40%");
+  assert.equal(L.progressText(null), "");
+  assert.equal(L.size(4300), "4.2 KB");
+});
