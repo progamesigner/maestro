@@ -16,7 +16,7 @@ import (
 func refRegexp(glob string) (*regexp.Regexp, error) {
 	g := strings.TrimPrefix(path.Clean("/"+strings.TrimSpace(glob)), "/")
 	if !strings.ContainsAny(g, "*?[") {
-		return regexp.Compile("^" + regexp.QuoteMeta("/"+g) + "(?:/.*)?$")
+		return regexp.Compile("^" + regexp.QuoteMeta("/"+g) + "(?s:/.*)?$") // file names may hold newlines
 	}
 	var re strings.Builder
 	re.WriteString("^")
