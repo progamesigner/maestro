@@ -41,3 +41,15 @@ func TestCouriersAreOnlyLabeledHelpers(t *testing.T) {
 		t.Fatalf("couriers = %+v, %v", got, err)
 	}
 }
+
+func TestOpenOrdersTiesById(t *testing.T) {
+	s, _, c := newCrew(t)
+	ctx := context.Background()
+	other, _ := s.Init(ctx, "Same minute", "", You, nil)
+	want := []string{min(c.ID, other.ID), max(c.ID, other.ID)}
+	for range 20 {
+		if ids, _ := s.Open(ctx); len(ids) != 2 || ids[0] != want[0] || ids[1] != want[1] {
+			t.Fatalf("open = %v, want %v", ids, want)
+		}
+	}
+}

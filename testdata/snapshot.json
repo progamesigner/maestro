@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "token": "90e0bd968ff89fb7",
+  "token": "9b5eb2cb562c6ac3",
   "me": "you",
   "crews": [
     {
@@ -165,6 +165,7 @@
       "title": "Build the cart reducer",
       "owner": "pm",
       "state": "claimed",
+      "note": "",
       "created": "2026-12-13T10:20:00Z",
       "updated": "2026-12-13T10:20:00Z"
     },
@@ -173,6 +174,7 @@
       "title": "Write the release note",
       "owner": "",
       "state": "open",
+      "note": "",
       "created": "2026-12-13T10:20:00Z",
       "updated": "2026-12-13T10:20:00Z"
     },
@@ -190,6 +192,7 @@
       "title": "Test the cart",
       "owner": "qa",
       "state": "claimed",
+      "note": "",
       "created": "2026-12-13T10:25:00Z",
       "updated": "2026-12-13T10:25:00Z"
     }
