@@ -16,7 +16,7 @@ func TestCourierDrainsRemoteMembersAndMirrors(t *testing.T) {
 	s, hub, c, lap := remoteCrew(t)
 	fakeRemoteWait(t, hub, lap, 20*time.Millisecond)
 	ctx := context.Background()
-	k := startCourier(s, hub, c.ID, time.Hour)
+	k := startCourierWith(s, hub, c.ID, time.Hour, Loops{Drain: drainLoop(&Store{Core: hub, Now: s.Now})})
 	defer k.stop()
 
 	remote := &Store{Core: lap}
@@ -31,6 +31,21 @@ func TestCourierDrainsRemoteMembersAndMirrors(t *testing.T) {
 		posts, _ := remote.Posts(ctx, c, 0)
 		return len(posts) == 2
 	})
+}
+
+// Without a Drain loop the courier collects no outbox, but it still keeps the machine's copy current.
+func TestCourierWithoutADrainLoopOnlyMirrors(t *testing.T) {
+	s, hub, c, lap := remoteCrew(t)
+	calls := fakeRemoteWait(t, hub, lap, 20*time.Millisecond)
+	k := startCourier(s, hub, c.ID, time.Hour)
+	defer k.stop()
+	remote := &Store{Core: lap}
+	eventually(t, "the crew is copied to lap", func() bool { _, err := remote.Load(context.Background(), c.ID); return err == nil })
+	k.stop()
+	<-k.done
+	if *calls != 0 {
+		t.Fatalf("ran %d outbox waits", *calls)
+	}
 }
 
 // pullLog records which pull loops a courier runs.

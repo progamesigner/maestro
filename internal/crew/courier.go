@@ -18,7 +18,8 @@ const LabelKind = "maestro.kind"
 func CourierName(id string) string { return "maestro-" + id + "-courier" }
 
 // Loops keep the hub's side of remote members going until their ctx ends: Drain collects one member's outbox,
-// Mirror keeps one machine's copy of the crew current. A nil one runs the Store's DrainLoop or MirrorLoop.
+// Mirror keeps one machine's copy of the crew current. A nil Drain collects no outbox; a nil Mirror runs the
+// Store's MirrorLoop.
 type Loops struct {
 	Drain  func(ctx context.Context, c *Crew, m Member)
 	Mirror func(ctx context.Context, c *Crew, machine string)
@@ -54,9 +55,6 @@ func (s *Store) Courier(ctx context.Context, ev hc.Events, id string, sweep time
 	if c.Closed {
 		return nil
 	}
-	if loops.Drain == nil {
-		loops.Drain = func(ctx context.Context, c *Crew, m Member) { s.DrainLoop(ctx, c, MachineOf(m.Terminal), m.Name) }
-	}
 	if loops.Mirror == nil {
 		loops.Mirror = s.MirrorLoop
 	}
@@ -80,7 +78,9 @@ func (s *Store) Courier(ctx context.Context, ev hc.Events, id string, sweep time
 		want, c := map[string]bool{}, c // a loop keeps the crew it started with; reload replaces c
 		for _, m := range s.RemoteMembers(c) {
 			machine := MachineOf(m.Terminal)
-			start("drain "+m.Name+"@"+machine+" "+m.Baton, want, func(ctx context.Context) { loops.Drain(ctx, c, *m) })
+			if loops.Drain != nil {
+				start("drain "+m.Name+"@"+machine+" "+m.Baton, want, func(ctx context.Context) { loops.Drain(ctx, c, *m) })
+			}
 			start("mirror "+machine, want, func(ctx context.Context) { loops.Mirror(ctx, c, machine) })
 		}
 		for key, stop := range pulls {

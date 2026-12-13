@@ -176,6 +176,10 @@ type courier struct {
 }
 
 func startCourier(s *Store, core *hctest.Core, id string, sweep time.Duration) *courier {
+	return startCourierWith(s, core, id, sweep, Loops{})
+}
+
+func startCourierWith(s *Store, core *hctest.Core, id string, sweep time.Duration, loops Loops) *courier {
 	ctx, cancel := context.WithCancel(context.Background())
 	k := &courier{done: make(chan error, 1), stop: cancel}
 	go func() {
@@ -183,7 +187,7 @@ func startCourier(s *Store, core *hctest.Core, id string, sweep time.Duration) *
 			k.mu.Lock()
 			k.log = append(k.log, d)
 			k.mu.Unlock()
-		}, Loops{})
+		}, loops)
 	}()
 	return k
 }

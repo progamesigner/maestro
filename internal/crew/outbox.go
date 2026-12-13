@@ -529,22 +529,6 @@ func (s *Store) tell(ctx context.Context, c *Crew, member, text string) {
 	}
 }
 
-// DrainLoop keeps a remote member's outbox drained until ctx ends. It backs off while the machine cannot be
-// reached.
-func (s *Store) DrainLoop(ctx context.Context, c *Crew, machine, member string) {
-	backoff := time.Second
-	for ctx.Err() == nil {
-		if _, err := s.Drain(ctx, c, machine, member); err != nil {
-			if !sleep(ctx, backoff) {
-				break
-			}
-			backoff = min(2*backoff, 30*time.Second)
-			continue
-		}
-		backoff = time.Second
-	}
-}
-
 // MirrorLoop copies the crew to machine whenever it changes on the hub. It subscribes again when the event
 // stream ends and retries a failed copy, each with backoff, until ctx ends.
 func (s *Store) MirrorLoop(ctx context.Context, c *Crew, machine string) {

@@ -342,13 +342,24 @@ func TestOutboxWaitWakesOnQueueAndTimesOut(t *testing.T) {
 	}
 }
 
-func TestDrainLoopDrainsUntilCancelled(t *testing.T) {
+// drainLoop drains a member's outbox through s until ctx ends, as the CLI's courier does.
+func drainLoop(s *Store) func(ctx context.Context, c *Crew, m Member) {
+	return func(ctx context.Context, c *Crew, m Member) {
+		for ctx.Err() == nil {
+			if _, err := s.Drain(ctx, c, MachineOf(m.Terminal), m.Name); err != nil {
+				sleep(ctx, 10*time.Millisecond)
+			}
+		}
+	}
+}
+
+func TestDrainAndMirrorLoopsRunUntilCancelled(t *testing.T) {
 	s, hub, c, lap := remoteCrew(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	fakeRemoteWait(t, hub, lap, 20*time.Millisecond)
 	done := make(chan struct{})
-	go func() { s.DrainLoop(ctx, c, "lap", "lap"); close(done) }()
+	go func() { drainLoop(s)(ctx, c, *c.Members["lap"]); close(done) }()
 	go s.MirrorLoop(ctx, c, "lap")
 	(&Store{Core: lap}).Queue(ctx, c.ID, "lap", OpCue, CueArgs{"@pm from afar"})
 	deadline := time.Now().Add(2 * time.Second)
