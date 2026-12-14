@@ -385,13 +385,19 @@ export function batonCandidates({ hub, prop, saved, bundled, dir }) {
   return list.filter(Boolean);
 }
 
-// The hub menu: this computer, then each machine herdr knows, and the chosen hub even if it is gone.
+// The hub a choice names: null follows the machine of the shown space, "" is this computer.
+export function pickHub(choice, spaces) {
+  if (choice == null) return (spaces ?? []).find((s) => s.active)?.machine ?? null;
+  return choice || null;
+}
+
+// The hub menu: the shown space, this computer, each machine herdr knows, and a chosen one that is gone.
 export function hubChoices(machines, current) {
-  const out = [{ hub: null, label: "This computer", offline: false }];
+  const out = [{ choice: null, label: "Shown space", offline: false }, { choice: "", label: "This computer", offline: false }];
   for (const m of machines) {
-    if (m.name) out.push({ hub: m.name, label: m.name, offline: m.layout === "unavailable" });
+    if (m.name) out.push({ choice: m.name, label: m.name, offline: m.layout === "unavailable" });
   }
-  if (current && !out.some((c) => c.hub === current)) out.push({ hub: current, label: current, offline: true });
+  if (current && !out.some((c) => c.choice === current)) out.push({ choice: current, label: current, offline: true });
   return out;
 }
 

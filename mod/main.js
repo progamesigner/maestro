@@ -30,7 +30,8 @@ export default class MaestroPanel extends View {
     this.gen = 0;
     this.crewId = hostProps()?.crew ?? null;
     this.batonPath = null;
-    this.hub = hostProps()?.hub ?? localStorage.getItem("maestro.hub") ?? null; // null: this computer
+    this.hubChoice = hostProps()?.hub ?? localStorage.getItem("maestro.hub"); // null: follow the shown space
+    this.hub = L.pickHub(this.hubChoice, herdr.spaces?.()); // null: this computer
     this.posts = [];
     this.postsCrew = null;
     this.width = 420;
@@ -128,6 +129,7 @@ export default class MaestroPanel extends View {
     // Idle times on the roster, and the terminal preview, change without a snapshot.
     cx.timer.every(1000, (cx) => {
       if (appWindow()?.visible === false) return; // nothing to draw while hidden
+      if (this.hubChoice == null) this.useHub(L.pickHub(null, herdr.spaces?.()), cx);
       this.refreshPeek(cx);
       const thaw = ["needs", "crew"].some((k) => this.order[k] && !this.frozen(k));
       const tick = Date.now() - (this.lastTick ?? 0) > (this.previewing ? 3000 : 30000);
@@ -169,12 +171,18 @@ export default class MaestroPanel extends View {
     return L.hubAddress(this.hub, terminal);
   }
 
+  // Remembers the hub picked in Settings: null follows the shown space, "" is this computer.
+  chooseHub(choice, cx) {
+    this.hubChoice = choice;
+    if (choice === null) localStorage.removeItem("maestro.hub");
+    else localStorage.setItem("maestro.hub", choice);
+    this.useHub(L.pickHub(choice, herdr.spaces?.()), cx);
+  }
+
   // Switches to the crews on another machine's core (null: this computer) and starts over there.
-  setHub(hub, cx) {
+  useHub(hub, cx) {
     if (hub === this.hub) return;
     this.hub = hub;
-    if (hub) localStorage.setItem("maestro.hub", hub);
-    else localStorage.removeItem("maestro.hub");
     this.batonPath = null;
     this.crewId = null;
     this.snap = null;
@@ -734,12 +742,13 @@ export default class MaestroPanel extends View {
         .child(div().flex_1().text_size(12).text_color(t.muted).child(what))));
     }
     if (d === "settings") {
-      const hubs = L.hubChoices(herdr.machines?.() ?? [], this.hub);
+      const hubs = L.hubChoices(herdr.machines?.() ?? [], this.hubChoice);
+      const key = (c) => c ?? "*";
       const where = this.hub ?? "this computer";
       return box("dr-settings",
         div().text_size(12.5).font_semibold().text_color(t.foreground).child("Hub: the machine whose crews this panel shows"),
-        this.chips(t, "hub", hubs.map((h) => h.hub ?? ""), this.hub ?? "", (v, cx) => this.setHub(v || null, cx),
-          (v) => { const h = hubs.find((x) => (x.hub ?? "") === v); return h.offline ? `${h.label} (offline)` : h.label; }),
+        this.chips(t, "hub", hubs.map((h) => key(h.choice)), key(this.hubChoice), (v, cx) => this.chooseHub(v === "*" ? null : v, cx),
+          (v) => { const h = hubs.find((x) => key(x.choice) === v); return h.offline ? `${h.label} (offline)` : h.label; }),
         div().text_size(12).text_color(t.muted).child(`baton on ${where}: ${this.batonPath ?? "not found"}`),
         this.field(t, this.batonIn, false),
         div().text_size(11.5).text_color(t.dim).child(this.hub ? `Empty: baton on ${this.hub}'s PATH, then ~/.local/bin/baton there.` : `Empty: mods/${MOD}/bin/baton, then PATH.`),

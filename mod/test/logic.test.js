@@ -353,14 +353,25 @@ test("baton is looked for on the hub, not in this computer's mod folder", () => 
   assert.deepEqual(L.batonCandidates({ hub: "garchomp" }), ["baton", ".local/bin/baton"]);
 });
 
-test("the hub menu offers this computer first, then each machine, and keeps a hub that went away", () => {
+test("the hub menu offers the shown space first, then this computer and each machine, and keeps a hub that went away", () => {
   const ms = [{ name: null, layout: "ready" }, { name: "garchomp", layout: "ready" }, { name: "vps", layout: "unavailable" }];
   assert.deepEqual(L.hubChoices(ms, null), [
-    { hub: null, label: "This computer", offline: false },
-    { hub: "garchomp", label: "garchomp", offline: false },
-    { hub: "vps", label: "vps", offline: true },
+    { choice: null, label: "Shown space", offline: false },
+    { choice: "", label: "This computer", offline: false },
+    { choice: "garchomp", label: "garchomp", offline: false },
+    { choice: "vps", label: "vps", offline: true },
   ]);
-  assert.deepEqual(L.hubChoices([], "old").map((c) => [c.hub, c.offline]), [[null, false], ["old", true]]);
+  assert.deepEqual(L.hubChoices([], "old").map((c) => [c.choice, c.offline]), [[null, false], ["", false], ["old", true]]);
+  assert.equal(L.hubChoices([], "").length, 2);
+});
+
+test("with no hub chosen the panel follows the machine of the shown space", () => {
+  const spaces = [{ active: false, machine: "vps" }, { active: true, machine: "box" }];
+  assert.equal(L.pickHub(null, spaces), "box");
+  assert.equal(L.pickHub(undefined, [{ active: true, machine: null }]), null);
+  assert.equal(L.pickHub(null, []), null);
+  assert.equal(L.pickHub("", spaces), null);
+  assert.equal(L.pickHub("vps", spaces), "vps");
 });
 
 test("a missing baton on a hub says where to install it", () => {
