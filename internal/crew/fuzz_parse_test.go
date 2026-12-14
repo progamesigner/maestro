@@ -85,6 +85,10 @@ func FuzzOutboxDecode(f *testing.F) {
 		`[{"n":-1,"op":"cue","args":{"text":"@pm x"}},{"n":0,"op":"pass","args":{"to":"pm"}}]`,
 		`[{"n":3,"op":"cue","args":null},{"n":4,"op":"nope","args":[]},{"n":5,"op":"lease","args":{"glob":"[","ttl":"-1h"}}]`,
 		`[{"n":9007199254740993,"op":"cue","args":{"text":"@pm big"}}]`,
+		// The hub stores cleaned text: CRLF becomes LF, controls, bidi and bytes that are not UTF-8 go.
+		`[{"n":1,"op":"cue","args":{"text":"@engineer a\r\nb"}}]`,
+		`[{"n":1,"op":"cue","args":{"text":"@engineer \u001b[31mred\u202e\u2028x"}}]`,
+		"[{\"n\":1,\"op\":\"cue\",\"args\":{\"text\":\"@engineer bad \xff byte\"}}]",
 	} {
 		f.Add([]byte(s))
 	}
@@ -117,7 +121,7 @@ func FuzzOutboxDecode(f *testing.F) {
 			if !slices.ContainsFunc(ops, func(o Op) bool {
 				var a CueArgs
 				json.Unmarshal(o.Args, &a)
-				return o.N > 0 && strings.TrimSpace(a.Text) == p.Text || o.Op == OpPass
+				return o.N > 0 && strings.TrimSpace(refCleanText(a.Text)) == p.Text || o.Op == OpPass
 			}) && p.Att == "" {
 				t.Fatalf("posted %+v, which no op carries", p)
 			}
