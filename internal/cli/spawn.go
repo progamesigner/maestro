@@ -170,9 +170,6 @@ func (r *runner) kill(args []string) error {
 	return nil
 }
 
-// retypedPosts is how many of the posts typed last into a member's old terminal its revive brief repeats.
-const retypedPosts = 5
-
 func (r *runner) revive(args []string) error {
 	fs, id := r.flags("revive")
 	c, m, err := r.member(fs, id, args)
@@ -191,7 +188,7 @@ func (r *runner) revive(args []string) error {
 		return fmt.Errorf("%s was not started by baton; start its agent yourself, then baton remove and baton add --terminal", m.Name)
 	}
 	old := m.Terminal
-	typed, err := r.st.LastTyped(r.ctx, c, m.Name, retypedPosts)
+	typed, err := r.st.LastTyped(r.ctx, c, m.Name, old)
 	if err != nil {
 		return err
 	}
