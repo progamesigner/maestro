@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -27,7 +28,7 @@ func doctorEnv(t *testing.T) *harness {
 	mod := filepath.Join(h.env["HOME"], ".config", "herdr-app", "mods", "maestro")
 	write(t, filepath.Join(mod, "mod.json"), `{"name":"maestro","title":"Maestro"}`, 0o644)
 	write(t, filepath.Join(mod, "main.js"), "// panel", 0o644)
-	installedBaton(t, mod, "baton "+Version+" "+runtime.GOOS+"/"+runtime.GOARCH)
+	installedBaton(t, mod, "baton "+buildVersion()+" "+runtime.GOOS+"/"+runtime.GOARCH)
 	return h
 }
 
@@ -47,7 +48,7 @@ func healthy(t *testing.T, h *harness, id string) {
 	}
 	h.core.ExecFunc = func(_ context.Context, spec hc.ExecSpec) (hc.ExecResult, error) {
 		if spec.On == "lap" && strings.Join(spec.Argv, " ") == "baton version" {
-			return hc.ExecResult{Stdout: []byte("baton " + Version + " linux/arm64\n")}, nil
+			return hc.ExecResult{Stdout: []byte("baton " + buildVersion() + " linux/arm64\n")}, nil
 		}
 		return hc.ExecResult{Code: 127, Stderr: []byte("not found")}, nil
 	}
@@ -394,7 +395,7 @@ func TestDoctorMemberNits(t *testing.T) {
 	st.Add(context.Background(), id, crew.Member{Name: "anon", Terminal: "t9"})
 	st.Add(context.Background(), id, crew.Member{Name: "far", Agent: "pi", Terminal: "box/t3", Cwd: "/w", On: "box"})
 	h.core.ExecFunc = func(context.Context, hc.ExecSpec) (hc.ExecResult, error) {
-		return hc.ExecResult{Stdout: []byte("baton " + Version + " linux/arm64\n")}, nil
+		return hc.ExecResult{Stdout: []byte("baton " + buildVersion() + " linux/arm64\n")}, nil
 	}
 	_, by, _ := doctor(t, h, func(e *Env) {
 		e.Dial = func(context.Context, string) (hc.Full, func(), error) { return unreachableBox{h.core}, func() {}, nil }
@@ -426,6 +427,22 @@ func TestDoctorHCThatHangs(t *testing.T) {
 	_, by, _ := doctor(t, h)
 	if c := by["hc"]; c.State != checkFail || !strings.Contains(c.Detail, "no answer within 100ms") || c.Fix != "reinstall herdr-core" {
 		t.Errorf("hc: %+v", c)
+	}
+}
+
+// A baton built without make's stamp, as by go install, compares by the module version it prints.
+func TestDoctorUnstampedBatonMatchesByModuleVersion(t *testing.T) {
+	oldV, oldRead := Version, readBuildInfo
+	defer func() { Version, readBuildInfo = oldV, oldRead }()
+	Version = "dev"
+	readBuildInfo = func() (*debug.BuildInfo, bool) { return &debug.BuildInfo{Main: debug.Module{Version: "v1.4.0"}}, true }
+	h := doctorEnv(t)
+	healthy(t, h, h.crew())
+	_, by, _ := doctor(t, h)
+	for _, name := range []string{"mod baton", "remote lap"} {
+		if c := by[name]; c.State != checkOK || !strings.Contains(c.Detail, "v1.4.0") {
+			t.Errorf("%s: %+v", name, c)
+		}
 	}
 }
 
