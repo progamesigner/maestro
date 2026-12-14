@@ -297,13 +297,13 @@ func (r *runner) modUninstall(dst string) error {
 	}
 	if !there {
 		fmt.Fprintf(r.Stdout, "No Maestro mod at %s.\n", dst)
-		return nil
+		return r.undockAll(dst)
 	}
 	if err := removeInstalled(dst); err != nil {
 		return err
 	}
 	fmt.Fprintf(r.Stdout, "Removed the Maestro mod at %s.\n", dst)
-	return nil
+	return r.undockAll(dst)
 }
 
 // copyTree copies files, folders and links from src into dst, except bin/baton, which install writes.

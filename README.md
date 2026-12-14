@@ -232,7 +232,7 @@ The panel shows the crews of the machine the shown space lives on, so a space on
 - With `add --terminal`, the labels `maestro.crew` and `maestro.member` on your terminal. `remove` clears them.
 - With `--spawn --mode worktree`, a worktree under `.worktrees/` and a branch `maestro/<crew>/<member>`.
 - With `baton hook install`, `.git/hooks/pre-commit` and `pre-push`, renaming yours to `*.maestro-prev`. With `--claude`, an entry in `.claude/settings.local.json`, and that file in `.git/info/exclude` when `baton` created it.
-- With `baton mod install`, the mod folder.
+- With `baton mod install`, the mod folder. herdr-app then docks the panel into the layout it shows.
 
 ### Removing it
 
@@ -244,6 +244,7 @@ The panel shows the crews of the machine the shown space lives on, so a space on
 2. If you closed the crew already, `baton close --cleanup` still works as described above; to end an agent with `baton kill NAME`, pass `--crew ID`, because `baton` no longer picks a closed crew by itself.
 3. Run the `git worktree remove` commands it printed, then `git branch -D` each `maestro/<crew>/<member>` branch you no longer need.
 4. Run `baton hook uninstall` in each repository where you installed hooks, and `baton hook uninstall --claude` if you installed that too.
+5. Run `baton mod uninstall`. It removes the mod folder and takes the panel out of every herdr-app layout, so herdr-app does not fall back to its default layout over a panel that is gone.
 
 The `maestro-*` documents stay in herdr-core; a closed crew is only marked closed.
 

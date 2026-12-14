@@ -366,6 +366,53 @@ func TestModUninstall(t *testing.T) {
 	}
 }
 
+func TestModUninstallTakesThePanelOutOfLayouts(t *testing.T) {
+	d := newDist(t)
+	d.ok("mod", "install", "--from", modFolder(t, "maestro"))
+	layouts := filepath.Join(filepath.Dir(filepath.Dir(d.installed())), "layouts")
+	docked := `{
+  "name": "Shepherd",
+  "root": { "type": "row", "children": [
+    { "id": "spaces", "type": "block", "content": { "mod": "spaces" } },
+    { "id": "side", "type": "stack", "active": "m1", "children": [
+      { "id": "m1", "type": "block", "content": { "mod": "maestro", "props": { "hub": "x" } } },
+      { "id": "files", "type": "block", "content": { "mod": "files" } } ] },
+    { "id": "m2", "type": "block", "size": { "px": 320 }, "content": { "mod": "maestro" } } ] },
+  "floating": [ { "id": "m3", "content": { "mod": "maestro" }, "edge": "left" } ]
+}`
+	clean := `{"root":{"type":"block","content":{"mod":"maestro-notes"}}}`
+	write(t, filepath.Join(layouts, "Shepherd.json"), docked, 0o644)
+	write(t, filepath.Join(layouts, ".state", "Shepherd.json"), `{"file":`+docked+`}`, 0o644)
+	write(t, filepath.Join(layouts, "Plain.json"), clean, 0o644)
+	write(t, filepath.Join(layouts, "notes.txt"), `"mod": "maestro"`, 0o644)
+
+	out := d.ok("mod", "uninstall")
+	if !strings.Contains(out, "Took the maestro panel out of layout Shepherd.") {
+		t.Fatalf("uninstall said %q", out)
+	}
+	for _, f := range []string{"Shepherd.json", filepath.Join(".state", "Shepherd.json")} {
+		got := read(t, filepath.Join(layouts, f))
+		if strings.Contains(got, `"maestro"`) || strings.Contains(got, `"active"`) || !strings.Contains(got, `"files"`) || !strings.Contains(got, `"spaces"`) {
+			t.Fatalf("%s = %s", f, got)
+		}
+		if strings.Index(got, `"name"`) > strings.Index(got, `"root"`) {
+			t.Fatalf("%s lost its key order: %s", f, got)
+		}
+	}
+	if got := read(t, filepath.Join(layouts, "Plain.json")); got != clean {
+		t.Fatalf("a layout without the panel changed: %s", got)
+	}
+	if got := read(t, filepath.Join(layouts, "notes.txt")); got != `"mod": "maestro"` {
+		t.Fatalf("a file that is not a layout changed: %s", got)
+	}
+
+	// A block left behind by an older uninstall is taken out too.
+	write(t, filepath.Join(layouts, "Shepherd.json"), docked, 0o644)
+	if out := d.ok("mod", "uninstall"); !strings.Contains(out, "No Maestro mod") || !strings.Contains(out, "layout Shepherd") {
+		t.Fatalf("second uninstall said %q", out)
+	}
+}
+
 func TestModUsage(t *testing.T) {
 	d := newDist(t)
 	d.fails("usage: baton mod", "mod")
