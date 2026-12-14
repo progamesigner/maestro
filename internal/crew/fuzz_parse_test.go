@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -75,6 +76,27 @@ func FuzzValidGlob(f *testing.F) {
 	})
 }
 
+// mayPost tells whether op o can make post p: a cue its cleaned text, a pass or a task op a notice naming
+// who it is for or the task, and no other op a post at all. The hub does not mark a remote notice as one;
+// that only matters for posts from you, which never come through an outbox.
+func mayPost(o Op, p Post) bool {
+	switch o.Op {
+	case OpCue:
+		var a CueArgs
+		json.Unmarshal(o.Args, &a)
+		return !p.Notice && (p.Att != "" || strings.TrimSpace(refCleanText(a.Text)) == p.Text)
+	case OpPass:
+		var a PassArgs
+		json.Unmarshal(o.Args, &a)
+		return a.To != "" && strings.Contains(p.Text, "@"+a.To)
+	case OpTaskAdd, OpTaskClaim, OpTaskDone, OpTaskDrop, OpTaskGive, OpTaskReopen:
+		var a TaskArgs
+		json.Unmarshal(o.Args, &a)
+		return strings.Contains(p.Text, "task #") && (o.Op != OpTaskAdd || a.To != "" && strings.Contains(p.Text, "@"+a.To))
+	}
+	return false
+}
+
 // FuzzOutboxDecode hands the hub any output from `baton outbox wait` on lap. Whatever it holds, the hub must
 // not crash, must apply each op number at most once, and must post only what lap's ops carry.
 func FuzzOutboxDecode(f *testing.F) {
@@ -89,6 +111,13 @@ func FuzzOutboxDecode(f *testing.F) {
 		`[{"n":1,"op":"cue","args":{"text":"@engineer a\r\nb"}}]`,
 		`[{"n":1,"op":"cue","args":{"text":"@engineer \u001b[31mred\u202e\u2028x"}}]`,
 		"[{\"n\":1,\"op\":\"cue\",\"args\":{\"text\":\"@engineer bad \xff byte\"}}]",
+		// Task ops and pass post notices.
+		`[{"n":1,"op":"task-add","args":{"title":"Review","to":"engineer"}},{"n":2,"op":"task-add","args":{"title":"Open"}}]`,
+		`[{"n":1,"op":"task-add","args":{"title":"Mine","to":"lap"}},{"n":2,"op":"task-done","args":{"n":1,"note":"ok"}},` +
+			`{"n":3,"op":"task-reopen","args":{"n":1,"note":"again"}}]`,
+		`[{"n":1,"op":"task-add","args":{"title":"Mine","to":"lap"}},{"n":2,"op":"task-give","args":{"n":1,"to":"engineer"}},` +
+			`{"n":3,"op":"task-add","args":{"title":"Open"}},{"n":4,"op":"task-claim","args":{"n":2}},{"n":5,"op":"task-drop","args":{"n":2}},` +
+			`{"n":6,"op":"pass","args":{"to":"engineer"}}]`, // lap does not lead: give and pass are refused
 	} {
 		f.Add([]byte(s))
 	}
@@ -118,12 +147,12 @@ func FuzzOutboxDecode(f *testing.F) {
 				t.Fatalf("op %s posted twice", p.Op)
 			}
 			keys[p.Op] = true
-			if !slices.ContainsFunc(ops, func(o Op) bool {
-				var a CueArgs
-				json.Unmarshal(o.Args, &a)
-				return o.N > 0 && strings.TrimSpace(refCleanText(a.Text)) == p.Text || o.Op == OpPass
-			}) && p.Att == "" {
-				t.Fatalf("posted %+v, which no op carries", p)
+			n, err := strconv.Atoi(strings.TrimPrefix(p.Op, "lap#"))
+			if err != nil || !strings.HasPrefix(p.Op, "lap#") {
+				t.Fatalf("posted %+v under no op of lap", p)
+			}
+			if !slices.ContainsFunc(ops, func(o Op) bool { return o.N == n && mayPost(o, p) }) {
+				t.Fatalf("posted %+v, which op #%d of %s cannot make", p, n, out)
 			}
 		}
 		rec, _, _ := get[applied](ctx, hub, appliedDoc(c.ID))
