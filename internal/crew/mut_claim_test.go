@@ -36,3 +36,24 @@ func TestBusyDelivererWithNothingNewAsksNothing(t *testing.T) {
 		t.Fatalf("claim = %+v, want other's with no request to look again", cl)
 	}
 }
+
+// A deliverer whose claim was taken over while it typed stops there: it neither asks the taker to look again
+// nor reports the member busy, since its own post went in.
+func TestDelivererThatLostItsClaimStops(t *testing.T) {
+	s, core, c := newCrew(t)
+	ctx := context.Background()
+	s.Post(ctx, c, "pm", "@engineer one")
+	core.BeforeSend = func(string, string) {
+		core.BeforeSend = nil
+		update(ctx, core, cursorDoc(c.ID), func(cur *cursorState, _ bool) error {
+			cur.setClaim("engineer", claim{Holder: "taker", Until: t0.Add(time.Minute)})
+			return nil
+		})
+	}
+	d := s.Deliver(ctx, c, "engineer")
+	var cur cursorState
+	json.Unmarshal([]byte(core.Doc(cursorDoc(c.ID))), &cur)
+	if d.Busy || d.Posts != 1 || cur.Claims["engineer"].Holder != "taker" || cur.Claims["engineer"].More {
+		t.Fatalf("delivery = %+v, claim = %+v; want one post, not busy, and the taker's claim left alone", d, cur.Claims["engineer"])
+	}
+}
