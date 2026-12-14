@@ -34,7 +34,7 @@ type soakMember struct {
 	addr   string
 }
 
-// chaosSpan is a chaos action that ended the terminals of who between from and to.
+// chaosSpan is a chaos action that began at from and had ended the terminals of who by to.
 type chaosSpan struct {
 	who      []string
 	from, to time.Time
@@ -364,16 +364,15 @@ func (s *soak) chaos(ctx context.Context, r *rand.Rand) {
 		case 1:
 			name := pick(r, s.names[1:])
 			span.who = []string{name}
-			s.killRevive(name, r)
+			span.to = s.killRevive(name, r)
 		default:
 			for _, n := range s.names {
 				if s.members[n].remote {
 					span.who = append(span.who, n)
 				}
 			}
-			s.restartB(r)
+			span.to = s.restartB(r)
 		}
-		span.to = time.Now()
 		if span.who != nil {
 			s.mu.Lock()
 			s.spans = append(s.spans, span)
@@ -449,11 +448,14 @@ func (s *soak) restartCourier(r *rand.Rand) {
 	s.startCourier()
 }
 
-func (s *soak) killRevive(name string, r *rand.Rand) {
+// killRevive returns when the kill had ended the member's terminal.
+func (s *soak) killRevive(name string, r *rand.Rand) time.Time {
 	s.logf("CHAOS kill and revive %s", name)
 	s.baton("pm", "", "kill", name)
+	ended := time.Now()
+	defer s.revive(name)
 	time.Sleep(time.Duration(2+r.Intn(12)) * time.Second)
-	s.revive(name)
+	return ended
 }
 
 // revive revives a member, retrying while the core says a machine is not reachable yet.
@@ -476,7 +478,8 @@ func (s *soak) revive(name string) {
 	s.note("revive %s failed 6 times", name)
 }
 
-func (s *soak) restartB(r *rand.Rand) {
+// restartB returns when core b had stopped, ending the remote members' terminals.
+func (s *soak) restartB(r *rand.Rand) time.Time {
 	s.logf("CHAOS restart core b")
 	for _, n := range s.names {
 		if m := s.members[n]; m.remote {
@@ -486,12 +489,14 @@ func (s *soak) restartB(r *rand.Rand) {
 	if out, err := s.lap.Run("", "", "hc", "server", "stop"); err != nil {
 		s.note("stop core b: %v %s", err, out)
 	}
+	stopped := time.Now()
 	time.Sleep(time.Duration(3+r.Intn(10)) * time.Second)
 	for _, n := range s.names {
 		if s.members[n].remote {
 			s.revive(n)
 		}
 	}
+	return stopped
 }
 
 type soakSnapshot struct {
@@ -638,7 +643,7 @@ type soakPost struct {
 	At   time.Time `json:"at"`
 }
 
-// lostToChaos reports whether p was posted while a chaos action was ending name's terminal. A post typed into
+// lostToChaos reports whether p was posted while a chaos action was ending name's terminal, before it ended. A post typed into
 // a terminal that ends before the agent reads it is lost: the cursor has moved past it and revive does not
 // send it again. Delivery is at most once.
 func (s *soak) lostToChaos(p soakPost, name string) bool {
@@ -764,15 +769,21 @@ func (s *soak) check() {
 	}
 	ap := s.applied()
 	failed := map[string]map[int]string{}
+	knownFrom := map[string]int{} // queued ops numbered below this may have failed without a record
 	for who, m := range ap.Members {
 		failed[who] = map[int]string{}
 		for _, f := range m.Failed {
 			failed[who][f.N] = f.Err
 		}
 		if len(m.Failed) >= 20 {
-			add("info", "%s has %d failed remote ops recorded, the most kept; older failures are unknown", who, len(m.Failed))
+			knownFrom[who] = m.Failed[0].N
+			for _, f := range m.Failed {
+				knownFrom[who] = min(knownFrom[who], f.N)
+			}
+			add("info", "%s has %d failed remote ops recorded, the most kept; ops before #%d are not checked", who, len(m.Failed), knownFrom[who])
 		}
 	}
+	unknown := func(op *soakOp) bool { return op.err == "" && op.queued > 0 && op.queued < knownFrom[op.who] }
 	// An op took effect if it succeeded here, or was queued and the hub did not record it as failed.
 	effective := func(op *soakOp) bool {
 		if op.err != "" {
@@ -811,7 +822,7 @@ func (s *soak) check() {
 		}
 	}
 	for _, op := range s.ops {
-		if op.token == "" {
+		if op.token == "" || unknown(op) {
 			continue
 		}
 		n := len(byToken[op.token])
@@ -838,7 +849,7 @@ func (s *soak) check() {
 	// Recipients: a post we issued goes to the members its text named, whatever the hub recorded as To.
 	issued := map[string][]string{}
 	for _, op := range s.ops {
-		if strings.HasPrefix(op.token, "p") && effective(op) {
+		if strings.HasPrefix(op.token, "p") && effective(op) && !unknown(op) {
 			issued[op.token] = s.issuedTo(op)
 		}
 	}
@@ -933,7 +944,11 @@ func (s *soak) check() {
 	}
 	for _, n := range s.names {
 		want := map[string]bool{}
+		known := true
 		for _, op := range s.ops {
+			if op.who == n && unknown(op) && (op.args[0] == "lease" || op.args[0] == "unlease") {
+				known = false
+			}
 			if op.who != n || !effective(op) {
 				continue
 			}
@@ -948,7 +963,9 @@ func (s *soak) check() {
 				}
 			}
 		}
-		if !mapsEqual(want, held[n]) {
+		if !known {
+			add("info", "%s's leases are not checked: some of its lease ops have outcomes the hub no longer records", n)
+		} else if !mapsEqual(want, held[n]) {
 			add("lease-model", "%s holds %v, its ops leave %v", n, setKeys(held[n]), setKeys(want))
 		}
 	}
@@ -958,7 +975,7 @@ func (s *soak) check() {
 	for _, n := range []string{"eng", "far1"} {
 		t, k := 0, 0
 		for _, op := range s.ops {
-			if op.who == n && op.args[0] == "lease" {
+			if op.who == n && op.args[0] == "lease" && !unknown(op) {
 				t++
 				if effective(op) {
 					k++
