@@ -285,6 +285,15 @@ func (r *runner) gitPaths(args ...string) ([]string, error) {
 	return paths, nil
 }
 
+// objectName reports whether s is a full object name as git writes it, SHA-1 or SHA-256, so that nothing
+// else from the pre-push input reaches git as an option or a revision expression.
+func objectName(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	return strings.Trim(s, "0123456789abcdef") == ""
+}
+
 // pushedPaths lists the files changed by the commits that the pre-push input says are going to the remote.
 // Each input line is "<local ref> <local sha> <remote ref> <remote sha>".
 func (r *runner) pushedPaths(in io.Reader) ([]string, error) {
@@ -297,6 +306,9 @@ func (r *runner) pushedPaths(in io.Reader) ([]string, error) {
 			continue
 		}
 		local, remote := f[1], f[3]
+		if !objectName(local) || !objectName(remote) {
+			return nil, fmt.Errorf("unreadable pre-push line %q", sc.Text())
+		}
 		if strings.Trim(local, "0") == "" {
 			continue // a deletion pushes no commits
 		}

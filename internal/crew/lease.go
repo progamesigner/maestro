@@ -23,9 +23,16 @@ type Conflict struct {
 	Lease Lease
 }
 
+// cleanPath trims white space and cleans a path until neither changes it, so a stored lease stays as stored:
+// cleaning "a /" once leaves "a ", which trims to "a".
 func cleanPath(p string) string {
-	p = strings.TrimPrefix(path.Clean("/"+strings.TrimSpace(p)), "/")
-	return p
+	for {
+		c := strings.TrimPrefix(path.Clean("/"+strings.TrimSpace(p)), "/")
+		if c == p {
+			return c
+		}
+		p = c
+	}
 }
 
 // ValidGlob checks a lease pattern. `**` matches any number of folders; other parts follow path.Match.
@@ -49,8 +56,12 @@ func ValidGlob(glob string) error {
 	return nil
 }
 
-// Match reports whether a lease pattern covers a path.
+// Match reports whether a lease pattern covers a path relative to the repository root.
+// A path that leaves the repository, or an absolute one, is never covered.
 func Match(glob, name string) bool {
+	if n := path.Clean(strings.TrimSpace(name)); path.IsAbs(n) || n == ".." || strings.HasPrefix(n, "../") {
+		return false
+	}
 	glob, name = cleanPath(glob), cleanPath(name)
 	if !strings.ContainsAny(glob, "*?[") {
 		return name == glob || strings.HasPrefix(name, glob+"/")
