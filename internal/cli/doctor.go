@@ -277,12 +277,13 @@ func (r *runner) checkInstalledBaton() (check, bool) {
 		c.State, c.Detail = checkFail, fmt.Sprintf("%s does not run: %v", bin, err)
 		return c, true
 	}
-	want := fmt.Sprintf("baton %s %s/%s", Version, runtime.GOOS, runtime.GOARCH)
+	v := buildVersion()
+	want := fmt.Sprintf("baton %s %s/%s", v, runtime.GOOS, runtime.GOARCH)
 	if got != want {
 		c.State, c.Detail = checkWarn, fmt.Sprintf("the panel runs %q, this is %q", got, want)
 		return c, true
 	}
-	c.State, c.Detail, c.Fix = checkOK, "the panel runs this version ("+Version+")", ""
+	c.State, c.Detail, c.Fix = checkOK, "the panel runs this version ("+v+")", ""
 	return c, true
 }
 
@@ -456,8 +457,8 @@ func (d *doctorRun) checkRemote(machine string) check {
 		}
 		return c
 	}
-	if v := strings.Fields(got); len(v) < 2 || v[1] != Version {
-		c.State, c.Detail = checkWarn, fmt.Sprintf("runs %q; this baton is %s", got, Version)
+	if v := strings.Fields(got); len(v) < 2 || v[1] != buildVersion() {
+		c.State, c.Detail = checkWarn, fmt.Sprintf("runs %q; this baton is %s", got, buildVersion())
 		return c
 	}
 	c.State, c.Detail, c.Fix = checkOK, "runs "+got, ""
