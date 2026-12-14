@@ -172,12 +172,12 @@ Commands that act on a crew take `--crew ID`. Without it, `baton` uses `MAESTRO_
 
 Agents started with `--spawn` get a first message that tells them how to work in the crew. An agent you bind with `--terminal` is told nothing, so tell it yourself, for example to run `baton help` and `baton read --me`. Maestro does not write to any agent's own configuration (`~/.claude`, `~/.codex`, `~/.gemini` and so on).
 
-`--spawn` knows four agents. Each starts with its first message as the last argument; `--model M` adds `--model M`:
+`--spawn` knows four agents. Each starts with its first message as the last argument; `--model M` adds `--model M`. SANDBOX is the setting that lets `baton` out of Claude Code's sandbox (see Agents in a sandbox):
 
 | `--agent` | Command |
 | --- | --- |
-| `claude` | `claude [--model M] BRIEF` |
-| `codex` | `codex [--model M] BRIEF` |
+| `claude` | `claude --settings SANDBOX [--model M] BRIEF` |
+| `codex` | `codex --no-daemon -s workspace-write -c sandbox_workspace_write.network_access=true [--model M] BRIEF` |
 | `agy` | `agy [--model M] -i BRIEF` |
 | `pi` | `pi [--model M] BRIEF` |
 
