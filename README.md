@@ -207,6 +207,7 @@ Start with `baton doctor`. It checks `hc`, the core, the mod, the crew, the cour
 
 - **A post was not delivered.** Run `baton status`. A member gets posts only when it is idle or done. A blocked member gets nothing until you answer it in its terminal. If no courier runs, `status` prints the command that starts one.
 - **An agent's `baton` fails with `Read-only file system` or `cannot start core`.** Its sandbox stopped it. A member that `--spawn` started runs `baton` as a command of its own; a chained one stays in the sandbox. A member you bound with `--terminal` was started without these flags (see Agents in a sandbox).
+- **A new member does nothing after `--spawn`.** The first time Claude Code or Codex opens a folder, it may ask whether you trust it, and the agent does not read its brief until you answer in its terminal. A `worktree` member opens a new folder, so it can ask again. Open the member's terminal and answer; `baton` does not answer for you.
 - **The courier is gone, or the crew was started with `--no-courier`.** Run the `hc run … baton courier --crew ID` command that `baton status` or `baton doctor` prints.
 - **A commit or push is refused over a lease.** `baton status` shows who holds it. The holder can drop it with `baton unlease`, the lead or you can free it with `baton lease break GLOB|NAME`, or it ends when its `--ttl` runs out. `--no-verify` skips the check.
 - **`add --spawn --mode worktree` is refused.** Add `.worktrees/` to `.gitignore` and commit it.
