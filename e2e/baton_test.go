@@ -32,26 +32,11 @@ func TestInitAndAdd(t *testing.T) {
 	c, pm, eng := crew(t)
 	out := c.Do(pm.Addr, "status")
 	mustContain(t, "status", out, "E2E crew", "led by pm")
-	want := map[string][2]string{"pm": {pm.Addr, "working"}, "engineer": {eng.Addr, "idle"}}
-	for _, line := range strings.Split(out, "\n") {
-		f := strings.Fields(line)
-		if w, ok := want[firstField(f)]; ok && len(f) == 6 {
-			if f[4] != w[0] || f[5] != w[1] {
-				t.Errorf("status line %q, want terminal %s and status %s", line, w[0], w[1])
-			}
-			delete(want, f[0])
+	for name, want := range map[string][2]string{"pm": {pm.Addr, "working"}, "engineer": {eng.Addr, "idle"}} {
+		if row := statusRow(t, out, name); row["TERMINAL"] != want[0] || row["STATUS"] != want[1] {
+			t.Errorf("status row %v, want terminal %s and status %s", row, want[0], want[1])
 		}
 	}
-	if len(want) > 0 {
-		t.Errorf("status has no line for %v:\n%s", want, out)
-	}
-}
-
-func firstField(f []string) string {
-	if len(f) == 0 {
-		return ""
-	}
-	return f[0]
 }
 
 func TestCueDeliveredToIdle(t *testing.T) {
@@ -65,7 +50,7 @@ func TestCueQueuedWhileWorkingThenDelivered(t *testing.T) {
 	c, pm, eng := crew(t, "--no-courier") // only the later cue may deliver the queued post
 	eng.Set("working")
 	out := c.Do(pm.Addr, "cue", "@engineer second note")
-	mustContain(t, "cue", out, "Posted #1.", "Waiting: engineer (working).")
+	mustContain(t, "cue", out, "Posted #1.", "Queued until idle: engineer (working).")
 	if s := c.Screen(eng.Addr); strings.Contains(s, "second note") {
 		t.Fatalf("a working agent was typed into:\n%s", s)
 	}
@@ -85,8 +70,8 @@ func TestLongPostByReference(t *testing.T) {
 	if strings.Contains(s, "END-OF-PLAN") {
 		t.Fatalf("the full body was typed in:\n%s", s)
 	}
-	mustContain(t, "read 1", c.Do(eng.Addr, "read", "1"), "#1 from pm to engineer", long)
-	mustContain(t, "read --me", c.Do(eng.Addr, "read", "--me"), "[maestro #1 from pm, 1.1 KB]", "baton read 1")
+	mustContain(t, "read 1", c.Do(eng.Addr, "read", "1"), "#1 from pm via "+pm.Addr+" to engineer", long) // via: the terminal pm posted from
+	mustContain(t, "read --me", c.Do(eng.Addr, "read", "--me"), "[maestro #1 from pm via "+pm.Addr+", 1.1 KB]", "baton read 1")
 }
 
 func TestLeaseBlocksAnotherMembersCommit(t *testing.T) {

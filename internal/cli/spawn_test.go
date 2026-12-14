@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -47,7 +48,6 @@ func TestSpawnStartsTheAgent(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
 	id := h.crew()
-	h.env["MAESTRO_HUB"] = "hub"
 	out := h.ok("add", "reviewer", "--agent", "claude", "--role", "review", "--spawn", "--model", "opus-5")
 	if len(h.core.Runs) != 1 {
 		t.Fatalf("runs = %+v", h.core.Runs)
@@ -57,7 +57,7 @@ func TestSpawnStartsTheAgent(t *testing.T) {
 	if len(s.Argv) != 4 || strings.Join(s.Argv[:3], " ") != "claude --model opus-5" || !strings.HasPrefix(s.Argv[3], "You are reviewer, the review in") {
 		t.Errorf("argv = %q", s.Argv)
 	}
-	wantEnv := map[string]string{"MAESTRO_CREW": id, "MAESTRO_MEMBER": "reviewer", "MAESTRO_HUB": "hub"}
+	wantEnv := map[string]string{"MAESTRO_CREW": id, "MAESTRO_MEMBER": "reviewer"}
 	wantLabels := map[string]string{"maestro.crew": id, "maestro.member": "reviewer", "maestro.role": "review"}
 	if !mapsEqual(s.Env, wantEnv) || !mapsEqual(s.Labels, wantLabels) {
 		t.Errorf("env = %v, labels = %v", s.Env, s.Labels)
@@ -135,7 +135,7 @@ func TestSpawnRemote(t *testing.T) {
 	var ons []string
 	h.core.ExecFunc = func(ctx context.Context, s hc.ExecSpec) (hc.ExecResult, error) {
 		ons = append(ons, s.On)
-		return hctest.LocalExec(ctx, s)
+		return hc.ExecResult{Code: 1}, nil // the probe finds no installed baton on box
 	}
 	h.ok("add", "qa", "--agent", "codex", "--spawn", "--on", "box", "--mode", "readonly", "--cwd", "/srv/shop")
 	r := h.core.Runs[0]
@@ -145,9 +145,15 @@ func TestSpawnRemote(t *testing.T) {
 	if e := r.Spec.Env; e["MAESTRO_OUTBOX"] != "1" || e["MAESTRO_MEMBER"] != "qa" || e["MAESTRO_CREW"] == "" {
 		t.Errorf("remote env = %v", e)
 	}
+	if !slices.Equal(ons, []string{"box"}) {
+		t.Errorf("probed on %q", ons)
+	}
 	h.repo(true)
 	h.core.ExecFunc = func(ctx context.Context, s hc.ExecSpec) (hc.ExecResult, error) {
 		ons = append(ons, s.On)
+		if s.Argv[0] != "git" {
+			return hc.ExecResult{Code: 1}, nil
+		}
 		return hctest.LocalExec(ctx, s)
 	}
 	h.ok("add", "dev", "--agent", "codex", "--spawn", "--on", "box", "--mode", "worktree", "--cwd", h.dir)
@@ -202,6 +208,9 @@ func TestSpawnWorktree(t *testing.T) {
 		t.Errorf("diff = %q", d)
 	}
 	h.fails("not started by baton", "diff", "engineer")
+	if _, errs, _ := h.run("diff", "dev"); strings.Contains(errs, "everyone's") {
+		t.Errorf("a worktree diff carries the shared note: %q", errs)
+	}
 
 	os.WriteFile(filepath.Join(want, "new.go"), []byte("package cart\n"), 0o644)
 	if stat := h.ok("diff", "dev", "--stat"); !strings.Contains(stat, "Untracked, not in the diff:\n  new.go\n") {
@@ -219,6 +228,14 @@ func TestSharedDiffAgainstHead(t *testing.T) {
 	if d := h.ok("diff", "dev"); !strings.Contains(d, "+edit") {
 		t.Errorf("diff = %q", d)
 	}
+	if _, errs, _ := h.run("diff", "dev", "--stat"); !strings.Contains(errs, "dev works in a shared checkout, so this is everyone's uncommitted change") {
+		t.Errorf("shared diff note = %q", errs)
+	}
+	os.WriteFile(filepath.Join(h.dir, "README.md"), []byte("shop\n"), 0o644)
+	if d, errs, code := h.run("diff", "dev"); code != 0 || d != "" || !strings.Contains(errs, "No uncommitted changes in "+h.dir+".\n") {
+		t.Errorf("clean diff: exit %d, stdout %q, stderr %q", code, d, errs)
+	}
+	h.fails("nobody is not in the crew; members: dev, engineer, pm", "diff", "nobody")
 }
 
 func TestKillAndRevive(t *testing.T) {
@@ -230,7 +247,7 @@ func TestKillAndRevive(t *testing.T) {
 	h.core.SetStatus(first, "working")
 	h.fails("dev is still running", "revive", "dev")
 	h.ok("kill", "dev")
-	if st := h.ok("status"); !strings.Contains(st, first+"  gone") {
+	if st := h.ok("status"); !regexp.MustCompile(first + ` +gone`).MatchString(st) {
 		t.Errorf("status after kill:\n%s", st)
 	}
 	if h.member(id, "dev") == nil {
@@ -273,7 +290,7 @@ func TestReviveRaceKeepsOneTerminal(t *testing.T) {
 	h.core.BeforeSet = func(name string) {
 		if name == "maestro-"+id && !raced {
 			raced = true
-			st.SetTerminal(context.Background(), id, "dev", h.core.Runs[0].Address, "t999")
+			st.SetTerminal(context.Background(), id, "dev", h.core.Runs[0].Address, "t999", "")
 		}
 	}
 	h.fails("dev moved to t999 meanwhile", "revive", "dev")
@@ -345,6 +362,7 @@ func TestRemove(t *testing.T) {
 	h.ok("add", "dev", "--agent", "codex", "--spawn")
 	addr := h.core.Runs[0].Address
 	h.env["MAESTRO_MEMBER"] = "dev"
+	h.env["HC_TERMINAL_ID"] = "" // not pm's terminal, which would contradict MAESTRO_MEMBER
 	h.ok("lease", "src/**")
 	h.env["MAESTRO_MEMBER"] = "engineer"
 	h.ok("lease", "docs/**")
@@ -364,4 +382,38 @@ func TestRemove(t *testing.T) {
 		t.Errorf("leases = %s", doc)
 	}
 	h.fails("dev is not in the crew", "remove", "dev")
+}
+
+// With the courier running, as init starts it by default, spawn, kill, revive and close keep it apart from
+// the members.
+func TestMemberLifecycleWithACourier(t *testing.T) {
+	h := newHarness(t)
+	h.getwd = h.dir
+	id := h.crewWith()
+	h.repo(true)
+	if len(h.core.Runs) != 1 || len(h.started()) != 0 {
+		t.Fatalf("runs after init = %+v", h.core.Runs)
+	}
+	courier := h.core.Runs[0].Address
+	h.ok("add", "dev", "--agent", "codex", "--spawn", "--mode", "worktree")
+	dev := h.started()[0]
+	if m := h.member(id, "dev"); m.Terminal != dev.Address || dev.Address == courier {
+		t.Fatalf("dev at %s, ran %s, courier %s", m.Terminal, dev.Address, courier)
+	}
+	h.ok("kill", "dev", "--force")
+	h.ok("revive", "dev")
+	again := h.started()[1]
+	if m := h.member(id, "dev"); m.Terminal != again.Address || again.Address == courier {
+		t.Fatalf("revived dev at %s, ran %s", m.Terminal, again.Address)
+	}
+	if got, _ := h.core.Get(t.Context(), courier); got.State != "live" {
+		t.Fatalf("the courier is %s after kill and revive", got.State)
+	}
+	out := h.ok("close", "--cleanup")
+	if !strings.Contains(out, "Stopped courier "+courier) || !strings.Contains(out, "worktree remove '"+h.member(id, "dev").Cwd+"'") {
+		t.Fatalf("close said:\n%s", out)
+	}
+	if got, _ := h.core.Get(t.Context(), again.Address); got.State != "live" {
+		t.Fatalf("close ended dev: %s", got.State)
+	}
 }

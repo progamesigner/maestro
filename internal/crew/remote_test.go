@@ -342,13 +342,25 @@ func TestOutboxWaitWakesOnQueueAndTimesOut(t *testing.T) {
 	}
 }
 
-func TestPullLoopDrainsUntilCancelled(t *testing.T) {
+// drainLoop drains a member's outbox through s until ctx ends, as the CLI's courier does.
+func drainLoop(s *Store) func(ctx context.Context, c *Crew, m Member) {
+	return func(ctx context.Context, c *Crew, m Member) {
+		for ctx.Err() == nil {
+			if _, err := s.Drain(ctx, c, MachineOf(m.Terminal), m.Name); err != nil {
+				sleep(ctx, 10*time.Millisecond)
+			}
+		}
+	}
+}
+
+func TestDrainAndMirrorLoopsRunUntilCancelled(t *testing.T) {
 	s, hub, c, lap := remoteCrew(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	fakeRemoteWait(t, hub, lap, 20*time.Millisecond)
 	done := make(chan struct{})
-	go func() { s.PullLoop(ctx, c, "lap", "lap"); close(done) }()
+	go func() { drainLoop(s)(ctx, c, *c.Members["lap"]); close(done) }()
+	go s.MirrorLoop(ctx, c, "lap")
 	(&Store{Core: lap}).Queue(ctx, c.ID, "lap", OpCue, CueArgs{"@pm from afar"})
 	deadline := time.Now().Add(2 * time.Second)
 	for {
@@ -487,7 +499,7 @@ func TestMirrorLoopSurvivesALostStreamAndAFailedCopy(t *testing.T) {
 		return hc.ExecResult{}, ctx.Err()
 	}
 	done := make(chan struct{})
-	go func() { s.PullLoop(ctx, c, "lap", "lap"); close(done) }()
+	go func() { s.MirrorLoop(ctx, c, "lap"); close(done) }()
 	onLap := func(want int) {
 		t.Helper()
 		deadline := time.Now().Add(3 * time.Second)
@@ -569,7 +581,7 @@ func TestMirrorLoopResubscribesQuicklyEveryTime(t *testing.T) {
 		return hc.ExecResult{}, ctx.Err()
 	}
 	done := make(chan struct{})
-	go func() { s.PullLoop(ctx, c, "lap", "lap"); close(done) }()
+	go func() { s.MirrorLoop(ctx, c, "lap"); close(done) }()
 	for i := range 6 {
 		hub.EndSubscriptions()
 		s.Post(ctx, c, "pm", fmt.Sprintf("@lap #%d", i+1))
@@ -586,4 +598,69 @@ func TestMirrorLoopResubscribesQuicklyEveryTime(t *testing.T) {
 	}
 	cancel()
 	<-done
+}
+
+func TestDrainRefusesALeaseFromAReadonlyMember(t *testing.T) {
+	s, hub, c, lap := remoteCrew(t)
+	ctx := context.Background()
+	c, err := s.Add(ctx, c.ID, Member{Name: "rlap", Agent: "claude", Terminal: "lap/t8", Mode: Readonly})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub.Statuses["lap/t8"] = "idle"
+	rs := &Store{Core: lap}
+	rs.Queue(ctx, c.ID, "rlap", OpLease, LeaseArgs{Glob: "docs/**", TTL: "1h"})
+	rs.Queue(ctx, c.ID, "rlap", OpCue, CueArgs{"@pm reviewed"})
+	fakeRemoteWait(t, hub, lap, 50*time.Millisecond)
+	if n, err := s.Drain(ctx, c, "lap", "rlap"); err != nil || n != 2 {
+		t.Fatalf("drain = %d, %v", n, err)
+	}
+	if got := hub.Doc(appliedDoc(c.ID)); !strings.Contains(got, `"op":"lease"`) || !strings.Contains(got, "rlap works in readonly mode") {
+		t.Fatalf("applied = %s", got)
+	}
+	if c, _ = s.Load(ctx, c.ID); len(c.Live(t0)) != 0 {
+		t.Fatalf("leases = %+v", c.Leases)
+	}
+	if posts, _ := s.Posts(ctx, c, 0); len(posts) != 1 || posts[0].Text != "@pm reviewed" {
+		t.Fatalf("posts = %+v", posts)
+	}
+	if o := lap.Doc(outboxDoc(c.ID, "rlap")); o != `{"ops":[],"next":3}` {
+		t.Fatalf("outbox = %s", o)
+	}
+}
+
+// Remote readers use only the cursors: a claim taken or let go, three writes a delivery, copies nothing.
+func TestMirrorCopiesCursorsNotClaims(t *testing.T) {
+	s, core, c, lap := remoteCrew(t)
+	ctx := context.Background()
+	s.Post(ctx, c, "pm", "@lap one")
+	s.Deliver(ctx, c, "engineer")
+	if _, err := s.Mirror(ctx, c, "lap"); err != nil {
+		t.Fatal(err)
+	}
+	sets := countSets(lap)
+	set := func(fn func(cur *cursorState)) {
+		t.Helper()
+		if _, err := update(ctx, core, cursorDoc(c.ID), func(cur *cursorState, _ bool) error { fn(cur); return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(func(cur *cursorState) { cur.setClaim("lap", claim{Holder: "x", Until: s.now().Add(time.Minute)}) })
+	if _, err := s.Mirror(ctx, c, "lap"); err != nil {
+		t.Fatal(err)
+	}
+	if got := sets(); got[cursorDoc(c.ID)] != 0 {
+		t.Fatalf("a claim alone was copied: %v", got)
+	}
+	set(func(cur *cursorState) { cur.At["lap"] = 1 })
+	if _, err := s.Mirror(ctx, c, "lap"); err != nil {
+		t.Fatal(err)
+	}
+	if got := sets(); got[cursorDoc(c.ID)] != 1 {
+		t.Fatalf("a moved cursor was not copied: %v", got)
+	}
+	var copy cursorState
+	if err := json.Unmarshal([]byte(lap.Doc(cursorDoc(c.ID))), &copy); err != nil || copy.At["lap"] != 1 || len(copy.Claims) != 0 {
+		t.Fatalf("the copy is %+v, %v", copy, err)
+	}
 }

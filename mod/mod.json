@@ -1,0 +1,19 @@
+{
+  "name": "maestro",
+  "place": "right",
+  "size": 420,
+  "title": "Maestro",
+  "focusable": true,
+  "palette": [
+    {
+      "title": "Maestro: Write a post",
+      "command": "maestro.compose",
+      "words": "crew baton cue post agents"
+    },
+    {
+      "title": "Maestro: Keyboard shortcuts",
+      "command": "maestro.help",
+      "words": "crew baton keys"
+    }
+  ]
+}

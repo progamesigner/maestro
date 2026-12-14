@@ -7,14 +7,11 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/progamesigner/maestro/internal/hc"
 )
 
 func mirrorDoc(id string) string { return "maestro-" + id + "-mirror" }
-
-var mirrorLocks sync.Map // crew/machine → *sync.Mutex
 
 // MachineOf returns the machine part of a terminal address (vps for vps/t7), or "" for a local terminal.
 func MachineOf(terminal string) string {
@@ -52,6 +49,7 @@ type mirrored struct {
 type copied struct {
 	Hub    uint64 `json:"hub"`
 	Remote uint64 `json:"remote"`
+	Sent   string `json:"sent,omitempty"` // for the cursor document, the cursors copied, so a claim alone copies nothing
 }
 
 func (s *Store) remote(machine string) (hc.Core, error) {
@@ -66,10 +64,24 @@ func (s *Store) remote(machine string) (hc.Core, error) {
 // names, so baton there reads the crew from its own core. Only documents that changed since the last copy are
 // sent. It returns how many documents it wrote.
 func (s *Store) Mirror(ctx context.Context, c *Crew, machine string) (int, error) {
-	// Two copies racing could leave the older one on the machine while the record names the newer.
-	l, _ := mirrorLocks.LoadOrStore(c.ID+"/"+machine, &sync.Mutex{})
-	l.(*sync.Mutex).Lock()
-	defer l.(*sync.Mutex).Unlock()
+	// The lock saves this Store's own copies from planning against each other. A copy that another Store or
+	// process made meanwhile shows as a stale version, and a fresh plan reads the hub again. The last try
+	// overwrites, for a copy deleted on the machine. A copy racing that last try can leave an older copy
+	// recorded as what it is; the next Mirror, at the latest after one outbox wait, copies again.
+	s.mirrorMu.Lock()
+	defer s.mirrorMu.Unlock()
+	for try := 1; ; try++ {
+		n, err := s.mirror(ctx, c, machine, try == 3)
+		if !errors.Is(err, errStaleCopy) {
+			return n, err
+		}
+	}
+}
+
+// errStaleCopy says a copy changed on the machine since this core recorded it.
+var errStaleCopy = errors.New("the copy changed since it was recorded")
+
+func (s *Store) mirror(ctx context.Context, c *Crew, machine string, force bool) (int, error) {
 	rc, err := s.remote(machine)
 	if err != nil {
 		return 0, err
@@ -92,7 +104,11 @@ func (s *Store) Mirror(ctx context.Context, c *Crew, machine string) (int, error
 		if prev.Hub == d.Version && prev.Remote > 0 {
 			return nil
 		}
-		v, err := setCopy(ctx, rc, name, d.Value, prev.Remote)
+		known := prev.Remote
+		if force {
+			known = 0
+		}
+		v, err := setCopy(ctx, rc, name, d.Value, known)
 		if err != nil {
 			return fmt.Errorf("mirror %s to %s: %w", name, machine, err)
 		}
@@ -166,8 +182,26 @@ func (s *Store) Mirror(ctx context.Context, c *Crew, machine string) (int, error
 		return wrote, err
 	}
 	if cur.Exists() {
-		if err := put(cursorDoc(c.ID), cur); err != nil {
+		// Remote readers use only At, while a claim changes the document twice more each delivery.
+		var cs cursorState
+		if err := json.Unmarshal(cur.Value, &cs); err != nil {
 			return wrote, err
+		}
+		at, err := json.Marshal(cursorState{At: cs.At})
+		if err != nil {
+			return wrote, err
+		}
+		name := cursorDoc(c.ID)
+		if prev := now.Docs[name]; prev.Remote > 0 && prev.Sent == string(at) {
+			prev.Hub = cur.Version // recorded with the next write, if any
+			now.Docs[name] = prev
+		} else {
+			if err := put(name, hc.Doc{Value: at, Version: cur.Version}); err != nil {
+				return wrote, err
+			}
+			d := now.Docs[name]
+			d.Sent = string(at)
+			now.Docs[name] = d
 		}
 	}
 	if !now.Index || was.Docs[crewDoc(c.ID)].Hub != crewD.Version {
@@ -197,18 +231,30 @@ func (s *Store) Mirror(ctx context.Context, c *Crew, machine string) (int, error
 		if r.Machines == nil {
 			r.Machines = map[string]*mirrored{}
 		}
+		// Another process may have recorded a newer copy of a document since this one read the record.
+		if old := r.Machines[machine]; old != nil {
+			for k, v := range old.Docs {
+				if v.Remote > now.Docs[k].Remote {
+					now.Docs[k] = v
+				}
+			}
+		}
 		r.Machines[machine] = &now
 		return nil
 	})
 	return wrote, err
 }
 
-// setCopy writes a copy on the other machine. Only the hub writes copies, so the version it recorded is
-// normally right; when it is not (a first copy, or a lost record), it reads the machine's version once.
+// setCopy writes a copy on the other machine over the version the hub recorded. With none recorded (a first
+// copy, or a lost record) it reads the machine's version once; a recorded one that moved means another
+// process copied meanwhile, which errStaleCopy reports so the caller can plan again.
 func setCopy(ctx context.Context, rc hc.Core, name string, value json.RawMessage, version uint64) (uint64, error) {
 	v, err := rc.DocSet(ctx, name, value, version)
 	if !errors.Is(err, hc.ErrConflict) {
 		return v, err
+	}
+	if version != 0 {
+		return 0, errStaleCopy
 	}
 	d, err := rc.DocGet(ctx, name)
 	if err != nil {

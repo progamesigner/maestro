@@ -157,14 +157,14 @@ func (r *runner) leaseCheck(args []string) int {
 		fmt.Fprintln(r.Stderr, "baton: usage: baton lease check --staged|--push|--tool")
 		return 2
 	}
-	if *id == "" && r.Getenv("MAESTRO_MEMBER") == "" && r.Getenv("HC_TERMINAL_ID") == "" {
+	if *id == "" && r.Getenv("MAESTRO_MEMBER") == "" && r.terminalID() == "" {
 		return 0
 	}
 	var paths []string
 	var err error
 	switch {
 	case *staged:
-		paths, err = r.gitPaths("diff", "--cached", "--name-only", "-z")
+		paths, err = r.gitPaths("diff", "--cached", "--name-only", "--no-renames", "-z")
 	case *push:
 		paths, err = r.pushedPaths(stdin)
 	case *tool:
@@ -212,10 +212,10 @@ func (r *runner) leaseCheck(args []string) int {
 	holders := map[string]bool{}
 	var at []string
 	for _, cf := range res.conflicts {
-		fmt.Fprintf(r.Stderr, "  %s  (%s holds %s until %s)\n", cf.Path, cf.Lease.Member, cf.Lease.Glob, cf.Lease.Expires.Local().Format("15:04"))
+		fmt.Fprintf(r.Stderr, "  %s  (%s holds %s until %s)\n", crew.Flat(cf.Path), crew.Flat(cf.Lease.Member), crew.Flat(cf.Lease.Glob), cf.Lease.Expires.Local().Format("15:04"))
 		if !holders[cf.Lease.Member] {
 			holders[cf.Lease.Member] = true
-			at = append(at, "@"+cf.Lease.Member)
+			at = append(at, "@"+crew.Flat(cf.Lease.Member))
 		}
 	}
 	ask := fmt.Sprintf("baton cue \"%s may I take these files?\"", strings.Join(at, " "))
@@ -249,7 +249,7 @@ func (r *runner) conflicts(ctx context.Context, id string, paths []string) lease
 	}
 	defer closeCore()
 	st := &crew.Store{Core: core, Now: r.Now}
-	c, err := st.Resolve(ctx, id, r.Getenv("HC_TERMINAL_ID"))
+	c, err := st.Resolve(ctx, id, r.terminalID())
 	if err != nil {
 		if ctx.Err() != nil {
 			err = ctx.Err()
@@ -285,6 +285,15 @@ func (r *runner) gitPaths(args ...string) ([]string, error) {
 	return paths, nil
 }
 
+// objectName reports whether s is a full object name as git writes it, SHA-1 or SHA-256, so that nothing
+// else from the pre-push input reaches git as an option or a revision expression.
+func objectName(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	return strings.Trim(s, "0123456789abcdef") == ""
+}
+
 // pushedPaths lists the files changed by the commits that the pre-push input says are going to the remote.
 // Each input line is "<local ref> <local sha> <remote ref> <remote sha>".
 func (r *runner) pushedPaths(in io.Reader) ([]string, error) {
@@ -297,6 +306,9 @@ func (r *runner) pushedPaths(in io.Reader) ([]string, error) {
 			continue
 		}
 		local, remote := f[1], f[3]
+		if !objectName(local) || !objectName(remote) {
+			return nil, fmt.Errorf("unreadable pre-push line %q", sc.Text())
+		}
 		if strings.Trim(local, "0") == "" {
 			continue // a deletion pushes no commits
 		}
