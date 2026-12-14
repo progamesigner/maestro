@@ -198,6 +198,7 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 	if err != nil {
 		return nil, err
 	}
+	needs := posts[max(0, len(posts)-NeedsLookback):] // what counts toward needs does not depend on --posts
 	now := s.now()
 	live := c.Live(now)
 	if live != nil {
@@ -233,7 +234,7 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 		if t := c.TaskOf(name); t != nil {
 			v.Task = &t.ID
 		}
-		v.Undelivered = undelivered(posts, cur, name)
+		v.Undelivered = undelivered(needs, cur, name)
 		for _, l := range live {
 			if l.Member == name {
 				v.Leases++
@@ -262,7 +263,7 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 	// A post to you counts until you write to its sender (or @all) after it; a reply answers only its recipients.
 	answered := map[string]int{}
 	all := 0
-	for _, p := range posts {
+	for _, p := range needs {
 		if p.From != You || p.Notice {
 			continue
 		}
@@ -274,7 +275,7 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 		}
 	}
 	var toYou []Need
-	for _, p := range posts {
+	for _, p := range needs {
 		if p.Seq > max(answered[p.From], all) && p.From != You && slices.Contains(p.To, You) {
 			toYou = append(toYou, Need{Type: NeedPost, Seq: p.Seq, From: p.From, Text: p.Text, SinceMS: p.At.UnixMilli()})
 		}
@@ -297,8 +298,8 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 }
 
 // snapshotPosts reads the log back from the newest post, oldest first in the result, only as far as the snapshot
-// needs: the shown posts, every member's undelivered posts and each member's posts to you back to your answer,
-// but no more than NeedsLookback.
+// needs: the shown posts, every member's undelivered posts and the posts to you back to your last post to @all,
+// but no more than max(shown, NeedsLookback).
 func (s *Store) snapshotPosts(ctx context.Context, c *Crew, cur map[string]int, shown int) ([]Post, error) {
 	floor := -1 // the oldest member cursor, -1 with no members: the posts after it count as undelivered
 	for name := range c.Members {
@@ -308,28 +309,13 @@ func (s *Store) snapshotPosts(ctx context.Context, c *Crew, cur map[string]int, 
 	}
 	limit := max(shown, NeedsLookback)
 	var posts []Post // newest first until the end
-	// Going back, a member's older posts to you stop mattering once you answered it, or @all, after them.
-	answered, all := map[string]bool{}, false
-	settled := func() bool {
-		if all {
-			return true
-		}
-		for name := range c.Members {
-			if !answered[name] {
-				return false
-			}
-		}
-		return true
-	}
+	// Only your post to @all answers every older post to you: a removed member's question has no one else
+	// to prove it answered, so short of one the snapshot reads back the whole NeedsLookback.
+	all := false
 	err := s.backward(ctx, c, 0, func(p Post) bool {
 		posts = append(posts, p)
-		if p.From == You && !p.Notice {
-			for _, to := range p.To {
-				answered[to] = true
-			}
-			all = all || slices.Contains(p.To, "all")
-		}
-		return len(posts) < limit && (len(posts) < shown || (floor >= 0 && p.Seq > floor+1) || !settled())
+		all = all || (p.From == You && !p.Notice && slices.Contains(p.To, "all"))
+		return len(posts) < limit && (len(posts) < shown || (floor >= 0 && p.Seq > floor+1) || !all)
 	})
 	slices.Reverse(posts)
 	return posts, err

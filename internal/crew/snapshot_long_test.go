@@ -127,3 +127,61 @@ func TestSnapshotKeepsAQuestionOnlyOthersWereAnswered(t *testing.T) {
 		t.Fatalf("posts to you = %v, want qa's #1 only", got)
 	}
 }
+
+// A removed member's unanswered question stays under needs: answering everyone still here does not answer it.
+func TestSnapshotKeepsARemovedMembersQuestion(t *testing.T) {
+	s, core, c := newCrew(t)
+	ctx := context.Background()
+	s.Post(ctx, c, "qa", "@you still waiting")
+	for range 110 {
+		s.Post(ctx, c, "pm", "@engineer hi")
+	}
+	s.Post(ctx, c, You, "@pm yes")
+	last, _ := s.Post(ctx, c, You, "@engineer yes")
+	if _, err := s.Remove(ctx, c.ID, "qa"); err != nil {
+		t.Fatal(err)
+	}
+	update(ctx, core, cursorDoc(c.ID), func(cur *cursorState, _ bool) error {
+		cur.At = map[string]int{"pm": last.Seq, "engineer": last.Seq}
+		return nil
+	})
+	snap, err := s.Snapshot(ctx, core, SnapshotOptions{Crew: c.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range snap.NeedsYou {
+		if n.Type == NeedPost && n.Seq == 1 {
+			return
+		}
+	}
+	t.Fatalf("qa's unanswered #1 is missing: %+v", snap.NeedsYou)
+}
+
+// How many posts a snapshot shows does not change what counts as undelivered or waiting on you.
+func TestSnapshotNeedsDoNotDependOnShownPosts(t *testing.T) {
+	s, core, c := longCrew(t, 1500, 0)
+	ctx := context.Background()
+	update(ctx, core, cursorDoc(c.ID), func(cur *cursorState, _ bool) error {
+		cur.At = map[string]int{}
+		return nil
+	})
+	a, err := s.Snapshot(ctx, core, SnapshotOptions{Crew: c.ID, Posts: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.Snapshot(ctx, core, SnapshotOptions{Crew: c.ID, Posts: 1500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.Posts) != 1500 {
+		t.Errorf("--posts 1500 showed %d posts", len(b.Posts))
+	}
+	for i := range a.Members {
+		if a.Members[i].Undelivered != b.Members[i].Undelivered {
+			t.Errorf("%s undelivered: %d with --posts 1000, %d with --posts 1500", a.Members[i].Name, a.Members[i].Undelivered, b.Members[i].Undelivered)
+		}
+	}
+	if len(a.NeedsYou) != len(b.NeedsYou) {
+		t.Errorf("needs_you: %d with --posts 1000, %d with --posts 1500", len(a.NeedsYou), len(b.NeedsYou))
+	}
+}
