@@ -142,7 +142,6 @@ The panel loop: snapshot, then `wait --changed <token>`, then snapshot again. Wh
   "tasks": [
     { "id": 4, "title": "Test the cart", "owner": "qa", "state": "claimed", "note": "", "created": "2026-12-13T10:20:00Z", "updated": "2026-12-13T10:25:00Z" }
   ],
-  "tasks_archived": 0,
   "leases": [{ "glob": "src/ui/**", "member": "engineer", "expires": "2026-12-13T11:00:00Z" }]
 }
 ```
@@ -156,7 +155,7 @@ Rules:
 - `needs_you` is already sorted: blocked, then posts to `you` that are newer than the newest post from `you` (looking back at most 1000 posts), then members idle or done for over 5 minutes with no claimed task and nothing undelivered, then gone or error members.
 - `posts` holds the newest `--posts` posts (default 100), oldest first; long posts keep their summary and `att` key, and `baton read N` returns the body.
 - Post `text` keeps its leading mentions (`@you …`), as stored; `to` lists the recipients separately.
-- `tasks` lists every task not done and the 20 to 40 most recently finished, in id order; `tasks_archived` counts the older finished tasks left out, which `baton task list --all` shows. `state` is `open`, `claimed` or `done`; `owner` is `""` while a task is open. `note` is what came of it, given with `baton task done N --note TEXT`, and `""` when there is none.
+- `tasks` lists every task in id order. `state` is `open`, `claimed` or `done`; `owner` is `""` while a task is open. `note` is what came of it, given with `baton task done N --note TEXT`, and `""` when there is none.
 - `token` changes whenever the index, the crew document, the log, the delivery cursors or any member's status record (word, kind, msg, progress) changes.
 - Times are RFC 3339 in UTC.
 - Posts may carry `op` and tasks `op` and `last_op`: internal keys that let the hub recognize a retried op from a remote member's outbox. The panel ignores them.

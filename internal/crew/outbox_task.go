@@ -37,7 +37,7 @@ func (c *Crew) CheckTask(member, op string, a TaskArgs) (*Task, error) {
 	}
 	t := c.Task(a.N)
 	if t == nil {
-		return nil, c.missingTask(a.N)
+		return nil, fmt.Errorf("no task #%d", a.N)
 	}
 	switch op {
 	case OpTaskClaim:
