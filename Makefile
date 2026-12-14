@@ -17,6 +17,7 @@ mod/bin/baton-%: FORCE
 test:
 	go vet ./...
 	go test -race ./...
+	node --test 'mod/test/*.test.js'
 
 install: mod/bin/baton-$(HOST)
 	mod/bin/baton-$(HOST) mod install

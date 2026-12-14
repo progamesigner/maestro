@@ -1,0 +1,1116 @@
+// Maestro panel: what needs you first, then the crew, the board and the selected member.
+// It only reads `baton snapshot --json`, sleeps in `baton wait`, and runs baton for every action.
+
+import { View, div } from "gpui-kit";
+import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
+import { exec, appHome, checking, run, theme, panes, terminalRows, props as hostProps, nextCommand, window as appWindow } from "herdr";
+import * as herdr from "herdr";
+import * as L from "./logic.js";
+
+const MOD = "maestro";
+const AGENTS = ["claude", "codex", "agy", "pi"];
+const MODES = ["shared", "worktree", "readonly"];
+const ROW = 26;
+const KEYS = [
+  ["/", "write a post"],
+  ["j / k", "move through Needs you and the crew"],
+  ["Enter", "open the selected item's terminal, or do its action"],
+  ["r", "reply to the selected post's author"],
+  ["Esc", "leave the composer, close a drawer"],
+  ["?", "show or hide these keys"],
+];
+
+export default class MaestroPanel extends View {
+  init(_props, cx) {
+    this.snap = null;
+    this.err = null;
+    this.doc = L.DOCTOR_IDLE; // what baton doctor said about this.err
+    this.notice = null;
+    this.busy = false;
+    this.gen = 0;
+    this.crewId = hostProps()?.crew ?? null;
+    this.batonPath = null;
+    this.posts = [];
+    this.postsCrew = null;
+    this.width = 420;
+    this.sel = null; // {kind: "need" | "member" | "post", key}
+    this.filter = "all";
+    this.hovered = { needs: new Set(), crew: new Set() };
+    this.leftAt = { needs: 0, crew: 0 };
+    this.order = { needs: null, crew: null };
+    this.rendered = { needs: [], crew: [] };
+    this.unseen = 0;
+    this.scrollToEnd = true;
+    this.drawer = null; // menu | crews | add | settings | help
+    this.bodies = {};
+    this.expanded = new Set();
+    this.diff = null; // {name, text, loading}
+    this.confirmKill = null;
+    this.assignFor = null;
+    this.typing = 0;
+    this.form = { leader: "me", agent: "claude", shape: "pair", addAgent: "claude", mode: "worktree" };
+
+    this.handle = cx.focus_handle();
+    this.boardScroll = ScrollHandle.new();
+    this.crewScroll = ScrollHandle.new();
+    this.needsScroll = ScrollHandle.new();
+
+    this.composer = this.input("@name message, Enter to send", (cx) => this.send(cx));
+    this.titleIn = this.input("Title, e.g. Checkout revamp", (cx) => this.startCrew(cx));
+    this.goalIn = this.input("Goal: what the crew should get done", (cx) => this.startCrew(cx));
+    this.roleIn = this.input("Role, e.g. engineer", (cx) => this.addMember(cx));
+    this.roleIn.on("change", (_e, cx) => cx.notify());
+    this.nameIn = this.input("Name (suggested from the role)", (cx) => this.addMember(cx));
+    this.taskIn = this.input("Task title", (cx) => this.assignTask(cx));
+    this.batonIn = this.input("Path to baton", (cx) => this.saveSettings(cx));
+
+    this.announced = {}; // crew id → highest post-to-you seq already announced
+    this.notified = new Set();
+    this.badge = null;
+    if (checking()) return;
+    // A click on a "post to you" notification opens the composer to its sender. Older herdr-app
+    // builds lack these calls, so the panel only uses them when they exist.
+    if (herdr.nextSystemNotificationClick) {
+      cx.spawn(async (cx) => {
+        for (;;) {
+          const click = await herdr.nextSystemNotificationClick();
+          const tag = L.parseTag(click?.tag);
+          if (!tag) continue;
+          // A crew closed since (or never seen) is not opened from an old notification.
+          if (!this.snap?.crews.some((c) => c.id === tag.crew)) {
+            this.withdraw(click.tag);
+            continue;
+          }
+          if (tag.crew !== this.snap.crew?.id) {
+            this.crewId = tag.crew;
+            await this.refresh(cx);
+          }
+          const seq = tag.seq;
+          const p = this.snap?.needs_you.find((n) => n.type === "post" && n.seq === seq) ?? this.posts.find((x) => x.seq === seq);
+          if (p) this.compose(p.from, cx);
+          cx.notify();
+        }
+      });
+    }
+
+    cx.spawn(async (cx) => {
+      let backoff = 1000;
+      for (;;) {
+        if (!L.shouldPoll({ visible: appWindow()?.visible, canNotify: !!herdr.systemNotify })) {
+          await cx.sleep(2000);
+          continue;
+        }
+        const ok = await this.refresh(cx);
+        if (!ok || !this.snap) {
+          await cx.sleep(backoff);
+          backoff = Math.min(backoff * 2, 15000);
+          continue;
+        }
+        backoff = 1000;
+        try {
+          const r = await this.baton(L.withCrew(["wait"], this.crewId, ["--changed", this.snap.token, "--timeout", "25s"]), 40000);
+          if (r.code !== 0 && r.code !== 3) await cx.sleep(2000); // a baton without wait: poll gently
+        } catch {
+          await cx.sleep(2000);
+        }
+      }
+    });
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const c = await nextCommand();
+        if (c === "focus") this.handle.focus();
+        else if (c === "compose") this.composer.focus();
+        else if (c === "help") this.drawer = this.drawer === "help" ? null : "help";
+        cx.notify();
+      }
+    });
+    // Idle times on the roster, and the terminal preview, change without a snapshot.
+    cx.timer.every(1000, (cx) => {
+      if (appWindow()?.visible === false) return; // nothing to draw while hidden
+      this.refreshPeek(cx);
+      const thaw = ["needs", "crew"].some((k) => this.order[k] && !this.frozen(k));
+      const tick = Date.now() - (this.lastTick ?? 0) > (this.previewing ? 3000 : 30000);
+      if (thaw || tick) {
+        this.lastTick = Date.now();
+        cx.notify();
+      }
+    });
+  }
+
+  input(placeholder, submit) {
+    const s = InputState.new({ placeholder });
+    s.on("focus", (_e, cx) => { this.typing++; cx.notify(); });
+    s.on("blur", (_e, cx) => { this.typing = Math.max(0, this.typing - 1); cx.notify(); });
+    s.on("submit", (_e, cx) => submit(cx));
+    return s;
+  }
+
+  // ---- baton ----
+
+  candidates() {
+    const list = [hostProps()?.baton, localStorage.getItem("maestro.baton")];
+    const dir = `${appHome()}/mods/${MOD}/bin`;
+    try {
+      const os = { darwin: "darwin", linux: "linux" }[process.platform];
+      const arch = { x64: "amd64", arm64: "arm64" }[process.arch];
+      if (os && arch) list.push(`${dir}/baton-${os}-${arch}`);
+    } catch {}
+    list.push(`${dir}/baton`, "baton");
+    return list.filter(Boolean);
+  }
+
+  async baton(args, timeout = 30000) {
+    const rest = this.candidates().filter((c) => c !== this.batonPath);
+    const tries = this.batonPath ? [this.batonPath, ...rest] : rest;
+    try {
+      const { path, result } = await L.runFirst(tries, (path) => exec(path, args, { timeout }));
+      this.batonPath = path;
+      return result;
+    } catch (e) {
+      if (e.missing) this.batonPath = null;
+      throw e;
+    }
+  }
+
+
+  async refresh(cx) {
+    const gen = ++this.gen;
+    const crew = this.crewId; // doctor checks the crew this snapshot asked for
+    let next = null;
+    let err = null;
+    try {
+      const r = await this.baton(L.withCrew(["snapshot"], crew, ["--json"]));
+      if (r.code !== 0) err = r;
+      else {
+        try {
+          next = L.cleanSnapshot(JSON.parse(r.stdout));
+          if (next?.v !== L.SNAPSHOT_VERSION) err = { version: next?.v };
+        } catch {
+          err = { parse: true };
+        }
+      }
+    } catch (e) {
+      err = e;
+    }
+    if (gen !== this.gen) return !err;
+    this.err = err ? L.explainFailure(err) : null;
+    // Once per failure, ask baton doctor what is wrong; a missing baton has no doctor to ask.
+    const { next: doc, ask } = L.doctorOnRefresh(this.doc, err, this.err?.text, crew);
+    this.doc = doc;
+    if (ask !== null) cx.spawn(async (cx) => this.runDoctor(cx, ask, crew));
+    if (!err) this.apply(next);
+    cx.notify();
+    return !err;
+  }
+
+  async runDoctor(cx, gen, crew) {
+    let problems = null;
+    try {
+      const r = await this.baton(L.withCrew(["doctor"], crew, ["--json"]), 60000);
+      problems = L.doctorProblems(r.stdout);
+    } catch {}
+    this.doc = L.doctorOnAnswer(this.doc, gen, problems);
+    cx.notify();
+  }
+
+  apply(next) {
+    const id = next.crew?.id ?? null;
+    if (id !== this.postsCrew) {
+      this.posts = [];
+      this.postsCrew = id;
+      this.sel = null;
+      this.bodies = {};
+      this.expanded = new Set();
+      this.unseen = 0;
+      this.scrollToEnd = true;
+      this.diff = null;
+      this.peeked = null;
+      this.order = { needs: null, crew: null };
+      this.hovered = { needs: new Set(), crew: new Set() };
+      this.leftAt = { needs: 0, crew: 0 };
+      if (this.composer.value()) this.composer.set_value(L.draftForNewCrew(this.composer.value()));
+    }
+    const known = new Set(this.posts.map((p) => p.seq));
+    const fresh = next.posts.filter((p) => !known.has(p.seq)).length;
+    if (fresh && this.posts.length) {
+      if (this.atBottom()) this.scrollToEnd = true;
+      else this.unseen += fresh;
+    }
+    this.posts = L.mergePosts(this.posts, next.posts);
+    this.announce(next);
+    // A crew that closed while its Close confirm was open needs no confirm.
+    if (this.closing && !next.crews.some((c) => c.id === this.closing.id)) {
+      this.closing = null;
+      if (this.drawer === "close") this.drawer = null;
+    }
+    this.snap = next;
+  }
+
+  // Posts to you announce themselves while the window is in the background, and the app badge
+  // counts what needs you. The first snapshot of a crew only sets the mark: nothing old pops up.
+  announce(next) {
+    const count = next.needs_you.length;
+    if (count !== this.badge) {
+      this.badge = count;
+      try { herdr.setBadge?.(count ? String(count) : null); } catch {}
+    }
+    const id = next.crew?.id ?? null;
+    const posts = next.needs_you.filter((n) => n.type === "post");
+    for (const tag of L.staleTags(this.notified, next.crews.map((c) => c.id), id, posts.map((n) => n.seq))) this.withdraw(tag);
+    if (!id) return;
+    const top = Math.max(0, ...posts.map((n) => n.seq));
+    const fresh = id in this.announced ? L.postsToAnnounce(posts, this.announced[id]) : [];
+    this.announced[id] = Math.max(this.announced[id] ?? 0, top);
+    if (appWindow()?.active || !herdr.systemNotify) return;
+    for (const n of fresh) {
+      const tag = `post-${id}-${n.seq}`;
+      try {
+        herdr.systemNotify({ tag, title: `${n.from} → you · ${next.crew.title}`, body: L.stripMentions(n.text).slice(0, 240) });
+        this.notified.add(tag);
+      } catch {}
+    }
+  }
+
+  withdraw(tag) {
+    this.notified.delete(tag);
+    try { herdr.withdrawSystemNotification?.(tag); } catch {}
+  }
+
+  atBottom() {
+    const s = this.boardScroll;
+    const c = s.content_size(), v = s.viewport_size(), o = s.offset();
+    return c.height <= v.height + 1 || o.y + v.height >= c.height - 4;
+  }
+
+  // Runs baton commands one after another, then snapshots at once.
+  // `failed(r)` may handle a failure itself and return true to skip the notice.
+  act(cmds, cx, after, failed) {
+    if (this.busy) {
+      this.notice = "Still running the last action; try again in a moment.";
+      return cx.notify();
+    }
+    this.busy = true;
+    this.notice = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      let out = "";
+      for (const args of cmds) {
+        let r;
+        try {
+          const cmd = typeof args === "function" ? args(out) : args;
+          r = await this.baton(cmd, 120000);
+          const plain = r.code !== 0 && L.withoutJson(cmd, r);
+          if (plain) r = await this.baton(plain, 120000);
+        } catch (e) {
+          r = { code: -1, missing: !!e.missing, timeout: !!e.timeout, message: String(e?.message ?? e) };
+        }
+        if (r.code !== 0) {
+          const f = L.explainFailure(r);
+          if (!failed?.(r, cx)) this.notice = f.fix ? `${f.text} ${f.fix}` : f.text;
+          out = null;
+          break;
+        }
+        out = r.stdout;
+      }
+      this.busy = false;
+      if (out !== null) after?.(out, cx);
+      await this.refresh(cx);
+    });
+  }
+
+  // Actions always name the crew on screen; with two crews open baton cannot guess it.
+  get shownCrew() {
+    return this.crewId ?? this.snap?.crew?.id ?? null;
+  }
+
+  crewArgs(words, rest) {
+    return L.withCrew(words, this.shownCrew, rest);
+  }
+
+  // ---- actions ----
+
+  member(name) {
+    return this.snap?.members.find((m) => m.name === name);
+  }
+
+  openTerminal(name) {
+    const m = this.member(name);
+    if (!m?.terminal) {
+      this.notice = `${name} has no terminal. Revive it from its row.`;
+      return;
+    }
+    try {
+      const shown = panes().some((p) => p.terminal === m.terminal);
+      run(shown ? "pane.focus" : "terminal.peek", { terminal: m.terminal });
+    } catch {
+      run("terminal.peek", { terminal: m.terminal });
+    }
+  }
+
+  // `keep`: a draft already written to someone stays addressed to them (selecting is not replying).
+  compose(name, cx, keep = false) {
+    const draft = this.composer.value();
+    this.composer.set_value(keep ? L.addressTo(draft, name) : L.prefill(draft, name));
+    this.composer.focus();
+    cx?.notify();
+  }
+
+  send(cx) {
+    const text = this.composer.value().trim();
+    if (!text) return;
+    if (!L.hasMention(text) || !L.stripMentions(text).trim()) {
+      this.notice = L.hasMention(text) ? "Write a message after the name." : "Start the post with @name, or @all for everyone.";
+      cx.notify();
+      return;
+    }
+    this.act([L.cueArgs(this.shownCrew, text)], cx, (_out, cx) => {
+      this.composer.set_value("");
+      this.scrollToEnd = true;
+      this.unseen = 0;
+    });
+  }
+
+  doNeed(n, cx) {
+    const a = L.needAction(n, this.snap.members, this.snap.tasks);
+    if (a.act === "open") this.openTerminal(n.member);
+    else if (a.act === "reply") this.compose(n.from, cx);
+    else if (a.act === "give") {
+      this.act([this.crewArgs(["task", "give"], ["--", String(a.task.id), n.member])], cx, null, (r) => {
+        if (!L.lacksTaskGive(r)) return false;
+        this.assignTo(n.member); // this baton cannot hand over a task yet: write one instead
+        return true;
+      });
+    } else if (a.act === "assign") this.assignTo(n.member);
+    else if (a.act === "revive") this.act([this.crewArgs(["revive"], ["--", n.member])], cx);
+    cx.notify();
+  }
+
+  // Nothing open to give: the task field, not the composer, so what you type becomes a task.
+  assignTo(name) {
+    this.select({ kind: "member", key: name });
+    this.assignFor = name;
+    this.taskIn.focus();
+  }
+
+  // The member a selection is about: the member row itself, or the member (or author) of a need.
+  selectedWho(sel = this.sel) {
+    if (sel?.kind === "member") return sel.key;
+    if (sel?.kind !== "need") return null;
+    const n = this.snap?.needs_you.find((x) => L.needKey(x) === sel.key);
+    return n?.member ?? n?.from ?? null;
+  }
+
+  select(sel) {
+    const was = this.selectedWho();
+    this.sel = sel;
+    const now = this.selectedWho(sel);
+    if (now !== was) {
+      this.confirmKill = null;
+      this.assignFor = null;
+      this.diff = null;
+      const draft = this.composer.value();
+      if (now && L.retarget(draft, now) !== draft) this.composer.set_value(L.retarget(draft, now));
+    }
+  }
+
+
+  loadDiff(name, cx) {
+    this.diff = { name, text: "", loading: true };
+    cx.notify();
+    cx.spawn(async (cx) => {
+      let text;
+      try {
+        const r = await this.baton(this.crewArgs(["diff"], ["--stat", "--", name]), 60000);
+        text = r.code === 0 ? L.clean(r.stdout).trimEnd() || "No changes." : L.explainFailure(r).text;
+      } catch (e) {
+        text = L.explainFailure(e).text;
+      }
+      if (this.diff?.name === name) this.diff = { name, text, loading: false };
+      cx.notify();
+    });
+  }
+
+  readBody(seq, cx) {
+    if (this.expanded.has(seq)) {
+      this.expanded.delete(seq);
+      cx.notify();
+      return;
+    }
+    this.expanded.add(seq);
+    if (this.bodies[seq]) return cx.notify();
+    this.bodies[seq] = "Reading…";
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const r = await this.baton(this.crewArgs(["read"], ["--", String(seq)]));
+        this.bodies[seq] = r.code === 0 ? L.clean(r.stdout).trimEnd() : L.explainFailure(r).text;
+      } catch (e) {
+        this.bodies[seq] = L.explainFailure(e).text;
+      }
+      cx.notify();
+    });
+  }
+
+  startCrew(cx) {
+    const title = this.titleIn.value().trim();
+    const goal = this.goalIn.value().trim();
+    const missing = !title ? [this.titleIn, "Give the crew a title first."]
+      : this.form.leader !== "me" && !goal ? [this.goalIn, "An agent-led crew needs a goal: its lead's first post carries it."] : null;
+    if (missing) {
+      this.notice = missing[1];
+      missing[0].focus();
+      return cx.notify();
+    }
+    const [init, ...rest] = L.startCommands({ title, goal, ...this.form });
+    // A new crew is not the only open one, so later commands name it.
+    let made = null;
+    const cmds = [init, ...rest.map((args) => (out) => {
+      made = made ?? L.crewFromInit(out);
+      return made ? [args[0], "--crew", made, ...args.slice(1)] : args;
+    })];
+    this.act(cmds, cx, (out) => {
+      this.crewId = made ?? L.crewFromInit(out) ?? this.crewId;
+      this.titleIn.set_value("");
+      this.goalIn.set_value("");
+      this.drawer = null;
+      this.handle.focus();
+    });
+  }
+
+
+  addMember(cx) {
+    const role = this.roleIn.value().trim() || "engineer";
+    const name = this.nameIn.value().trim() || L.suggestName(role, this.snap.members.map((m) => m.name));
+    this.act([L.addArgs(this.shownCrew, name, { agent: this.form.addAgent, role, mode: this.form.mode })], cx, () => {
+      this.roleIn.set_value("");
+      this.nameIn.set_value("");
+      this.drawer = null;
+      this.handle.focus();
+    });
+  }
+
+  assignTask(cx) {
+    const title = this.taskIn.value().trim();
+    const to = this.assignFor;
+    if (!title || !to) return;
+    this.act([L.taskAddArgs(this.shownCrew, to, title)], cx, () => {
+      this.taskIn.set_value("");
+      this.assignFor = null;
+      this.handle.focus();
+    });
+  }
+
+  saveSettings(cx) {
+    const v = this.batonIn.value().trim();
+    if (v) localStorage.setItem("maestro.baton", v);
+    else localStorage.removeItem("maestro.baton");
+    this.batonPath = null;
+    this.drawer = null;
+    this.handle.focus();
+    cx.spawn(async (cx) => this.refresh(cx));
+  }
+
+  // ---- keyboard ----
+
+  navList() {
+    const needs = this.rendered.needs.filter((r) => r.item).map((r) => ({ kind: "need", key: r.key }));
+    const crew = this.rendered.crew.filter((r) => r.item).map((r) => ({ kind: "member", key: r.key }));
+    return [...needs, ...crew];
+  }
+
+  move(by) {
+    const list = this.navList();
+    if (!list.length) return;
+    const at = list.findIndex((x) => x.kind === this.sel?.kind && x.key === this.sel?.key);
+    const next = list[at < 0 ? (by > 0 ? 0 : list.length - 1) : Math.max(0, Math.min(list.length - 1, at + by))];
+    this.select(next);
+    const rows = this.rendered[next.kind === "need" ? "needs" : "crew"];
+    const i = rows.findIndex((r) => r.key === next.key);
+    (next.kind === "need" ? this.needsScroll : this.crewScroll).scroll_to_item(i);
+  }
+
+  selectedNeed() {
+    return this.sel?.kind === "need" ? this.rendered.needs.find((r) => r.key === this.sel.key)?.item : null;
+  }
+
+  onKey(e, cx) {
+    // Keys typed into a field reach this handler too; only Escape is ours then.
+    if (!this.handle.is_focused()) {
+      if (e.key === "escape") {
+        for (const s of [this.composer, this.titleIn, this.goalIn, this.roleIn, this.nameIn, this.taskIn, this.batonIn]) s.blur();
+        this.handle.focus();
+        cx.stop_propagation();
+        cx.notify();
+      }
+      return;
+    }
+    if (e.modifiers?.control || e.modifiers?.platform || e.modifiers?.alt) return;
+    const k = e.key;
+    if (e.key_char === "?") this.drawer = this.drawer === "help" ? null : "help";
+    else if (k === "/") this.composer.focus();
+    else if (k === "j" || k === "down") this.move(1);
+    else if (k === "k" || k === "up") this.move(-1);
+    else if (k === "enter") {
+      const n = this.selectedNeed();
+      if (n) this.doNeed(n, cx);
+      else if (this.sel?.kind === "member") this.openTerminal(this.sel.key);
+      else if (this.sel?.kind === "post") this.reply(cx);
+      else return;
+    } else if (k === "r") this.reply(cx);
+    else if (k === "escape") {
+      if (this.drawer) this.drawer = null;
+      else this.sel = null;
+    } else return;
+    cx.stop_propagation();
+    cx.notify();
+  }
+
+  reply(cx) {
+    const n = this.selectedNeed();
+    if (n?.type === "post") return this.compose(n.from, cx);
+    if (this.sel?.kind === "post") {
+      const p = this.posts.find((x) => x.seq === this.sel.key);
+      if (p) return this.compose(p.from === this.snap.me ? (p.to[0] ?? "all") : p.from, cx);
+    }
+    if (this.sel?.kind === "member") return this.compose(this.sel.key, cx);
+    if (n?.member) return this.compose(n.member, cx);
+  }
+
+  // ---- pieces ----
+
+  btn(t, id, label, onClick, opts = {}) {
+    const solid = opts.solid;
+    return div().id(id).px(8).h(opts.h ?? 22).flex().items_center().rounded(5).flex_none().cursor_pointer()
+      .text_size(opts.size ?? 12).text_color(solid ? t.solid_foreground : opts.color ?? t.foreground)
+      .bg(solid ? t.solid : opts.on ? t.selected : t.raised)
+      .border(1).border_color(opts.on ? t.accent : t.border)
+      .hover((s) => s.bg(solid ? t.solid : t.hover))
+      .when(!!opts.tip, (el) => el.tooltip(opts.tip))
+      .on_click((_e, cx) => { if (!this.busy || opts.always) onClick(cx); })
+      .child(label);
+  }
+
+  chips(t, id, values, current, pick, label = (v) => v) {
+    return h_flex().gap(4).flex_wrap().children(values.map((v) =>
+      this.btn(t, `${id}-${v}`, label(v), (cx) => { pick(v); cx.notify(); }, { on: v === current, always: true })));
+  }
+
+  field(t, state, focused) {
+    return Input.new(state).w_full().h(28).px(8).rounded(6).border(1).border_color(focused ? t.accent : t.input ?? t.border)
+      .bg(t.background).text_size(12.5).text_color(t.foreground);
+  }
+
+  mark(t, status, size = 12.5) {
+    const s = L.statusOf(status);
+    let el = div().w(14).flex_none().text_size(size).font_semibold().text_color(t[s.color] ?? t.dim).child(s.symbol);
+    if (status === "working") el = el.frames(L.SPINNER, 180);
+    if (status === "blocked") el = el.loop("opacity", { from: 0.35, to: 1, period: 1100 });
+    return el;
+  }
+
+  section(t, id, title, extra) {
+    return h_flex().id(id).px(10).pt(8).pb(4).gap(6).items_center()
+      .child(div().text_size(10.5).font_semibold().text_color(t.dim).child(title))
+      .child(div().flex_1())
+      .when(!!extra, (el) => el.child(extra));
+  }
+
+  header(t) {
+    const s = this.snap;
+    const crew = s?.crew;
+    const lead = crew ? (crew.lead === s.me ? "you lead" : `${crew.lead} leads`) : "";
+    const many = (s?.crews?.length ?? 0) > 1;
+    return h_flex().id("hdr").px(10).h(34).gap(6).items_center().border_b(1).border_color(t.border).flex_none()
+      .child(h_flex().id("hdr-title").min_w(0).gap(4).items_center()
+        .when(many, (el) => el.cursor_pointer().hover((st) => st.text_color(t.accent))
+          .on_click((_e, cx) => { this.drawer = this.drawer === "crews" ? null : "crews"; cx.notify(); }))
+        .child(div().truncate().text_size(13).font_semibold().text_color(t.foreground).child(crew?.title ?? "Maestro"))
+        .when(many, (el) => el.child(div().text_size(11).text_color(t.dim).child(`▾ ${s.crews.length}`))))
+      .when(!!lead, (el) => el.child(div().flex_none().text_size(12).text_color(t.muted).child(`· ${lead}`)))
+      .child(div().flex_1())
+      .when(this.busy, (el) => el.child(div().text_size(12).text_color(t.dim).frames(L.SPINNER, 180).child("◐")))
+      .child(this.btn(t, "hdr-menu", "⋯", (cx) => { this.drawer = this.drawer === "menu" ? null : "menu"; cx.notify(); }, { tip: "Menu", always: true }));
+  }
+
+  // What baton doctor found while the panel cannot read the crew: each failing check and its fix.
+  doctorView(t) {
+    return v_flex().id("doctor").px(10).py(5).gap(3).bg(t.raised).border_b(1).border_color(t.border).flex_none()
+      .child(div().text_size(10.5).font_semibold().text_color(t.dim).child("BATON DOCTOR"))
+      .child(v_flex().id("doctor-list").max_h(ROW * 6).overflow_y_scrollbar().gap(3)
+      .children(this.doc.problems.map((c, i) => v_flex().id(`doc-${i}`).gap(1)
+        .child(h_flex().gap(6).items_center()
+          .child(div().w(10).flex_none().text_size(12).text_color(c.state === "fail" ? t.blocked : t.muted).child(c.state === "fail" ? "✕" : "!"))
+          .child(div().flex_1().min_w(0).text_size(12).text_color(t.foreground).child(c.detail ? `${c.name}: ${c.detail}` : c.name)))
+        .when(!!c.fix, (el) => el.child(div().ml(16).text_size(11).font_family("JetBrains Mono").text_color(t.muted).child(c.fix))))));
+  }
+
+  banner(t, id, text, fix, onClose) {
+    return v_flex().id(id).px(10).py(5).gap(3).bg(t.raised).border_b(1).border_color(t.blocked).flex_none()
+      .child(h_flex().gap(6).items_center()
+        .child(div().text_color(t.blocked).font_semibold().text_size(12.5).child("!"))
+        .child(div().flex_1().min_w(0).text_size(12).text_color(t.foreground).child(text))
+        .when(!!onClose, (el) => el.child(div().id(`${id}-x`).px(4).cursor_pointer().text_color(t.dim).child("✕")
+          .on_click((_e, cx) => { onClose(); cx.notify(); }))))
+      .when(!!fix, (el) => el.child(div().ml(14).text_size(11.5).text_color(t.muted).child(fix)));
+  }
+
+
+  drawerView(t) {
+    const d = this.drawer;
+    const box = (id, ...kids) => v_flex().id(id).px(10).py(8).gap(6).bg(t.raised).border_b(1).border_color(t.border).flex_none().children(kids);
+    const item = (id, label, fn) => div().id(id).px(6).py(3).rounded(4).cursor_pointer().text_size(12.5).text_color(t.foreground)
+      .hover((s) => s.bg(t.hover)).on_click((_e, cx) => { this.drawer = null; fn(cx); cx.notify(); }).child(label);
+    if (d === "menu") {
+      return box("dr-menu",
+        item("mi-start", "Start a crew", () => { this.drawer = "start"; }),
+        item("mi-settings", "Settings", () => { this.batonIn.set_value(localStorage.getItem("maestro.baton") ?? ""); this.drawer = "settings"; }),
+        item("mi-help", "Keyboard shortcuts  ?", () => { this.drawer = "help"; }),
+        item("mi-refresh", "Refresh now", (cx) => cx.spawn(async (cx) => this.refresh(cx))),
+        ...(this.snap?.crew ? [item("mi-close", "Close crew…", () => {
+          // Pinned now: the crew confirmed is the crew closed, even if the panel moves to another.
+          this.closing = { id: this.snap.crew.id, title: this.snap.crew.title };
+          this.drawer = "close";
+        })] : []));
+    }
+    if (d === "close" && this.closing) {
+      const c = this.closing;
+      return box("dr-close",
+        div().text_size(12.5).font_semibold().text_color(t.foreground).child(`Close ${c.title}?`),
+        div().text_size(12).text_color(t.muted).child("This stops its courier. Members keep running until you stop them, and baton lists the worktrees to remove once their work is saved."),
+        h_flex().gap(6)
+          .child(this.btn(t, "close-go", "Close crew", (cx) => this.act([L.withCrew(["close"], c.id, ["--cleanup"])], cx, (out) => {
+            this.closed = { title: c.title, text: L.clean(out).trim() };
+            this.drawer = "closed";
+            this.closing = null;
+            if (this.crewId === c.id || this.snap?.crew?.id === c.id) this.crewId = null;
+          }), { solid: true }))
+          .child(this.btn(t, "close-cancel", "Cancel", (cx) => { this.drawer = null; this.closing = null; cx.notify(); }, { always: true })));
+    }
+    if (d === "closed" && this.closed) {
+      return box("dr-closed",
+        div().text_size(12.5).font_semibold().text_color(t.foreground).child(`${this.closed.title} is closed`),
+        div().p(6).rounded(5).bg(t.background).border(1).border_color(t.border).font_family("JetBrains Mono")
+          .text_size(11).line_height("15px").text_color(t.foreground).child(this.closed.text),
+        h_flex().child(this.btn(t, "closed-ok", "Done", (cx) => { this.drawer = null; this.closed = null; cx.notify(); }, { always: true })));
+    }
+    if (d === "crews") {
+      return box("dr-crews", div().text_size(10.5).font_semibold().text_color(t.dim).child("CREWS"),
+        ...this.snap.crews.map((c) => item(`cr-${c.id}`, `${c.id === this.snap.crew?.id ? "● " : "○ "}${c.title}`, (cx) => {
+          this.crewId = c.id;
+          cx.spawn(async (cx) => this.refresh(cx));
+        })));
+    }
+    if (d === "help") {
+      return box("dr-help", ...KEYS.map(([k, what]) => h_flex().gap(8)
+        .child(div().w(52).flex_none().text_size(12).font_semibold().text_color(t.foreground).child(k))
+        .child(div().flex_1().text_size(12).text_color(t.muted).child(what))));
+    }
+    if (d === "settings") {
+      return box("dr-settings",
+        div().text_size(12).text_color(t.muted).child(`baton in use: ${this.batonPath ?? "not found"}`),
+        this.field(t, this.batonIn, false),
+        div().text_size(11.5).text_color(t.dim).child(`Empty: mods/${MOD}/bin/baton, then PATH.`),
+        h_flex().gap(6).child(this.btn(t, "set-save", "Save", (cx) => this.saveSettings(cx), { solid: true, always: true }))
+          .child(this.btn(t, "set-cancel", "Cancel", (cx) => { this.drawer = null; cx.notify(); }, { always: true })));
+    }
+    if (d === "add") return this.addView(t, box);
+    if (d === "start") return box("dr-start", this.startForm(t));
+    return null;
+  }
+
+  addView(t, box) {
+    const taken = this.snap.members.map((m) => m.name);
+    const role = this.roleIn.value().trim() || "engineer";
+    return box("dr-add",
+      div().text_size(12.5).font_semibold().text_color(t.foreground).child("Add a member"),
+      this.chips(t, "add-agent", AGENTS, this.form.addAgent, (v) => { this.form.addAgent = v; }),
+      this.field(t, this.roleIn, false),
+      this.field(t, this.nameIn, false),
+      div().text_size(11.5).text_color(t.dim).child(`Name if left empty: ${L.suggestName(role, taken)}`),
+      this.chips(t, "add-mode", MODES, this.form.mode, (v) => { this.form.mode = v; }),
+      h_flex().gap(6).child(this.btn(t, "add-go", "Add and start", (cx) => this.addMember(cx), { solid: true }))
+        .child(this.btn(t, "add-cancel", "Cancel", (cx) => { this.drawer = null; cx.notify(); }, { always: true })));
+  }
+
+  startForm(t) {
+    const f = this.form;
+    const who = f.leader === "me" ? "you" : `an agent (${f.agent})`;
+    const shape = (key, name, cap) => v_flex().id(`shape-${key}`).flex_1().min_w(0).p(8).gap(2).rounded(6).cursor_pointer()
+      .border(1).border_color(f.shape === key ? t.accent : t.border).bg(f.shape === key ? t.selected : t.background)
+      .on_click((_e, cx) => { f.shape = key; cx.notify(); })
+      .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child(name))
+      .child(div().text_size(11.5).text_color(t.muted).child(cap));
+    return v_flex().gap(8)
+      .child(this.field(t, this.titleIn, false))
+      .child(this.field(t, this.goalIn, false))
+      .child(div().text_size(11.5).text_color(t.muted)
+        .child(f.leader === "me" ? "Goal is optional when you lead." : "Goal is required: the lead's first post carries it."))
+      .child(h_flex().gap(8).items_center().child(div().w(64).text_size(12).text_color(t.muted).child("Who leads"))
+        .child(this.chips(t, "lead", ["me", "agent"], f.leader, (v) => { f.leader = v; }, (v) => (v === "me" ? "You" : "An agent"))))
+      .child(h_flex().gap(8).items_center().child(div().w(64).text_size(12).text_color(t.muted).child("Agents"))
+        .child(this.chips(t, "agent", AGENTS, f.agent, (v) => { f.agent = v; })))
+      .child(h_flex().gap(6)
+        .child(shape("pair", "Pair", `${who} lead${f.leader === "me" ? "" : "s"}, one implementer`))
+        .child(shape("trio", "Trio", `${who} lead${f.leader === "me" ? "" : "s"}, an implementer and a reviewer`)))
+      .child(h_flex().child(this.btn(t, "start-go", "Start a crew", (cx) => this.startCrew(cx), { solid: true, h: 26 })));
+  }
+
+  emptyView(t) {
+    const s = this.snap;
+    return v_flex().id("empty").flex_1().min_h(0).max_w(560).p(14).gap(10).overflow_y_scrollbar()
+      .child(div().text_size(15).font_semibold().text_color(t.foreground).child("No crew yet"))
+      .child(div().text_size(12.5).line_height("18px").text_color(t.muted)
+        .child("A crew is a few coding agents on one board. They post to each other with @name, and this panel tells you when one needs you. You can lead it, or let an agent lead."))
+      .when(s.crews.length > 0, (el) => el.child(v_flex().gap(4)
+        .child(div().text_size(10.5).font_semibold().text_color(t.dim).child("OPEN CREWS"))
+        .children(s.crews.map((c) => this.btn(t, `open-${c.id}`, c.title, (cx) => { this.crewId = c.id; cx.spawn(async (cx) => this.refresh(cx)); })))))
+      .child(this.startForm(t));
+  }
+
+  // Nothing moves under the pointer: a list keeps its order while a row of it is hovered,
+  // and for a moment after, so going from one row to the next does not reorder it.
+  frozen(kind) {
+    return this.hovered[kind].size > 0 || Date.now() - this.leftAt[kind] < 600;
+  }
+
+  rowHover(kind, key, on) {
+    if (on) {
+      if (!this.order[kind]) this.order[kind] = this.rendered[kind].map((r) => r.key);
+      this.hovered[kind].add(key);
+    } else {
+      this.hovered[kind].delete(key);
+      if (!this.hovered[kind].size) this.leftAt[kind] = Date.now();
+    }
+  }
+
+  stable(kind, items, keyOf) {
+    if (this.order[kind] && this.hovered[kind].size) {
+      // A "name+" key is a member's action strip, drawn only under the selected member when narrow.
+      const strip = (k) => k.endsWith("+") && this.sel?.kind === "member" && this.sel.key === k.slice(0, -1) && this.width < L.NARROW;
+      const keep = L.pruneHovered(this.hovered[kind], this.order[kind].filter(Boolean), strip);
+      if (keep.size < this.hovered[kind].size) {
+        this.hovered[kind] = keep;
+        if (!keep.size) this.leftAt[kind] = Date.now();
+      }
+    }
+    const frozen = this.frozen(kind) && !!this.order[kind];
+    if (!frozen) this.order[kind] = null;
+    const rows = L.stabilize(this.order[kind], items, keyOf, frozen);
+    this.rendered[kind] = rows;
+    return rows;
+  }
+
+  needsView(t, narrow) {
+    const s = this.snap;
+    const rows = this.stable("needs", s.needs_you, L.needKey);
+    const count = s.needs_you.length;
+    const list = v_flex().id("needs-list").track_scroll(this.needsScroll).overflow_y_scrollbar()
+      .when(narrow, (el) => el.max_h(ROW * 5 + 2))
+      .children(rows.map((r) => this.needRow(t, r)));
+    return v_flex().flex_none()
+      .child(this.section(t, "sec-needs", count ? `NEEDS YOU (${count})` : "NEEDS YOU"))
+      .child(count || rows.length ? list : div().px(10).pb(6).text_size(12).text_color(t.dim).child("Nothing needs you right now."));
+  }
+
+  needRow(t, r) {
+    const n = r.item;
+    if (!n) return h_flex().id(`need-${r.key}`).on_hover((h) => this.rowHover("needs", r.key, h)).h(ROW).px(10).items_center().text_size(12).text_color(t.dim).child("✓ resolved");
+    const sel = this.sel?.kind === "need" && this.sel.key === r.key;
+    const a = L.needAction(n, this.snap.members, this.snap.tasks);
+    const wait = L.needWait(n);
+    const m = this.member(n.member);
+    const sym = n.type === "blocked" ? this.mark(t, "blocked")
+      : n.type === "post" ? div().w(14).flex_none().font_semibold().text_color(t.accent).child("@")
+      : n.type === "idle" ? this.mark(t, "idle") : this.mark(t, m?.status === "gone" ? "gone" : "error");
+    return h_flex().id(`need-${r.key}`).on_hover((h) => this.rowHover("needs", r.key, h)).h(ROW).px(10).gap(6).items_center().cursor_pointer()
+      .bg(sel ? t.selected : t.surface ?? t.background).hover((st) => st.bg(sel ? t.selected : t.hover))
+      .on_click((_e, cx) => { this.select({ kind: "need", key: r.key }); this.handle.focus(); this.doNeed(n, cx); })
+      .child(sym)
+      .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(L.needText(n, Date.now(), this.snap.tasks)))
+      .child(h_flex().flex_none().gap(4).items_center()
+        .when(!!wait, (el) => el.child(div().mr(4).text_size(11).text_color(n.type === "blocked" ? t.blocked : t.dim).child(wait)))
+        .child(div().text_size(11.5).text_color(t.muted).child(a.label))
+        .child(div().px(4).rounded(3).border(1).border_color(t.border).text_size(10.5).text_color(t.dim).child(a.hint)));
+  }
+
+  crewView(t, narrow) {
+    const s = this.snap;
+    const rows = this.stable("crew", s.members, (m) => m.name);
+    const idle = new Map(s.needs_you.filter((n) => n.type === "idle").map((n) => [n.member, L.needSince(n)]));
+    const add = this.btn(t, "crew-add", "+", (cx) => { this.drawer = this.drawer === "add" ? null : "add"; cx.notify(); }, { tip: "Add a member", always: true, h: 18 });
+    const list = v_flex().id("crew-list").track_scroll(this.crewScroll).overflow_y_scrollbar()
+      .when(narrow, (el) => el.max_h(ROW * 6.5))
+      .when(!narrow, (el) => el.flex_1().min_h(0))
+      .children(rows.flatMap((r) => this.memberRows(t, r, idle, narrow)));
+    return v_flex().when(!narrow, (el) => el.flex_1().min_h(0)).when(narrow, (el) => el.flex_none())
+      .border_t(1).border_color(t.border)
+      .child(this.section(t, "sec-crew", `CREW (${s.members.length})`, add))
+      .child(s.members.length ? list : div().px(10).pb(6).text_size(12).text_color(t.dim).child("No members yet. + adds one."));
+  }
+
+  memberRows(t, r, idle, narrow) {
+    const m = r.item;
+    if (!m) return [h_flex().id(`mem-${r.key}`).on_hover((h) => this.rowHover("crew", r.key, h)).h(ROW).px(10).items_center().text_size(12).text_color(t.dim).child(`${r.key} left the crew`)];
+    const sel = this.sel?.kind === "member" && this.sel.key === m.name;
+    const line = L.memberLine(m, idle.get(m.name));
+    const row = h_flex().id(`mem-${m.name}`).on_hover((h) => this.rowHover("crew", r.key, h)).h(ROW).px(10).gap(6).items_center().cursor_pointer()
+      .bg(sel ? t.selected : t.surface ?? t.background).hover((st) => st.bg(sel ? t.selected : t.hover))
+      .on_click((_e, cx) => { this.select({ kind: "member", key: m.name }); this.compose(m.name, cx, true); })
+      .child(this.mark(t, m.status))
+      .child(h_flex().w(narrow ? 86 : 80).flex_none().gap(3).items_center()
+        .child(div().min_w(0).truncate().text_size(12.5).font_semibold().text_color(m.status === "gone" ? t.dim : t.foreground).child(m.name))
+        .when(m.lead, (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).tooltip("Leads the crew").child("♪"))))
+      .when(narrow || !this.compact, (el) => el.child(div().w(44).flex_none().truncate().text_size(11.5).text_color(t.dim).child(m.agent)))
+      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(m.status === "blocked" ? t.blocked : t.muted).child(line))
+      .when(m.status === "working" && m.progress != null, (el) => el.child(div().flex_none().text_size(11.5).text_color(t.muted).child(L.progressText(m.progress))))
+      .when(m.undelivered > 0, (el) => el.child(div().flex_none().px(4).rounded(6).bg(t.raised).border(1).border_color(t.border)
+        .text_size(10.5).text_color(t.muted).tooltip(`${m.undelivered} post${m.undelivered > 1 ? "s" : ""} not delivered yet`).child(String(m.undelivered))));
+    if (!(narrow && sel)) return [row];
+    return [row, v_flex().id(`mem-${m.name}-actions`).on_hover((h) => this.rowHover("crew", `${r.key}+`, h)).px(10).pb(6).pl(30).gap(6).bg(t.selected).child(this.memberActions(t, m))];
+  }
+
+  memberActions(t, m) {
+    const gone = m.status === "gone" || !m.terminal;
+    const lead = this.snap.crew.lead === m.name;
+    const row = h_flex().gap(4).flex_wrap()
+      .when(!gone, (el) => el.child(this.btn(t, `ma-open-${m.name}`, "Open terminal ⏎", () => this.openTerminal(m.name), { always: true })))
+      .child(this.btn(t, `ma-assign-${m.name}`, "Assign task", (cx) => { this.assignFor = this.assignFor === m.name ? null : m.name; if (this.assignFor) this.taskIn.focus(); cx.notify(); }, { always: true }))
+      .when(!lead, (el) => el.child(this.btn(t, `ma-pass-${m.name}`, "Pass the baton", (cx) => this.act([this.crewArgs(["pass"], ["--", m.name])], cx), { tip: `${m.name} leads the crew` })))
+      .when(gone, (el) => el.child(this.btn(t, `ma-revive-${m.name}`, "Revive", (cx) => this.act([this.crewArgs(["revive"], ["--", m.name])], cx))))
+      .when(!gone, (el) => el.child(this.btn(t, `ma-kill-${m.name}`, "Kill", (cx) => { this.confirmKill = m.name; cx.notify(); }, { color: t.ansi1, always: true })));
+    const kids = [row];
+    if (this.confirmKill === m.name) {
+      kids.push(v_flex().gap(4)
+        .child(div().text_size(12).text_color(t.foreground).child(`End ${m.name}'s terminal? It stays in the crew.`))
+        .child(h_flex().gap(6).child(this.btn(t, `ma-kill-yes-${m.name}`, "Kill", (cx) => { this.confirmKill = null; this.act([this.crewArgs(["kill"], ["--", m.name])], cx); }, { solid: true }))
+          .child(this.btn(t, `ma-kill-no-${m.name}`, "Cancel", (cx) => { this.confirmKill = null; cx.notify(); }, { always: true }))));
+    }
+    if (this.assignFor === m.name) {
+      kids.push(h_flex().gap(6).items_center().child(div().flex_1().child(this.field(t, this.taskIn, false)))
+        .child(this.btn(t, `ma-task-go-${m.name}`, "Add", (cx) => this.assignTask(cx), { solid: true })));
+    }
+    return v_flex().gap(6).children(kids);
+  }
+
+  boardView(t) {
+    const s = this.snap;
+    const me = s.me;
+    const toMe = this.posts.filter((p) => (p.to ?? []).includes(me)).length;
+    const chip = (key, label) => div().id(`flt-${key}`).px(6).rounded(4).cursor_pointer().text_size(11.5)
+      .text_color(this.filter === key ? t.foreground : t.dim).when(this.filter === key, (el) => el.bg(t.selected))
+      .hover((st) => st.text_color(t.foreground))
+      .on_click((_e, cx) => { this.filter = key; this.scrollToEnd = true; this.unseen = 0; cx.notify(); }).child(label);
+    const head = h_flex().id("sec-board").px(10).pt(8).pb(4).gap(4).items_center()
+      .child(div().text_size(10.5).font_semibold().text_color(t.dim).child("BOARD"))
+      .child(div().w(6))
+      .child(chip("all", "All")).child(div().text_size(11).text_color(t.dim).child("·"))
+      .child(chip("me", toMe ? `To me ${toMe}` : "To me")).child(div().text_size(11).text_color(t.dim).child("·"))
+      .child(chip("tasks", `Tasks ${s.tasks.length}`));
+    let body;
+    if (this.filter === "tasks") body = this.tasksView(t);
+    else {
+      const posts = L.filterPosts(this.posts, this.filter, me);
+      if (this.scrollToEnd && posts.length) {
+        this.boardScroll.scroll_to_item(posts.length - 1);
+        this.scrollToEnd = false;
+      }
+      if (this.unseen && this.atBottom()) this.unseen = 0;
+      body = posts.length
+        ? v_flex().id("board").flex_1().min_h(0).track_scroll(this.boardScroll).overflow_y_scrollbar()
+          .on_scroll_wheel((_e, cx) => { if (this.unseen) cx.notify(); })
+          .children(posts.map((p) => this.postRow(t, p)))
+        : div().flex_1().px(10).text_size(12).text_color(t.dim).child(this.filter === "me" ? "Nothing addressed to you yet." : "No posts yet. Write one below: @name …");
+    }
+    return v_flex().flex_1().min_h(0).border_t(1).border_color(t.border)
+      .child(head)
+      .child(body)
+      .when(this.unseen > 0, (el) => el.child(h_flex().id("new-pill").justify_center().py(3).cursor_pointer().bg(t.raised)
+        .border_t(1).border_color(t.border).text_size(12).text_color(t.accent)
+        .on_click((_e, cx) => { this.scrollToEnd = true; this.unseen = 0; cx.notify(); })
+        .child(`↓ ${this.unseen} new post${this.unseen > 1 ? "s" : ""}`)));
+  }
+
+  postRow(t, p) {
+    const me = this.snap.me;
+    const sel = this.sel?.kind === "post" && this.sel.key === p.seq;
+    const mine = (p.to ?? []).includes(me);
+    const long = !!p.att;
+    const open = this.expanded.has(p.seq);
+    const via = L.viaText(p);
+    return v_flex().id(`post-${p.seq}`)
+      .when(!!via, (el) => el.on_hover((h, cx) => {
+        // The sending terminal is audit detail: shown only on the post under the pointer.
+        if (h) this.viaPost = p.seq;
+        else if (this.viaPost === p.seq) this.viaPost = null;
+        cx.notify();
+      })).px(10).py(4).gap(1).cursor_pointer()
+      .bg(sel ? t.selected : t.surface ?? t.background).hover((st) => st.bg(sel ? t.selected : t.hover))
+      .when(mine, (el) => el.border_l(2).border_color(t.accent))
+      .on_click((_e, cx) => { this.select({ kind: "post", key: p.seq }); this.handle.focus(); cx.notify(); })
+      .child(h_flex().gap(5).items_center().text_size(11.5)
+        .child(div().flex_none().text_color(t.dim).child(L.clock(p.at)))
+        .child(div().flex_none().font_semibold().text_color(p.from === me ? t.accent : t.foreground).child(p.from === me ? "you" : p.from))
+        .child(div().flex_none().text_color(t.dim).child("→"))
+        .child(div().min_w(0).truncate().text_color(t.muted).child(L.recipients(p, me)))
+        .child(div().flex_1())
+        .when(!!via && (sel || this.viaPost === p.seq), (el) => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(via)))
+        .child(div().flex_none().text_color(t.dim).child(`#${p.seq}`)))
+      .child(div().text_size(12.5).line_height("17px").text_color(t.foreground).child(L.stripMentions(p.text) || p.text))
+      .when(long, (el) => el.child(h_flex().gap(6).items_center()
+        .child(this.btn(t, `read-${p.seq}`, open ? "Hide" : `Read all · ${L.size(p.size)}`, (cx) => this.readBody(p.seq, cx), { always: true, h: 20, size: 11.5 }))))
+      .when(long && open, (el) => el.child(div().mt(2).p(8).rounded(5).bg(t.background).border(1).border_color(t.border)
+        .text_size(12).line_height("17px").text_color(t.foreground).child(this.bodies[p.seq] ?? "")));
+  }
+
+  tasksView(t) {
+    const tasks = this.snap.tasks;
+    if (!tasks.length) return div().flex_1().px(10).text_size(12).text_color(t.dim).child("No tasks. Assign one from a member's row.");
+    const mark = { open: "○", claimed: "◐", done: "✓" };
+    return v_flex().id("tasks").flex_1().min_h(0).overflow_y_scrollbar().children(tasks.map((k) =>
+      h_flex().id(`task-${k.id}`).h(ROW).px(10).gap(6).items_center()
+        .child(div().w(14).flex_none().text_color(k.state === "done" ? t.done : t.muted).child(mark[k.state] ?? "·"))
+        .child(div().flex_none().text_size(11.5).text_color(t.dim).child(`#${k.id}`))
+        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(k.state === "done" ? t.muted : t.foreground)
+          .child(k.note ? `${k.title}: ${k.note}` : k.title))
+        .child(div().flex_none().text_size(11.5).text_color(t.muted).child(k.owner ? `${k.owner} · ${k.state}` : k.state))));
+  }
+
+  composerView(t) {
+    return v_flex().flex_none().px(8).py(6).gap(4).border_t(1).border_color(t.border)
+      .child(h_flex().gap(6).items_center()
+        .child(div().flex_1().child(this.field(t, this.composer, this.typing > 0)))
+        .child(this.btn(t, "send", "send ⏎", (cx) => this.send(cx), { solid: true, h: 28 })));
+  }
+
+  refreshPeek(cx) {
+    const name = this.peekWant;
+    if (!L.shouldPeek({ want: name, visible: appWindow()?.visible, peeking: this.peeking, peeked: this.peeked })) return;
+    this.peeking = true;
+    cx.spawn(async (cx) => {
+      let lines = null;
+      try {
+        const r = await this.baton(this.crewArgs(["peek"], ["--lines", "14", "--json", "--", name]), 10000);
+        if (r.code === 0) lines = L.peekLines(r.stdout);
+      } catch {}
+      this.peeking = false;
+      this.peeked = { name, lines, at: Date.now() };
+      cx.notify();
+    });
+  }
+
+  preview(terminal) {
+    try {
+      const head = terminalRows(terminal, 0, 1);
+      if (!head) return null;
+      const n = Math.min(14, head.total);
+      const r = terminalRows(terminal, Math.max(0, head.total - n), n);
+      const lines = (r?.rows ?? []).map((row) => L.clean(row.cells.map((c) => c.text || " ").join("")).replace(/\n/g, " ").trimEnd());
+      while (lines.length && !lines[lines.length - 1]) lines.pop();
+      return lines;
+    } catch {
+      return null;
+    }
+  }
+
+  inspectorView(t) {
+    const name = this.sel?.kind === "member" ? this.sel.key : this.sel?.kind === "need" ? this.selectedNeed()?.member : null;
+    const m = name ? this.member(name) : null;
+    this.previewing = false;
+    if (!m) {
+      return v_flex().p(12).gap(6).child(div().text_size(12).text_color(t.dim)
+        .child("Select a member to see its terminal, task, leases and diff."));
+    }
+    const s = this.snap;
+    const st = L.statusOf(m.status);
+    const task = s.tasks.find((k) => k.id === m.task);
+    const leases = s.leases.filter((l) => l.member === m.name);
+    const head = (label) => div().pt(4).text_size(10.5).font_semibold().text_color(t.dim).child(label);
+    const live = m.terminal && m.status !== "gone";
+    const shown = live ? this.preview(m.terminal) : null;
+    // Not on screen here: baton peek reads the member's last lines instead, refreshed by the timer.
+    this.peekWant = live && !shown ? m.name : null;
+    const lines = shown ?? (this.peekWant && this.peeked?.name === m.name ? this.peeked.lines : null);
+    this.previewing = live;
+    // Long lines scroll sideways in the box; the box itself keeps the column's width.
+    // A scroll container takes all the height it is offered, so size it to its lines (+ scrollbar).
+    const mono = (id, text) => div().id(id).flex_none().w_full().min_w(0).h(String(text).split("\n").length * 15 + 22).p(6).rounded(5).bg(t.background).border(1).border_color(t.border)
+      .font_family("JetBrains Mono").overflow_x_scrollbar()
+      .child(div().flex_none().whitespace_nowrap().text_size(11).line_height("15px").text_color(t.foreground).child(text));
+    return v_flex().id("inspector").flex_1().min_h(0).p(12).gap(6).overflow_y_scrollbar()
+      .child(h_flex().gap(6).items_center()
+        .child(this.mark(t, m.status, 15))
+        .child(div().text_size(15).font_semibold().text_color(t.foreground).child(m.name))
+        .when(m.lead, (el) => el.child(div().px(5).rounded(4).bg(t.selected).text_size(11).text_color(t.accent).child("♪ lead"))))
+      .child(div().text_size(12).text_color(t.muted).child([m.agent, m.role, m.mode, m.terminal || "no terminal"].filter(Boolean).join(" · ")))
+      .child(div().text_size(12.5).text_color(m.status === "blocked" ? t.blocked : t.foreground)
+        .child([st.word, m.kind && m.status === "blocked" ? m.kind : "", m.status === "gone" ? "" : m.msg, m.status === "working" ? L.progressText(m.progress) : ""].filter(Boolean).join(" · ")))
+      .child(this.memberActions(t, m))
+      .child(head("TERMINAL"))
+      .child(lines?.length ? mono("preview", lines.join("\n"))
+        : h_flex().gap(6).items_center().child(div().flex_1().min_w(0).text_size(12).text_color(t.dim)
+          .child(live ? (this.peeked?.name === m.name ? "Nothing to show yet. Peek to watch it live." : "Reading its screen…") : m.terminal ? "Its terminal ended. Revive starts it again." : "No terminal."))
+          .when(!!live, (el) => el.child(this.btn(t, "peek", "Peek", () => run("terminal.peek", { terminal: m.terminal }), { always: true }))))
+      .child(head("TASK"))
+      .child(div().text_size(12.5).text_color(task ? t.foreground : t.dim).child(task ? `#${task.id} ${task.title} · ${task.state}` : "No task."))
+      .child(head(`LEASES (${leases.length})`))
+      .children(leases.length ? leases.map((l) => div().text_size(12).text_color(t.muted).child(`${l.glob} · ends in ${L.ago(new Date().toISOString(), Date.parse(l.expires))}`))
+        : [div().text_size(12).text_color(t.dim).child("None.")])
+      .when(m.undelivered > 0, (el) => el.child(div().text_size(12).text_color(t.muted)
+        .child(`${m.undelivered} post${m.undelivered > 1 ? "s" : ""} waiting until ${m.name} is free.`)))
+      .child(h_flex().gap(6).items_center().child(head("DIFF")).child(div().flex_1())
+        .child(this.btn(t, "diff", this.diff?.name === m.name ? "Refresh" : "Show diff", (cx) => this.loadDiff(m.name, cx), { always: true, h: 20, size: 11.5 })))
+      .when(this.diff?.name === m.name, (el) => el.child(this.diff.loading ? div().text_size(12).text_color(t.dim).child("Reading the diff…") : mono("diff-text", this.diff.text)));
+  }
+
+  render() {
+    const t = theme();
+    const narrow = this.width < L.NARROW;
+    const s = this.snap;
+    // Only an inspector drawn in this frame may ask for a peek; anything else stops the poll.
+    this.peekWant = null;
+    // Wide, forms open in the right column so the lists keep their place.
+    const formOpen = ["add", "settings"].includes(this.drawer) && !narrow && !!s?.crew;
+    let body;
+    if (!s && !this.err) body = div().p(14).text_size(12.5).text_color(t.dim).child("Reading the crew…");
+    else if (!s) body = div().p(14).text_size(12.5).text_color(t.dim).child("The panel will fill in once baton answers.");
+    else if (!s.crew && this.err) body = div().p(14).text_size(12.5).text_color(t.dim).child("The crew shows here again once baton answers.");
+    else if (!s.crew) body = this.emptyView(t);
+    else if (narrow) {
+      body = v_flex().flex_1().min_h(0)
+        .child(this.needsView(t, true))
+        .child(this.crewView(t, true))
+        .child(this.boardView(t))
+        .child(this.composerView(t));
+    } else {
+      const left = Math.max(260, Math.min(380, Math.round(this.width * 0.33)));
+      const right = Math.max(240, Math.min(360, Math.round(this.width * 0.27)));
+      this.compact = left < 330;
+      body = h_flex().flex_1().min_h(0).items_start()
+        .child(v_flex().w(left).h_full().flex_none().border_r(1).border_color(t.border)
+          .child(this.needsView(t, false))
+          .child(this.crewView(t, false)))
+        .child(v_flex().flex_1().min_w(0).h_full()
+          .child(this.boardView(t))
+          .child(this.composerView(t)))
+        .child(v_flex().w(right).h_full().flex_none().border_l(1).border_color(t.border)
+          .child(formOpen ? this.drawerView(t) : this.inspectorView(t)));
+    }
+    const drawer = s && !formOpen ? this.drawerView(t) : null;
+    return v_flex().id("maestro-root").size_full().bg(t.surface ?? t.background).text_color(t.foreground)
+      .track_focus(this.handle)
+      .on_key_down((e, cx) => this.onKey(e, cx))
+      .on_size_change((size, cx) => {
+        if (Math.abs(size.width - this.width) <= 1) return;
+        // The board is a new element in the other layout; keep it at the end if it was there.
+        if (size.width < L.NARROW !== this.width < L.NARROW && !this.unseen) this.scrollToEnd = true;
+        this.width = size.width;
+        cx.notify();
+      })
+      .child(this.header(t))
+      .when(!!this.err, (el) => el.child(this.banner(t, "err", this.err.text, this.err.fix)))
+      .when(!!this.err && !!this.doc.problems, (el) => el.child(this.doctorView(t)))
+      .when(!!this.notice, (el) => el.child(this.banner(t, "notice", this.notice, "", () => { this.notice = null; })))
+      .when(!!drawer, (el) => el.child(drawer))
+      .child(body);
+  }
+}

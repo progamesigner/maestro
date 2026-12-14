@@ -39,16 +39,20 @@ func (r *runner) log(args []string) error {
 	if err != nil {
 		return err
 	}
+	// A name not in the crew may be a removed member whose posts are still on the board: note it, still filter.
+	formerTo := false
 	for _, f := range []struct{ flag, name string }{{"--from", *from}, {"--to", *to}} {
 		known := f.name == "" || f.name == crew.You || c.Members[f.name] != nil || (f.flag == "--to" && f.name == "all")
 		if !known {
-			return fmt.Errorf("%s %s: not in the crew; members: %s", f.flag, f.name, strings.Join(c.MemberNames(), ", "))
+			fmt.Fprintf(r.Stderr, "%s %s: %[2]s is not in the crew now; members: %s\n", f.flag, f.name, strings.Join(c.MemberNames(), ", "))
+			formerTo = formerTo || f.flag == "--to"
 		}
 	}
 	needle := strings.ToLower(*grep)
 	posts, err := r.st.Recent(r.ctx, c, *since, *n, func(p crew.Post) bool {
 		return (*from == "" || p.From == *from) &&
-			(*to == "" || p.Addressed(*to)) &&
+			// so a typo in --to does not list every @all post
+			(*to == "" || (formerTo && slices.Contains(p.To, *to)) || (!formerTo && p.Addressed(*to))) &&
 			(needle == "" || strings.Contains(strings.ToLower(p.Text), needle))
 	})
 	if err != nil {
@@ -77,7 +81,7 @@ func logLine(p crew.Post, now time.Time) string {
 	} else if strings.TrimSpace(rest) != "" {
 		text += " …"
 	}
-	line := fmt.Sprintf("#%d %s %s -> %s: %s", p.Seq, clock(p.At, now), p.From, strings.Join(p.To, ", "), text)
+	line := fmt.Sprintf("#%d %s %s -> %s: %s", p.Seq, clock(p.At, now), crew.Flat(p.From), crew.Flat(strings.Join(p.To, ", ")), crew.Flat(text))
 	if p.Att != "" {
 		line += fmt.Sprintf(" [long, %.1f KB: baton read %d]", float64(p.Size)/1024, p.Seq)
 	}

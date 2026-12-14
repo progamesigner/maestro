@@ -48,6 +48,29 @@ func TestTokenFollowsStatusDetailsAndTheIndex(t *testing.T) {
 	}
 }
 
+// TestTokenIgnoresDeliveryClaims: a claim and its release leave the panel as it was; a moved cursor does not.
+func TestTokenIgnoresDeliveryClaims(t *testing.T) {
+	s, core, c := newCrew(t)
+	ctx := context.Background()
+	s.Post(ctx, c, "pm", "@engineer one")
+	before, _ := s.Token(ctx, c)
+	for _, cl := range []map[string]claim{{"engineer": {Holder: "x", Until: t0.Add(claimFor)}}, nil} {
+		if _, err := update(ctx, core, cursorDoc(c.ID), func(cur *cursorState, _ bool) error {
+			cur.Claims = cl
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := s.Token(ctx, c); got != before {
+			t.Fatalf("claims %v moved the token", cl)
+		}
+	}
+	s.Deliver(ctx, c, "engineer")
+	if got, _ := s.Token(ctx, c); got == before {
+		t.Fatal("delivering kept the token")
+	}
+}
+
 // racingCore runs change just before the nth read of one document returns, as if another writer landed there.
 type racingCore struct {
 	*hctest.Core
@@ -100,5 +123,17 @@ func TestSnapshotIsNeverOlderThanItsToken(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Under a hub, a terminal two hops away is unknown to the token, not gone; one the hub lacks is gone.
+func TestTokenKeepsUnreachableTerminalsApartFromGoneOnes(t *testing.T) {
+	s := &Store{Core: hc.OnHub(hctest.New(), "vps")}
+	ctx := context.Background()
+	if k := s.statusKey(ctx, "box/t3"); k != "?" {
+		t.Fatalf("box/t3 is %q", k)
+	}
+	if k := s.statusKey(ctx, "t99"); k != "gone" {
+		t.Fatalf("t99 is %q", k)
 	}
 }

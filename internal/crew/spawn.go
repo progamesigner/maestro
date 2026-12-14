@@ -162,8 +162,9 @@ func terminalName(ctx context.Context, t hc.Terminals, crewID string, m *Member)
 }
 
 // Start runs a member's agent in a new terminal with brief as its first message, and sets m.Terminal.
-// A non-empty hub is passed on as MAESTRO_HUB; a member on another machine also gets MAESTRO_OUTBOX=1.
-func Start(ctx context.Context, t hc.Terminals, crewID string, m *Member, hub, brief string) error {
+// The agent runs on the hub or, with m.On, on a machine the hub added, so it gets no MAESTRO_HUB; a member on
+// another machine gets MAESTRO_OUTBOX=1.
+func Start(ctx context.Context, t hc.Terminals, crewID string, m *Member, brief string) error {
 	argv, err := AgentArgv(m.Agent, m.Model, brief)
 	if err != nil {
 		return err
@@ -173,9 +174,6 @@ func Start(ctx context.Context, t hc.Terminals, crewID string, m *Member, hub, b
 		return err
 	}
 	env := map[string]string{"MAESTRO_CREW": crewID, "MAESTRO_MEMBER": m.Name}
-	if hub != "" {
-		env["MAESTRO_HUB"] = hub
-	}
 	if m.On != "" {
 		env["MAESTRO_OUTBOX"] = "1" // a remote member's writes go to an outbox that the hub drains
 	}
@@ -191,13 +189,35 @@ func Start(ctx context.Context, t hc.Terminals, crewID string, m *Member, hub, b
 	return nil
 }
 
-// Running reports whether a member's terminal is still live.
-func Running(ctx context.Context, t hc.Terminals, m *Member) bool {
+// Running reports whether a member's terminal is still live. It fails when this connection cannot reach the
+// terminal, which says nothing about whether the agent there still runs.
+func Running(ctx context.Context, t hc.Terminals, m *Member) (bool, error) {
 	if m.Terminal == "" {
-		return false
+		return false, nil
 	}
 	term, err := t.Get(ctx, m.Terminal)
-	return err == nil && term.State == "live"
+	if errors.Is(err, hc.ErrUnreachable) {
+		return false, fmt.Errorf("%s runs on %s, which this machine reaches only through the hub (%w); run this on the hub",
+			m.Name, MachineOf(m.Terminal), hc.ErrUnreachable)
+	}
+	return err == nil && term.State == "live", nil
+}
+
+// Ours reports whether m's terminal is live and still the one baton started for m in crew id: m has a folder on
+// record and the terminal's labels name this crew and member. Owner is the other crew a live terminal's labels
+// name now, whether or not baton started it, so nothing here touches that crew's terminal.
+func Ours(ctx context.Context, t hc.Terminals, id string, m *Member) (ours bool, owner string) {
+	if m.Terminal == "" {
+		return false, ""
+	}
+	term, err := t.Get(ctx, m.Terminal)
+	if err != nil || term.State != "live" {
+		return false, ""
+	}
+	if c := term.Labels[LabelCrew]; c != "" && c != id {
+		return false, c
+	}
+	return m.Cwd != "" && term.Labels[LabelCrew] == id && term.Labels[LabelMember] == m.Name, ""
 }
 
 // Diff is git diff in a member's folder: against its branch point for a worktree member, else against HEAD.
@@ -212,6 +232,9 @@ func Diff(ctx context.Context, t hc.Terminals, m *Member, stat bool) (string, er
 	base := "HEAD"
 	if m.Mode == Worktree && m.Base != "" {
 		base = m.Base
+	}
+	if !isCommitID(base) && base != "HEAD" {
+		return "", fmt.Errorf("%s's base %q is not a commit id", m.Name, clip(base, 40))
 	}
 	args = append(args, base)
 	r, err := git(ctx, t, m.On, m.Cwd, gitTimeout, args...)
@@ -238,9 +261,9 @@ func Diff(ctx context.Context, t hc.Terminals, m *Member, stat bool) (string, er
 	return b.String(), nil
 }
 
-// SetTerminal moves a member from the terminal old to a new one. It fails if the member's terminal is no longer
-// old, so of two racing revives only one is recorded.
-func (s *Store) SetTerminal(ctx context.Context, id, name, old, terminal string) (*Crew, error) {
+// SetTerminal moves a member from the terminal old to a new one, and records baton's path there unless it is
+// empty. It fails if the member's terminal is no longer old, so of two racing revives only one is recorded.
+func (s *Store) SetTerminal(ctx context.Context, id, name, old, terminal, baton string) (*Crew, error) {
 	c, err := update(ctx, s.Core, crewDoc(id), func(c *Crew, exists bool) error {
 		if !exists {
 			return fmt.Errorf("no crew %s on this core", id)
@@ -256,12 +279,16 @@ func (s *Store) SetTerminal(ctx context.Context, id, name, old, terminal string)
 			return fmt.Errorf("terminal %s already belongs to %s", terminal, other.Name)
 		}
 		m.Terminal = terminal
+		if baton != "" {
+			m.Baton = baton
+		}
 		return nil
 	})
 	return &c, err
 }
 
-// Remove drops a member from the crew together with its leases, and returns it. The lead cannot be removed.
+// Remove drops a member from the crew together with its leases, puts its claimed tasks back on the open list,
+// and returns it. The lead cannot be removed.
 func (s *Store) Remove(ctx context.Context, id, name string) (*Member, error) {
 	var gone *Member
 	_, err := update(ctx, s.Core, crewDoc(id), func(c *Crew, exists bool) error {
@@ -283,6 +310,11 @@ func (s *Store) Remove(ctx context.Context, id, name string) (*Member, error) {
 			}
 		}
 		c.Leases = keep
+		for i := range c.Tasks {
+			if t := &c.Tasks[i]; t.State == Claimed && t.Owner == name {
+				t.State, t.Owner = Open, ""
+			}
+		}
 		return nil
 	})
 	return gone, err

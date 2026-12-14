@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -26,12 +27,15 @@ var shapes = map[string][]crew.Member{
 type shapeOpts struct {
 	name, cwd *string
 	agents    map[string]*string // by member name
+	noHooks   *bool
+	notes     io.Writer // where to say which hooks it installed
 }
 
 func shapeFlags(fs *flag.FlagSet) shapeOpts {
 	return shapeOpts{
-		name: fs.String("shape", "", "start a crew of new agents: pair (lead, implementer) or trio (and a reviewer)"),
-		cwd:  fs.String("cwd", "", "with --shape: the folder the members work in (default: this one)"),
+		name:    fs.String("shape", "", "start a crew of new agents: pair (lead, implementer) or trio (and a reviewer)"),
+		cwd:     fs.String("cwd", "", "with --shape: the folder the members work in (default: this one)"),
+		noHooks: fs.Bool("no-hooks", false, "with --shape: do not install the lease hooks in the repository"),
 		agents: map[string]*string{
 			"lead":   fs.String("agent-lead", "", "with --shape: the lead's agent (default claude)"),
 			"impl":   fs.String("agent-impl", "", "with --shape: the implementer's agent (default claude)"),
@@ -41,7 +45,7 @@ func shapeFlags(fs *flag.FlagSet) shapeOpts {
 }
 
 func (o shapeOpts) given() bool {
-	if *o.cwd != "" {
+	if *o.cwd != "" || *o.noHooks {
 		return true
 	}
 	for _, a := range o.agents {
@@ -93,6 +97,13 @@ func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) (ini
 	if info, err := os.Stat(cwd); err != nil || !info.IsDir() {
 		return done, fmt.Errorf("--cwd %s is not a folder here", cwd)
 	}
+	if !*o.noHooks {
+		claude := false
+		for _, m := range plan {
+			claude = claude || (m.Mode == crew.Shared && m.Agent == "claude")
+		}
+		r.ensureHooks(cwd, claude, o.notes)
+	}
 	c, err := r.st.Init(r.ctx, title, goal, crew.You, nil)
 	if err != nil {
 		return done, err
@@ -102,7 +113,7 @@ func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) (ini
 	briefs.Lead = lead // every brief names the lead it will have
 	var started []crew.Member
 	for i, m := range plan {
-		got, err := r.spawn(&briefs, m, cwd)
+		got, err := r.spawn(&briefs, m, cwd, false) // the hooks went in above
 		if err == nil {
 			started = append(started, got)
 			if i == 0 {
@@ -113,7 +124,7 @@ func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) (ini
 			return done, r.abandon(c, started, m.Name, err)
 		}
 	}
-	fmt.Fprintf(r.Stdout, "Crew %s (%s) started as a %s, led by %s.\n", c.ID, c.Title, *o.name, lead)
+	fmt.Fprintf(r.Stdout, "Crew %s (%s) started as a %s, led by %s.\n", c.ID, crew.Flat(c.Title), *o.name, lead)
 	done = initDone{id: c.ID, title: c.Title, lead: lead, members: started}
 	if !noCourier {
 		done.courier = r.launchCourier(c.ID)
@@ -125,17 +136,23 @@ func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) (ini
 	for _, m := range started[1:] {
 		roster = append(roster, fmt.Sprintf("%s (%s, %s, %s)", m.Name, m.Agent, m.Role, m.Mode))
 	}
-	text := fmt.Sprintf("@%s You lead this crew. Goal: %s\nCrew: %s.\n"+
-		"Split the goal into tasks (baton task add \"title\" --to NAME), cue each member, and ask @you for decisions.",
-		lead, goal, strings.Join(roster, ", "))
-	p, err := r.st.Post(r.ctx, c, crew.You, text)
+	// An agent may start a crew of its own. It posts as you, since it is not a member here, but says who it is.
+	via, by := r.terminalID(), ""
+	if t, err := r.core.Get(r.ctx, via); via != "" && err == nil && t.Labels[crew.LabelMember] != "" {
+		by = fmt.Sprintf("Started by %s of crew %s (terminal %s), not by the person: ",
+			t.Labels[crew.LabelMember], t.Labels[crew.LabelCrew], via)
+	}
+	text := fmt.Sprintf("@%s %sYou lead this crew. Goal: %s Members: %s. "+
+		"Split the goal into tasks with baton task add \"title\" --to NAME, and ask @you for decisions.",
+		lead, by, crew.Sentence(goal), strings.Join(roster, ", "))
+	p, err := r.st.PostVia(r.ctx, c, crew.You, via, text)
 	if err != nil {
 		return done, fmt.Errorf("crew %s runs, but the goal post to %s failed: %w", done.id, lead, err)
 	}
 	r.st.Notify(r.ctx, c, p)
 	fmt.Fprintf(r.Stdout, "Posted the goal to %s (#%d).\n", lead, p.Seq)
 	fmt.Fprintf(r.Stdout, "Next: baton status to watch the crew, baton log to read the board, hc attach %s to see %s work.\n",
-		started[0].Terminal, lead)
+		r.hcAddr(started[0].Terminal), lead)
 	return done, nil
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -56,9 +57,12 @@ func (s *Store) AddTask(ctx context.Context, id, by, title, to string) (Task, er
 }
 
 func (s *Store) addTask(ctx context.Context, id, by, title, to, op string) (Task, error) {
-	title = strings.TrimSpace(title)
+	title = strings.TrimSpace(Flat(title))
 	if title == "" {
-		return Task{}, errors.New("a task needs a title")
+		return Task{}, refuse(errors.New("a task needs a title"))
+	}
+	if err := capped("the task title", title, MaxTaskTitle); err != nil {
+		return Task{}, err
 	}
 	now := s.now()
 	var t Task
@@ -66,17 +70,18 @@ func (s *Store) addTask(ctx context.Context, id, by, title, to, op string) (Task
 		if !exists {
 			return fmt.Errorf("no crew %s on this core", id)
 		}
+		if i := slices.IndexFunc(c.Tasks, func(t Task) bool { return op != "" && t.Op == op }); i >= 0 {
+			t = c.Tasks[i] // added already, before a crash or by a racing drainer
+			return errStop
+		}
 		if !c.isMember(by) {
-			return fmt.Errorf("%s is not in the crew", by)
+			return refuse(fmt.Errorf("%s is not in the crew", by))
 		}
 		if to != "" && !c.isMember(to) {
-			return fmt.Errorf("%s is not in the crew; members: %s", to, strings.Join(c.MemberNames(), ", "))
+			return refuse(fmt.Errorf("%s is not in the crew; members: %s", to, strings.Join(c.MemberNames(), ", ")))
 		}
-		for _, o := range c.Tasks {
-			if op != "" && o.Op == op {
-				t = o // added already, before a crash or by a racing drainer
-				return errStop
-			}
+		if err := c.taskRoom(); err != nil {
+			return err
 		}
 		c.NextTask = max(c.NextTask, len(c.Tasks)) + 1
 		t = Task{ID: c.NextTask, Title: title, State: Open, Created: now, Updated: now, Op: op}
@@ -84,6 +89,7 @@ func (s *Store) addTask(ctx context.Context, id, by, title, to, op string) (Task
 			t.Owner, t.State = to, Claimed
 		}
 		c.Tasks = append(c.Tasks, t)
+		c.pruneDone(t.ID)
 		return nil
 	})
 	if errors.Is(err, errStop) {
@@ -102,7 +108,7 @@ func (s *Store) changeTask(ctx context.Context, id string, n int, op string, fn 
 		}
 		t := c.Task(n)
 		if t == nil {
-			return fmt.Errorf("no task #%d", n)
+			return refuse(fmt.Errorf("no task #%d", n))
 		}
 		if op != "" && t.LastOp == op {
 			out = *t
@@ -117,6 +123,7 @@ func (s *Store) changeTask(ctx context.Context, id string, n int, op string, fn 
 			t.LastOp = op
 		}
 		out = *t
+		c.pruneDone(n) // last: it may move t
 		return nil
 	})
 	if errors.Is(err, errStop) {
@@ -128,7 +135,7 @@ func (s *Store) changeTask(ctx context.Context, id string, n int, op string, fn 
 // mayRelease reports whether who may finish or drop a task someone has claimed.
 func mayRelease(c *Crew, t *Task, who string) error {
 	if t.State == Claimed && who != t.Owner && who != c.Lead && who != You {
-		return fmt.Errorf("task #%d belongs to %s; only %s, the lead (%s) or you can change it", t.ID, t.Owner, t.Owner, c.Lead)
+		return refuse(fmt.Errorf("task #%d belongs to %s; only %s, the lead (%s) or you can change it", t.ID, t.Owner, t.Owner, c.Lead))
 	}
 	return nil
 }
@@ -141,15 +148,15 @@ func (s *Store) ClaimTask(ctx context.Context, id string, n int, who string) (Ta
 func (s *Store) claimTask(ctx context.Context, id string, n int, who, op string) (Task, error) {
 	t, _, err := s.changeTask(ctx, id, n, op, func(c *Crew, t *Task) error {
 		if !c.isMember(who) {
-			return fmt.Errorf("%s is not in the crew", who)
+			return refuse(fmt.Errorf("%s is not in the crew", who))
 		}
 		switch {
 		case t.State == Done:
-			return fmt.Errorf("task #%d is already done", n)
+			return refuse(fmt.Errorf("task #%d is already done", n))
 		case t.State == Claimed && t.Owner == who:
 			return errStop
 		case t.State == Claimed:
-			return fmt.Errorf("%s has claimed task #%d", t.Owner, n)
+			return refuse(fmt.Errorf("%s has claimed task #%d", t.Owner, n))
 		}
 		t.Owner, t.State = who, Claimed
 		return nil
@@ -164,9 +171,13 @@ func (s *Store) FinishTask(ctx context.Context, id string, n int, who, note stri
 }
 
 func (s *Store) finishTask(ctx context.Context, id string, n int, who, note, op string) (Task, *Crew, error) {
+	note = strings.TrimSpace(Clean(note))
+	if err := capped("the note", note, MaxNote); err != nil {
+		return Task{}, nil, err
+	}
 	return s.changeTask(ctx, id, n, op, func(c *Crew, t *Task) error {
 		if t.State == Done {
-			return fmt.Errorf("task #%d is already done", n)
+			return refuse(fmt.Errorf("task #%d is already done", n))
 		}
 		if err := mayRelease(c, t, who); err != nil {
 			return err
@@ -174,7 +185,7 @@ func (s *Store) finishTask(ctx context.Context, id string, n int, who, note, op 
 		if t.Owner == "" {
 			t.Owner = who
 		}
-		t.State, t.Note = Done, strings.TrimSpace(note)
+		t.State, t.Note = Done, note
 		return nil
 	})
 }
@@ -187,7 +198,7 @@ func (s *Store) DropTask(ctx context.Context, id string, n int, who string) (Tas
 func (s *Store) dropTask(ctx context.Context, id string, n int, who, op string) (Task, error) {
 	t, _, err := s.changeTask(ctx, id, n, op, func(c *Crew, t *Task) error {
 		if t.State != Claimed {
-			return fmt.Errorf("task #%d is %s, not claimed", n, t.State)
+			return refuse(fmt.Errorf("task #%d is %s, not claimed", n, t.State))
 		}
 		if err := mayRelease(c, t, who); err != nil {
 			return err

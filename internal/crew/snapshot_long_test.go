@@ -6,23 +6,25 @@ import (
 	"testing"
 )
 
-// wantNeeds computes undelivered counts and the posts to you the plain way, over every post given.
-func wantNeeds(posts []Post, c *Crew, cur cursors) (map[string]int, []int) {
+// wantNeeds computes undelivered counts and the posts to you the plain way, over every post given: a post to you
+// is answered by a later post from you, not a notice, to its sender or to @all.
+func wantNeeds(posts []Post, c *Crew, cur map[string]int) (map[string]int, []int) {
 	undelivered := map[string]int{}
-	answered := 0
 	for _, p := range posts {
 		for name := range c.Members {
 			if p.Seq > cur[name] && p.Addressed(name) {
 				undelivered[name]++
 			}
 		}
-		if p.From == You {
-			answered = p.Seq
-		}
 	}
 	var toYou []int
-	for _, p := range posts {
-		if p.Seq > answered && p.From != You && slices.Contains(p.To, You) {
+	for i, p := range posts {
+		if p.From == You || !slices.Contains(p.To, You) {
+			continue
+		}
+		if !slices.ContainsFunc(posts[i+1:], func(r Post) bool {
+			return r.From == You && !r.Notice && (slices.Contains(r.To, p.From) || slices.Contains(r.To, "all"))
+		}) {
 			toYou = append(toYou, p.Seq)
 		}
 	}
@@ -45,8 +47,8 @@ func TestSnapshotReadsBackOnlyAsFarAsItNeeds(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s, core, c := longCrew(t, tc.posts, tc.youEvery)
 			if tc.engineer >= 0 {
-				update(ctx, core, cursorDoc(c.ID), func(cur *cursors, _ bool) error {
-					(*cur)["engineer"] = tc.engineer
+				update(ctx, core, cursorDoc(c.ID), func(cur *cursorState, _ bool) error {
+					cur.At["engineer"] = tc.engineer
 					return nil
 				})
 			}
@@ -54,8 +56,8 @@ func TestSnapshotReadsBackOnlyAsFarAsItNeeds(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			cur, _, _ := get[cursors](ctx, core, cursorDoc(c.ID))
-			undelivered, toYou := wantNeeds(all[len(all)-tc.window:], c, cur)
+			cur, _, _ := get[cursorState](ctx, core, cursorDoc(c.ID))
+			undelivered, toYou := wantNeeds(all[len(all)-tc.window:], c, cur.At)
 
 			core.read = map[string]bool{}
 			snap, err := s.Snapshot(ctx, core, SnapshotOptions{Crew: c.ID})
@@ -85,5 +87,43 @@ func TestSnapshotReadsBackOnlyAsFarAsItNeeds(t *testing.T) {
 				t.Errorf("last_seq %d, %d posts from #%d", snap.LastSeq, len(snap.Posts), snap.Posts[0].Seq)
 			}
 		})
+	}
+}
+
+// Your answers to some members leave older questions from the others waiting: the snapshot reads back past them.
+func TestSnapshotKeepsAQuestionOnlyOthersWereAnswered(t *testing.T) {
+	s, core, c := newCrew(t)
+	ctx := context.Background()
+	if _, err := s.Post(ctx, c, "qa", "@you may I test the cart now?"); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 300 {
+		from, to := "pm", "@engineer"
+		if i%2 == 1 {
+			from, to = "engineer", "@pm"
+		}
+		s.Post(ctx, c, from, to+" step")
+	}
+	s.Post(ctx, c, "pm", "@you ship it?")
+	s.Notice(ctx, c, You, "", "@qa task #1 is yours: Test the cart.") // a notice answers no one
+	s.Post(ctx, c, You, "@pm yes")
+	last, _ := s.Post(ctx, c, You, "@engineer thanks")
+	// Everything is delivered, so only your answers decide how far back the snapshot reads.
+	update(ctx, core, cursorDoc(c.ID), func(cur *cursorState, _ bool) error {
+		cur.At = map[string]int{"pm": last.Seq, "engineer": last.Seq, "qa": last.Seq}
+		return nil
+	})
+	snap, err := s.Snapshot(ctx, core, SnapshotOptions{Crew: c.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []int
+	for _, n := range snap.NeedsYou {
+		if n.Type == NeedPost {
+			got = append(got, n.Seq)
+		}
+	}
+	if !slices.Equal(got, []int{1}) {
+		t.Fatalf("posts to you = %v, want qa's #1 only", got)
 	}
 }

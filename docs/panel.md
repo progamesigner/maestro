@@ -27,12 +27,14 @@ Three rules follow:
 | --- | --- |
 | Unblock an agent | "Needs you" card → Enter (opens its terminal) |
 | Answer the lead | "Needs you" post → `r` (composer gets `@pm `) → type → Enter |
-| Give an idle agent work | Click it in the roster → composer has `@name ` → type → Enter; or "Assign task" on its row |
+| Give an idle agent work | Its "Needs you" row → Enter: "Give #N" hands it the oldest open task (`baton task give N NAME`); with none open, the task field opens → type → Enter |
 | Tell everyone something | `/` → `@all …` → Enter |
 | See what an agent is doing | Click it → the inspector shows its terminal preview, task, leases and diff |
 | Start a crew | Empty panel → "Start a crew": title, goal, who leads (you, or a new agent) → members |
 | Add a member | "+" in the roster → agent, role, workspace mode; the name is suggested from the role |
 | Hand over the lead | Member menu → "Pass the baton" |
+| Answer a post while away | The system notification for a post to you → click → the composer has `@sender ` |
+| Close a crew | ⋯ → "Close crew…" → confirm; runs `baton close --cleanup` and shows what it stopped and which worktrees to remove |
 
 ## Layout
 
@@ -75,19 +77,27 @@ Each member shows a symbol, a color and a word, so color is never the only signa
 
 The lead has a baton mark next to its name. A member with undelivered posts shows a small count.
 
+On the board, a post's header shows `via t7`, the terminal it was sent from, while the post is selected or under the pointer. The sender's name is self-declared, so `via` is how you check it.
+
 ### Keyboard
 
 `/` focuses the composer. `j`/`k` move through "Needs you" and the roster. Enter opens the selected item's terminal. `r` replies to the selected post's author. `Esc` returns focus to the board. `?` lists these.
 
 ### Empty and error states
 
-- No crew: a short explanation, "Start a crew", and two starting shapes: "Pair" (a lead and an implementer) and "Trio" (lead, implementer, reviewer). Both run `baton init --shape pair|trio --title T --goal G`, which starts the agents and posts the goal to the lead.
+- No crew: a short explanation, "Start a crew", and two starting shapes: "Pair" (a lead and an implementer) and "Trio" (lead, implementer, reviewer). When an agent leads, the panel runs one `baton init --shape pair|trio --title T --goal G --agent-lead A --agent-impl A [--agent-review A] --json`, which starts the agents and posts the goal to the lead; the goal is required then. When you lead, it runs `baton init` and then `baton add … --spawn` for each member, and the goal is optional.
 - Several crews: a switcher in the header.
-- `baton` missing or the core unreachable: one line saying which, with the command that fixes it. The panel never shows a stack trace.
+- `baton` missing or the core unreachable: one line saying which, with the command that fixes it. The panel never shows a stack trace. A missing `baton` fails to start. Any other failure exits 1 with `baton: …` on stderr, the core included; there is no separate exit code, so the panel shows that line. It then runs `baton doctor --json`, with the same `--crew` as the snapshot, once for that failure, and lists under the line every check that fails or warns, with its fix; a long list scrolls. It asks again only for a new failure, and drops an answer about an earlier one.
 
 ## The contract with baton
 
-The panel never writes documents. It reads one snapshot, waits for it to change, and runs `baton` for every action.
+The panel never writes documents. It reads one snapshot, waits for it to change, and runs `baton` for every action. Every action names the crew on screen with `--crew ID`, and text the user typed goes last, after `--`, so it never reads as a flag.
+
+While the window is in the background, each new post to you raises a system notification (`systemNotify`, tag `post-<crew>-<seq>`), withdrawn once the post no longer needs you; clicking one opens the composer to its sender. The app badge (`setBadge`, macOS) counts what needs you. Older herdr-app builds without these calls simply skip them.
+
+Besides running `baton` and those notifications, the panel asks herdr for terminals only: the inspector's preview reads the member's last rows with `terminalRows` when a pane shows its terminal, "Open terminal" focuses that pane (`pane.focus`), and the Peek button opens `terminal.peek`. When no pane shows the terminal, the preview comes from `baton peek NAME --lines 14 --json` instead, every 3 seconds while the inspector shows that member.
+
+Every string in a snapshot, in `baton read` and in a terminal preview comes from people or agents. The panel draws them as plain text, never markup, and strips escape sequences, control characters and bidi overrides first; only post text and the goal keep their line breaks.
 
 ```text
 baton snapshot --json [--crew ID] [--posts 100]
@@ -97,7 +107,11 @@ baton cue / tutti / pass / task / add / kill / revive …  every action
 
 The panel loop: snapshot, then `wait --changed <token>`, then snapshot again. When `wait` times out (exit 3), the panel also takes a fresh snapshot rather than waiting again on the same token, because some changes come from time alone: an idle member passing 5 minutes, or a lease expiring. Actions run `baton` and then take a fresh snapshot at once.
 
+Without `--crew`, `snapshot` and `wait --changed` pick this terminal's crew, else the newest open crew, even when several are open. With no crew open, the token is the index token, so `wait --changed` wakes when a crew starts.
+
 ### Snapshot format (version 1)
+
+`docs/snapshot.schema.json` states this format, and the other `--json` outputs the panel reads, as a JSON Schema. Tests check baton's live output, the fixtures and `fake-baton` against it, so a new key fails the tests until the schema lists it.
 
 ```json
 {
@@ -130,10 +144,10 @@ The panel loop: snapshot, then `wait --changed <token>`, then snapshot again. Wh
     }
   ],
   "needs_you": [
-    { "type": "blocked", "member": "qa", "kind": "permission", "msg": "run npm test" },
-    { "type": "post", "seq": 12, "from": "pm", "text": "@you ship the cart behind a flag?" },
-    { "type": "idle", "member": "design", "since": "2026-12-13T10:30:00Z" },
-    { "type": "error", "member": "engineer", "msg": "terminal ended" }
+    { "type": "blocked", "member": "qa", "kind": "permission", "msg": "run npm test", "since_ms": 1797158460000 },
+    { "type": "post", "seq": 12, "from": "pm", "text": "@you ship the cart behind a flag?", "since_ms": 1797158640000 },
+    { "type": "idle", "member": "design", "since": "2026-12-13T10:30:00Z", "since_ms": 1797157800000 },
+    { "type": "error", "member": "engineer", "msg": "terminal ended", "since_ms": 0 }
   ],
   "posts": [
     { "seq": 12, "from": "pm", "to": ["you"], "text": "@you ship the cart behind a flag?", "att": "", "size": 0, "at": "2026-12-13T10:44:00Z" }
@@ -149,13 +163,16 @@ The panel loop: snapshot, then `wait --changed <token>`, then snapshot again. Wh
 Rules:
 
 - `crew` is null and `members`, `posts`, `tasks`, `leases`, `needs_you` are empty arrays when no crew is open. Arrays are never null.
-- `status` is `idle`, `working`, `done`, `blocked`, `error`, `gone` (terminal not found or finished) or `""` (no terminal, or it reports nothing).
+- `status` is `idle`, `working`, `done`, `blocked`, `error`, `gone` (terminal not found or finished) or `""` (no terminal, it reports nothing, or it is on a machine this panel reaches only through the hub).
 - `kind`, `msg` and `progress` come from the agent's OSC 7501 report and may be empty or null.
 - `undelivered` counts posts addressed to that member after its delivery cursor, among the newest 1000 posts.
-- `needs_you` is already sorted: blocked, then posts to `you` that are newer than the newest post from `you` (looking back at most 1000 posts), then members idle or done for over 5 minutes with no claimed task and nothing undelivered, then gone or error members.
-- `posts` holds the newest `--posts` posts (default 100), oldest first; long posts keep their summary and `att` key, and `baton read N` returns the body.
+- `needs_you` is already sorted: blocked, then posts to `you` that you have not answered (looking back at most 1000 posts), then members idle or done for over 5 minutes with no claimed task and nothing undelivered, then gone or error members.
+- Every `needs_you` entry carries `since_ms`: when it began to wait, in Unix milliseconds, so the panel can show "waiting 12m". It is the time of the member's last status change for blocked, idle and error entries, the post's time for a post, and 0 when unknown, as for a terminal that ended. `since` on idle entries is the same moment in RFC 3339.
+- A post to `you` is answered once `you` post to its sender, or to `@all`, after it. Only the leading mentions count as recipients (the post's `to`), so `@qa ask @pm` answers qa and not pm. Answering one member leaves the other members' questions under "Needs you". There is no reply-to field: a post answers everything its recipients sent you before it. The notices baton posts for you when you add, finish, give or reopen a task or pass the lead are not replies, so they answer no one.
+- `posts` holds the newest `--posts` posts (default 100), oldest first; long posts keep their summary and `att` key, and `baton read N` returns the body. `via`, when present, is the terminal the post was sent from; the sender's name is self-declared, so the panel can show `via` next to it.
 - Post `text` keeps its leading mentions (`@you …`), as stored; `to` lists the recipients separately.
-- `tasks` lists every task in id order. `state` is `open`, `claimed` or `done`; `owner` is `""` while a task is open. `note` is what came of it, given with `baton task done N --note TEXT`, and `""` when there is none.
+- `tasks` lists every task in id order. `state` is `open`, `claimed` or `done`; `owner` is `""` while a task is open. `note` is what came of it, given with `baton task done N --note TEXT`, or after `baton task reopen N --note TEXT` what is still wrong, and `""` when there is none. A reopen replaces the done note, so one without `--note` leaves `""`.
 - `token` changes whenever the index, the crew document, the log, the delivery cursors or any member's status record (word, kind, msg, progress) changes.
-- Times are RFC 3339 in UTC.
-- Posts may carry `op` and tasks `op` and `last_op`: internal keys that let the hub recognize a retried op from a remote member's outbox. The panel ignores them.
+- Times are RFC 3339 in UTC, except `since_ms`.
+- Text fields are stored as given by the core, so a document written with `hc doc set` can hold anything. baton drops control and format characters on entry, but it keeps variation selectors (U+FE00–FE0F, U+E0100–E01EF) and invisible letters such as U+3164. The panel should escape what it shows and not trust that a field is a single line.
+- Posts may carry `op` and tasks `op` and `last_op`: internal keys that let the hub recognize a retried op from a remote member's outbox. The panel ignores them. Posts may also carry `notice: true`, which marks a notice baton wrote for a command, such as a task change or a pass.

@@ -80,9 +80,11 @@ func TestLogPrintsTheBoardCompactly(t *testing.T) {
 	if _, errs, code := h.run("log", "3"); code != 1 || !strings.Contains(errs, "baton read 3") {
 		t.Fatalf("log 3: exit %d, %s", code, errs)
 	}
+	// A name not in the crew gets a note but still filters, without matching @all posts by --to.
 	for _, args := range [][]string{{"--to", "egnineer"}, {"--from", "nobody"}, {"--from", "all"}} {
-		if _, errs, code := h.run(append([]string{"log"}, args...)...); code != 1 || !strings.Contains(errs, "not in the crew; members: engineer, pm") {
-			t.Errorf("log %v: exit %d, %s", args, code, errs)
+		out, errs, code := h.run(append([]string{"log"}, args...)...)
+		if code != 0 || out != "" || !strings.Contains(errs, "is not in the crew now; members: engineer, pm") {
+			t.Errorf("log %v: exit %d, %q, %s", args, code, out, errs)
 		}
 	}
 	if _, errs, code := h.run("log", "-n", "-3"); code != 1 || !strings.Contains(errs, "-n -3") {

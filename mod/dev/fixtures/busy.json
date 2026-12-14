@@ -1,0 +1,352 @@
+{
+  "v": 1,
+  "token": "b0000000000000b1",
+  "me": "you",
+  "crews": [
+    {
+      "id": "6e6ceb",
+      "title": "Checkout revamp"
+    },
+    {
+      "id": "a41f07",
+      "title": "Search latency"
+    }
+  ],
+  "crew": {
+    "id": "6e6ceb",
+    "title": "Checkout revamp",
+    "goal": "Ship the new cart behind a flag",
+    "lead": "pm",
+    "created": "2026-12-13T10:00:00Z"
+  },
+  "members": [
+    {
+      "name": "pm",
+      "agent": "claude",
+      "role": "lead",
+      "mode": "shared",
+      "terminal": "t1",
+      "status": "working",
+      "kind": "",
+      "msg": "planning tasks",
+      "progress": null,
+      "lead": true,
+      "task": 1,
+      "undelivered": 0,
+      "leases": 0
+    },
+    {
+      "name": "engineer",
+      "agent": "codex",
+      "role": "engineer",
+      "mode": "worktree",
+      "terminal": "t2",
+      "status": "working",
+      "kind": "",
+      "msg": "cart reducer",
+      "progress": 40,
+      "lead": false,
+      "task": 2,
+      "undelivered": 0,
+      "leases": 1
+    },
+    {
+      "name": "qa",
+      "agent": "agy",
+      "role": "qa",
+      "mode": "readonly",
+      "terminal": "t3",
+      "status": "blocked",
+      "kind": "permission",
+      "msg": "run npm test",
+      "progress": null,
+      "lead": false,
+      "task": 4,
+      "undelivered": 1,
+      "leases": 0
+    },
+    {
+      "name": "design",
+      "agent": "pi",
+      "role": "design",
+      "mode": "shared",
+      "terminal": "t4",
+      "status": "idle",
+      "kind": "",
+      "msg": "",
+      "progress": null,
+      "lead": false,
+      "task": null,
+      "undelivered": 0,
+      "leases": 0
+    },
+    {
+      "name": "reviewer",
+      "agent": "claude",
+      "role": "reviewer",
+      "mode": "readonly",
+      "terminal": "t5",
+      "status": "done",
+      "kind": "",
+      "msg": "reviewed #12",
+      "progress": null,
+      "lead": false,
+      "task": null,
+      "undelivered": 0,
+      "leases": 0
+    },
+    {
+      "name": "docs",
+      "agent": "codex",
+      "role": "docs",
+      "mode": "shared",
+      "terminal": "t6",
+      "status": "error",
+      "kind": "",
+      "msg": "API key rejected",
+      "progress": null,
+      "lead": false,
+      "task": null,
+      "undelivered": 0,
+      "leases": 0
+    },
+    {
+      "name": "ops",
+      "agent": "pi",
+      "role": "ops",
+      "mode": "shared",
+      "terminal": "t7",
+      "status": "gone",
+      "kind": "",
+      "msg": "",
+      "progress": null,
+      "lead": false,
+      "task": null,
+      "undelivered": 2,
+      "leases": 0
+    },
+    {
+      "name": "intern",
+      "agent": "claude",
+      "role": "intern",
+      "mode": "shared",
+      "terminal": "",
+      "status": "",
+      "kind": "",
+      "msg": "",
+      "progress": null,
+      "lead": false,
+      "task": null,
+      "undelivered": 0,
+      "leases": 0
+    }
+  ],
+  "needs_you": [
+    {
+      "type": "blocked",
+      "member": "qa",
+      "kind": "permission",
+      "msg": "run npm test",
+      "since_ms": 1797157800000
+    },
+    {
+      "type": "post",
+      "seq": 10,
+      "from": "pm",
+      "text": "@you ship the cart behind a flag, or wait for QA?",
+      "since_ms": 1797158640000
+    },
+    {
+      "type": "idle",
+      "member": "design",
+      "since": "2026-12-13T10:32:00Z",
+      "since_ms": 1797157920000
+    },
+    {
+      "type": "error",
+      "member": "docs",
+      "msg": "API key rejected",
+      "since_ms": 1797159060000
+    },
+    {
+      "type": "error",
+      "member": "ops",
+      "msg": "terminal ended",
+      "since_ms": 1797159480000
+    }
+  ],
+  "posts": [
+    {
+      "seq": 1,
+      "from": "you",
+      "to": [
+        "pm"
+      ],
+      "text": "@pm the goal is the new cart behind a flag; keep the old one working",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:00:00Z"
+    },
+    {
+      "seq": 2,
+      "from": "pm",
+      "to": [
+        "engineer"
+      ],
+      "text": "@engineer the cart reducer is yours; lease src/cart/** first",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:02:00Z"
+    },
+    {
+      "seq": 3,
+      "from": "pm",
+      "to": [
+        "design"
+      ],
+      "text": "@design empty-cart and error states, please",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:03:00Z"
+    },
+    {
+      "seq": 4,
+      "from": "engineer",
+      "to": [
+        "pm"
+      ],
+      "text": "@pm reducer done in the worktree, #12 has the diff",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:22:00Z"
+    },
+    {
+      "seq": 5,
+      "from": "pm",
+      "to": [
+        "qa"
+      ],
+      "text": "@qa test the cart in the worktree once engineer pushes",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:24:00Z"
+    },
+    {
+      "seq": 6,
+      "from": "reviewer",
+      "to": [
+        "pm",
+        "engineer"
+      ],
+      "text": "@pm @engineer two nits on #12, nothing blocking",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:30:00Z"
+    },
+    {
+      "seq": 7,
+      "from": "docs",
+      "to": [
+        "pm"
+      ],
+      "text": "@pm my key was rejected, stopping",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:33:00Z"
+    },
+    {
+      "seq": 8,
+      "from": "pm",
+      "to": [
+        "all"
+      ],
+      "text": "@all standup in 10: what is left on the cart?",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:38:00Z"
+    },
+    {
+      "seq": 9,
+      "from": "pm",
+      "to": [
+        "engineer",
+        "reviewer"
+      ],
+      "text": "Review the cart refactor plan before anyone starts. It splits the reducer into three slices (items, pricing, promotions), moves the price rules out of the component into a pure mod…",
+      "att": "6e6ceb-att-9",
+      "size": 4300,
+      "at": "2026-12-13T10:40:00Z"
+    },
+    {
+      "seq": 10,
+      "from": "pm",
+      "to": [
+        "you"
+      ],
+      "text": "@you ship the cart behind a flag, or wait for QA?",
+      "att": "",
+      "size": 0,
+      "at": "2026-12-13T10:44:00Z"
+    }
+  ],
+  "last_seq": 10,
+  "tasks": [
+    {
+      "id": 1,
+      "title": "Plan the cart work",
+      "owner": "pm",
+      "state": "claimed",
+      "note": "",
+      "created": "2026-12-13T10:01:00Z",
+      "updated": "2026-12-13T10:04:00Z"
+    },
+    {
+      "id": 2,
+      "title": "Build the cart reducer",
+      "owner": "engineer",
+      "state": "claimed",
+      "note": "",
+      "created": "2026-12-13T10:02:00Z",
+      "updated": "2026-12-13T10:05:00Z"
+    },
+    {
+      "id": 3,
+      "title": "Empty and error states",
+      "owner": "",
+      "state": "open",
+      "note": "",
+      "created": "2026-12-13T10:03:00Z",
+      "updated": "2026-12-13T10:06:00Z"
+    },
+    {
+      "id": 4,
+      "title": "Test the cart",
+      "owner": "qa",
+      "state": "claimed",
+      "note": "",
+      "created": "2026-12-13T10:24:00Z",
+      "updated": "2026-12-13T10:27:00Z"
+    },
+    {
+      "id": 5,
+      "title": "Review #12",
+      "owner": "reviewer",
+      "state": "done",
+      "note": "two nits, nothing blocking",
+      "created": "2026-12-13T10:25:00Z",
+      "updated": "2026-12-13T10:28:00Z"
+    }
+  ],
+  "leases": [
+    {
+      "glob": "src/cart/**",
+      "member": "engineer",
+      "expires": "2026-12-13T11:20:00Z"
+    },
+    {
+      "glob": "docs/cart.md",
+      "member": "pm",
+      "expires": "2026-12-13T11:10:00Z"
+    }
+  ]
+}

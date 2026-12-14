@@ -68,7 +68,7 @@ func longCrew(b testing.TB, posts, youEvery int) (*Store, *countingCore, *Crew) 
 			b.Fatal(err)
 		}
 	}
-	if _, err := core.DocSet(ctx, cursorDoc(c.ID), cursors{"pm": posts - 5, "engineer": posts - 5, "qa": posts - 5}, 0); err != nil {
+	if _, err := core.DocSet(ctx, cursorDoc(c.ID), cursorState{At: map[string]int{"pm": posts - 5, "engineer": posts - 5, "qa": posts - 5}}, 0); err != nil {
 		b.Fatal(err)
 	}
 	s.bumpSegments(ctx, c.ID, n)
@@ -132,8 +132,8 @@ func BenchmarkDeliver(b *testing.B) {
 			}
 			b.StopTimer()
 			before := core.bytes
-			update(ctx, core, cursorDoc(c.ID), func(cur *cursors, _ bool) error {
-				(*cur)["engineer"] = posts - 5
+			update(ctx, core, cursorDoc(c.ID), func(cur *cursorState, _ bool) error {
+				cur.At["engineer"] = posts - 5
 				return nil
 			})
 			core.bytes = before
