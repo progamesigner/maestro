@@ -214,28 +214,33 @@ func (s *Store) bumpSegments(ctx context.Context, id string, n int) {
 	})
 }
 
-// Posts returns the posts after seq since, oldest first.
+// Posts returns the posts after seq since, oldest first. It starts at the segment that holds since+1.
 func (s *Store) Posts(ctx context.Context, c *Crew, since int) ([]Post, error) {
+	since = max(since, 0)
+	n, g, ok, err := s.segmentOf(ctx, c, since+1)
+	if err != nil || !ok {
+		return nil, err
+	}
 	var out []Post
-	seen := 0 // the last seq of the segment before, as read
-	for n := 1; ; n++ {
-		g, ok, err := get[segment](ctx, s.Core, segmentDoc(c.ID, n))
+	for {
+		out = after(out, g.Posts, since)
+		seen := g.First + len(g.Posts) - 1 // the last seq of segment n, as read
+		next, ok, err := get[segment](ctx, s.Core, segmentDoc(c.ID, n+1))
 		if err != nil {
 			return nil, err
 		}
 		if !ok {
 			return out, nil // segments are created in order, each only after the one before is full
 		}
-		if n > 1 && g.First > seen+1 {
-			// Segment n-1 filled up after we read it. Now that it has a successor it never changes: take its tail.
-			prev, _, err := get[segment](ctx, s.Core, segmentDoc(c.ID, n-1))
+		if next.First > seen+1 {
+			// Segment n filled up after we read it. Now that it has a successor it never changes: take its tail.
+			prev, _, err := get[segment](ctx, s.Core, segmentDoc(c.ID, n))
 			if err != nil {
 				return nil, err
 			}
 			out = after(out, prev.Posts, max(since, seen))
 		}
-		out = after(out, g.Posts, since)
-		seen = g.First + len(g.Posts) - 1
+		n, g = n+1, next
 	}
 }
 
@@ -249,16 +254,72 @@ func after(out, posts []Post, since int) []Post {
 	return out
 }
 
+// segmentOf finds the segment that holds post seq, and reports false when there is no such post yet.
+// No segment holds more than SegmentMaxPosts posts, so segment (seq-1)/SegmentMaxPosts+1 starts at or before seq.
+// Past it, it tries c.Segments, the newest segment as last recorded, then gallops forward and bisects: a post near
+// the end costs a few reads and one further back O(log segments), even with segments cut short by size.
+func (s *Store) segmentOf(ctx context.Context, c *Crew, seq int) (int, segment, bool, error) {
+	lo := (seq-1)/SegmentMaxPosts + 1 // segment lo starts at or before seq
+	g, ok, err := get[segment](ctx, s.Core, segmentDoc(c.ID, lo))
+	if err != nil || !ok {
+		return lo, g, false, err
+	}
+	hi, hiExists := 0, false // once hi > 0, segment hi starts after seq or does not exist
+	step := 0                // 0 until the hint is tried; then the gallop stride, doubled on each probe
+	for seq >= g.First+len(g.Posts) {
+		n := lo + step
+		switch {
+		case hi > 0:
+			n = (lo + hi) / 2
+		case step == 0 && c.Segments > lo:
+			n = c.Segments
+		case step == 0:
+			n = lo + 1
+		}
+		step = max(step*2, 1)
+		if n == lo {
+			break // hi == lo+1
+		}
+		h, ok, err := get[segment](ctx, s.Core, segmentDoc(c.ID, n))
+		if err != nil {
+			return n, h, false, err
+		}
+		if ok && h.First <= seq {
+			lo, g = n, h
+		} else {
+			hi, hiExists = n, ok
+		}
+	}
+	if seq < g.First+len(g.Posts) {
+		return lo, g, true, nil
+	}
+	if !hiExists {
+		return lo, g, false, nil // seq is past the newest post
+	}
+	// Segment lo ended before seq and its successor starts after it: lo filled up after we read it.
+	g, _, err = get[segment](ctx, s.Core, segmentDoc(c.ID, lo))
+	if err != nil {
+		return lo, g, false, err
+	}
+	if seq < g.First || seq >= g.First+len(g.Posts) {
+		return lo, g, false, fmt.Errorf("log segment %d ends before #%d and segment %d starts after it", lo, seq, hi)
+	}
+	return lo, g, true, nil
+}
+
 // Read returns one post and its full text.
 func (s *Store) Read(ctx context.Context, c *Crew, seq int) (Post, string, error) {
-	posts, err := s.Posts(ctx, c, seq-1)
+	if seq < 1 {
+		return Post{}, "", fmt.Errorf("no post #%d", seq)
+	}
+	_, g, ok, err := s.segmentOf(ctx, c, seq)
 	if err != nil {
 		return Post{}, "", err
 	}
-	if len(posts) == 0 || posts[0].Seq != seq {
+	if !ok {
 		return Post{}, "", fmt.Errorf("no post #%d", seq)
 	}
-	p := posts[0]
+	p := g.Posts[seq-g.First]
 	if p.Att == "" {
 		return p, p.Text, nil
 	}
