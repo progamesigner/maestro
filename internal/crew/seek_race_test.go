@@ -3,7 +3,6 @@ package crew
 import (
 	"context"
 	"fmt"
-	"strings"
 	"testing"
 )
 
@@ -34,7 +33,8 @@ func TestPostsAfterASegmentThatFilledDuringTheSeek(t *testing.T) {
 	}
 }
 
-// Segments cut short by size cost O(log segments) reads to seek, not one read per segment.
+// Segments cut short by size cost O(log segments) reads to seek, not one read per segment. Small posts in short
+// segments stand in for big posts: the reader only sees how many posts each segment holds.
 func TestSeekOverSizeCutSegmentsIsLogarithmic(t *testing.T) {
 	ctx := context.Background()
 	for _, total := range []int{100, 1000, 10000} {
@@ -43,8 +43,11 @@ func TestSeekOverSizeCutSegmentsIsLogarithmic(t *testing.T) {
 			segments, seq := 0, 1
 			for n := 1; seq <= total; n++ {
 				g := segment{First: seq}
-				for !g.full() && seq <= total {
-					g.Posts = append(g.Posts, Post{Seq: seq, From: "pm", To: []string{"engineer"}, Text: strings.Repeat("p", 12000), At: t0})
+				for range 1 + n%7 {
+					if seq > total {
+						break
+					}
+					g.Posts = append(g.Posts, Post{Seq: seq, From: "pm", To: []string{"engineer"}, Text: "p", At: t0})
 					seq++
 				}
 				if _, err := core.DocSet(ctx, segmentDoc(c.ID, n), g, 0); err != nil {
