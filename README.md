@@ -207,7 +207,9 @@ Start with `baton doctor`. It checks `hc`, the core, the mod, the crew, the cour
 
 Open it from the command palette (any "Maestro:" command) or with `herdr-app do pane.split --direction right --mod maestro`.
 
-It puts what needs you first: blocked agents, posts to you, idle members and ended terminals, each one step from its action. Below that are the crew with each member's status and the board, where `@name …` posts to members. Under 640 px it is one column. Wider, it shows three columns: needs you and the crew, the board, and the selected member's terminal preview, task, leases and diff. With no crew open, it offers to start a pair or a trio. `?` lists the keys. [docs/panel.md](docs/panel.md) has the design and the snapshot contract it reads.
+It puts what needs you first: blocked agents, posts to you, idle members and ended terminals, each one step from its action. Below that are the crew with each member's status and the board, where `@name …` posts to members. Under 640 px it is one column. Wider, it shows three columns: needs you and the crew, the board, and the selected member's terminal preview, task, leases and diff. With no crew open, it offers to start a pair or a trio. `?` lists the keys.
+
+The panel can show the crews of another machine instead of this one: pick it under ⋯ → Settings → Hub. The list holds the machines herdr has added. Only that machine needs `baton`, on its PATH or in `~/.local/bin`; the panel runs every command there, so a Windows or macOS window can watch crews on a Linux machine without a `baton` of its own. [docs/panel.md](docs/panel.md) has the design and the snapshot contract it reads.
 
 ## Cleaning up
 

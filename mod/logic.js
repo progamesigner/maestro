@@ -373,6 +373,28 @@ export function execFailure(err) {
 
 // Runs the first baton that starts. Only a program that could not start passes on to the next path:
 // once one has run, even past its timeout, its action may have happened and must not run twice.
+// The hub's crew names its terminals as that machine does (t3); this window reaches them as hub/t3.
+export function hubAddress(hub, terminal) {
+  return hub && terminal && !terminal.includes("/") ? `${hub}/${terminal}` : terminal;
+}
+
+// Where to look for baton. On a hub it runs there, so this computer's mod folder means nothing;
+// exec starts in the hub's home, so .local/bin/baton is ~/.local/bin/baton there.
+export function batonCandidates({ hub, prop, saved, bundled, dir }) {
+  const list = hub ? [saved, "baton", ".local/bin/baton"] : [prop, saved, bundled, dir && `${dir}/baton`, "baton"];
+  return list.filter(Boolean);
+}
+
+// The hub menu: this computer, then each machine herdr knows, and the chosen hub even if it is gone.
+export function hubChoices(machines, current) {
+  const out = [{ hub: null, label: "This computer", offline: false }];
+  for (const m of machines) {
+    if (m.name) out.push({ hub: m.name, label: m.name, offline: m.layout === "unavailable" });
+  }
+  if (current && !out.some((c) => c.hub === current)) out.push({ hub: current, label: current, offline: true });
+  return out;
+}
+
 export async function runFirst(paths, run) {
   for (const path of paths) {
     try {
@@ -408,7 +430,8 @@ export function withCrew(words, crew, rest) {
 }
 
 // One line for a failed baton run; never a stack trace.
-export function explainFailure(err) {
+export function explainFailure(err, hub = null) {
+  if (err.missing && hub) return { text: `baton was not found on ${hub}.`, fix: `Install baton on ${hub}, on its PATH or in ~/.local/bin, or set its path in ⋯ → Settings.` };
   if (err.missing) return { text: "baton was not found.", fix: "Put it in mods/maestro/bin/ or on PATH, or set its path in ⋯ → Settings." };
   if (err.timeout) return { text: `baton did not answer in time (${String(err.message ?? "").replace(/^.*took longer than\s*/, "").replace(/\s*and was stopped.*$/, "") || "timeout"}).`, fix: "" };
   const first = clean(err.stderr || err.stdout || err.message || "").split("\n").map((l) => l.trim()).find(Boolean) ?? "";

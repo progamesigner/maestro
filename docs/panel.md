@@ -93,6 +93,10 @@ On the board, a post's header shows `via t7`, the terminal it was sent from, whi
 
 The panel never writes documents. It reads one snapshot, waits for it to change, and runs `baton` for every action. Every action names the crew on screen with `--crew ID`, and text the user typed goes last, after `--`, so it never reads as a flag.
 
+### The hub
+
+The panel shows the crews of one machine, its hub: this computer, or a machine herdr has added (`hc machine add`), chosen in ⋯ → Settings and remembered. Every crew lives on its hub's core with all its members, so the panel runs every `baton` command on the hub, through herdr's `exec` with `on`. Only the hub needs `baton`: the panel looks for it on the hub's PATH, then in `~/.local/bin/baton` there, unless Settings names a path for that hub. On this computer it tries `mods/maestro/bin/` first. The crew names its terminals as the hub does (`t3`), so the panel calls them `hub/t3` when it asks herdr for a pane, a preview or a peek.
+
 While the window is in the background, each new post to you raises a system notification (`systemNotify`, tag `post-<crew>-<seq>`), withdrawn once the post no longer needs you; clicking one opens the composer to its sender. The app badge (`setBadge`, macOS) counts what needs you. Older herdr-app builds without these calls simply skip them.
 
 Besides running `baton` and those notifications, the panel asks herdr for terminals only: the inspector's preview reads the member's last rows with `terminalRows` when a pane shows its terminal, "Open terminal" focuses that pane (`pane.focus`), and the Peek button opens `terminal.peek`. When no pane shows the terminal, the preview comes from `baton peek NAME --lines 14 --json` instead, every 3 seconds while the inspector shows that member.

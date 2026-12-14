@@ -30,6 +30,7 @@ export default class MaestroPanel extends View {
     this.gen = 0;
     this.crewId = hostProps()?.crew ?? null;
     this.batonPath = null;
+    this.hub = hostProps()?.hub ?? localStorage.getItem("maestro.hub") ?? null; // null: this computer
     this.posts = [];
     this.postsCrew = null;
     this.width = 420;
@@ -147,23 +148,49 @@ export default class MaestroPanel extends View {
 
   // ---- baton ----
 
+  // Where the Settings path for baton is kept: one per hub, since each machine has its own.
+  batonKey() {
+    return this.hub ? `maestro.baton@${this.hub}` : "maestro.baton";
+  }
+
   candidates() {
-    const list = [hostProps()?.baton, localStorage.getItem("maestro.baton")];
     const dir = `${appHome()}/mods/${MOD}/bin`;
+    let bundled = null;
     try {
       const os = { darwin: "darwin", linux: "linux" }[process.platform];
       const arch = { x64: "amd64", arm64: "arm64" }[process.arch];
-      if (os && arch) list.push(`${dir}/baton-${os}-${arch}`);
+      if (os && arch) bundled = `${dir}/baton-${os}-${arch}`;
     } catch {}
-    list.push(`${dir}/baton`, "baton");
-    return list.filter(Boolean);
+    return L.batonCandidates({ hub: this.hub, prop: hostProps()?.baton, saved: localStorage.getItem(this.batonKey()), bundled, dir });
+  }
+
+  // A member's terminal as this window names it.
+  addr(terminal) {
+    return L.hubAddress(this.hub, terminal);
+  }
+
+  // Switches to the crews on another machine's core (null: this computer) and starts over there.
+  setHub(hub, cx) {
+    if (hub === this.hub) return;
+    this.hub = hub;
+    if (hub) localStorage.setItem("maestro.hub", hub);
+    else localStorage.removeItem("maestro.hub");
+    this.batonPath = null;
+    this.crewId = null;
+    this.snap = null;
+    this.err = null;
+    this.doc = L.DOCTOR_IDLE;
+    this.batonIn.set_value(localStorage.getItem(this.batonKey()) ?? "");
+    cx.spawn(async (cx) => this.refresh(cx));
   }
 
   async baton(args, timeout = 30000) {
     const rest = this.candidates().filter((c) => c !== this.batonPath);
     const tries = this.batonPath ? [this.batonPath, ...rest] : rest;
     try {
-      const { path, result } = await L.runFirst(tries, (path) => exec(path, args, { timeout }));
+      const on = this.hub;
+      const { path, result } = await L.runFirst(tries, (path) => exec(path, args, on ? { timeout, on } : { timeout }));
+      if (on !== this.hub) throw new Error("the hub changed");
       this.batonPath = path;
       return result;
     } catch (e) {
@@ -193,7 +220,7 @@ export default class MaestroPanel extends View {
       err = e;
     }
     if (gen !== this.gen) return !err;
-    this.err = err ? L.explainFailure(err) : null;
+    this.err = err ? L.explainFailure(err, this.hub) : null;
     // Once per failure, ask baton doctor what is wrong; a missing baton has no doctor to ask.
     const { next: doc, ask } = L.doctorOnRefresh(this.doc, err, this.err?.text, crew);
     this.doc = doc;
@@ -305,7 +332,7 @@ export default class MaestroPanel extends View {
           r = { code: -1, missing: !!e.missing, timeout: !!e.timeout, message: String(e?.message ?? e) };
         }
         if (r.code !== 0) {
-          const f = L.explainFailure(r);
+          const f = L.explainFailure(r, this.hub);
           if (!failed?.(r, cx)) this.notice = f.fix ? `${f.text} ${f.fix}` : f.text;
           out = null;
           break;
@@ -340,10 +367,11 @@ export default class MaestroPanel extends View {
       return;
     }
     try {
-      const shown = panes().some((p) => p.terminal === m.terminal);
-      run(shown ? "pane.focus" : "terminal.peek", { terminal: m.terminal });
+      const terminal = this.addr(m.terminal);
+      const shown = panes().some((p) => p.terminal === terminal);
+      run(shown ? "pane.focus" : "terminal.peek", { terminal });
     } catch {
-      run("terminal.peek", { terminal: m.terminal });
+      run("terminal.peek", { terminal: this.addr(m.terminal) });
     }
   }
 
@@ -421,9 +449,9 @@ export default class MaestroPanel extends View {
       let text;
       try {
         const r = await this.baton(this.crewArgs(["diff"], ["--stat", "--", name]), 60000);
-        text = r.code === 0 ? L.clean(r.stdout).trimEnd() || "No changes." : L.explainFailure(r).text;
+        text = r.code === 0 ? L.clean(r.stdout).trimEnd() || "No changes." : L.explainFailure(r, this.hub).text;
       } catch (e) {
-        text = L.explainFailure(e).text;
+        text = L.explainFailure(e, this.hub).text;
       }
       if (this.diff?.name === name) this.diff = { name, text, loading: false };
       cx.notify();
@@ -443,9 +471,9 @@ export default class MaestroPanel extends View {
     cx.spawn(async (cx) => {
       try {
         const r = await this.baton(this.crewArgs(["read"], ["--", String(seq)]));
-        this.bodies[seq] = r.code === 0 ? L.clean(r.stdout).trimEnd() : L.explainFailure(r).text;
+        this.bodies[seq] = r.code === 0 ? L.clean(r.stdout).trimEnd() : L.explainFailure(r, this.hub).text;
       } catch (e) {
-        this.bodies[seq] = L.explainFailure(e).text;
+        this.bodies[seq] = L.explainFailure(e, this.hub).text;
       }
       cx.notify();
     });
@@ -502,8 +530,8 @@ export default class MaestroPanel extends View {
 
   saveSettings(cx) {
     const v = this.batonIn.value().trim();
-    if (v) localStorage.setItem("maestro.baton", v);
-    else localStorage.removeItem("maestro.baton");
+    if (v) localStorage.setItem(this.batonKey(), v);
+    else localStorage.removeItem(this.batonKey());
     this.batonPath = null;
     this.drawer = null;
     this.handle.focus();
@@ -592,7 +620,7 @@ export default class MaestroPanel extends View {
 
   chips(t, id, values, current, pick, label = (v) => v) {
     return h_flex().gap(4).flex_wrap().children(values.map((v) =>
-      this.btn(t, `${id}-${v}`, label(v), (cx) => { pick(v); cx.notify(); }, { on: v === current, always: true })));
+      this.btn(t, `${id}-${v}`, label(v), (cx) => { pick(v, cx); cx.notify(); }, { on: v === current, always: true })));
   }
 
   field(t, state, focused) {
@@ -663,7 +691,7 @@ export default class MaestroPanel extends View {
     if (d === "menu") {
       return box("dr-menu",
         item("mi-start", "Start a crew", () => { this.drawer = "start"; }),
-        item("mi-settings", "Settings", () => { this.batonIn.set_value(localStorage.getItem("maestro.baton") ?? ""); this.drawer = "settings"; }),
+        item("mi-settings", "Settings", () => { this.batonIn.set_value(localStorage.getItem(this.batonKey()) ?? ""); this.drawer = "settings"; }),
         item("mi-help", "Keyboard shortcuts  ?", () => { this.drawer = "help"; }),
         item("mi-refresh", "Refresh now", (cx) => cx.spawn(async (cx) => this.refresh(cx))),
         ...(this.snap?.crew ? [item("mi-close", "Close crew…", () => {
@@ -706,10 +734,15 @@ export default class MaestroPanel extends View {
         .child(div().flex_1().text_size(12).text_color(t.muted).child(what))));
     }
     if (d === "settings") {
+      const hubs = L.hubChoices(herdr.machines?.() ?? [], this.hub);
+      const where = this.hub ?? "this computer";
       return box("dr-settings",
-        div().text_size(12).text_color(t.muted).child(`baton in use: ${this.batonPath ?? "not found"}`),
+        div().text_size(12.5).font_semibold().text_color(t.foreground).child("Hub: the machine whose crews this panel shows"),
+        this.chips(t, "hub", hubs.map((h) => h.hub ?? ""), this.hub ?? "", (v, cx) => this.setHub(v || null, cx),
+          (v) => { const h = hubs.find((x) => (x.hub ?? "") === v); return h.offline ? `${h.label} (offline)` : h.label; }),
+        div().text_size(12).text_color(t.muted).child(`baton on ${where}: ${this.batonPath ?? "not found"}`),
         this.field(t, this.batonIn, false),
-        div().text_size(11.5).text_color(t.dim).child(`Empty: mods/${MOD}/bin/baton, then PATH.`),
+        div().text_size(11.5).text_color(t.dim).child(this.hub ? `Empty: baton on ${this.hub}'s PATH, then ~/.local/bin/baton there.` : `Empty: mods/${MOD}/bin/baton, then PATH.`),
         h_flex().gap(6).child(this.btn(t, "set-save", "Save", (cx) => this.saveSettings(cx), { solid: true, always: true }))
           .child(this.btn(t, "set-cancel", "Cancel", (cx) => { this.drawer = null; cx.notify(); }, { always: true })));
     }
@@ -1026,7 +1059,7 @@ export default class MaestroPanel extends View {
     const leases = s.leases.filter((l) => l.member === m.name);
     const head = (label) => div().pt(4).text_size(10.5).font_semibold().text_color(t.dim).child(label);
     const live = m.terminal && m.status !== "gone";
-    const shown = live ? this.preview(m.terminal) : null;
+    const shown = live ? this.preview(this.addr(m.terminal)) : null;
     // Not on screen here: baton peek reads the member's last lines instead, refreshed by the timer.
     this.peekWant = live && !shown ? m.name : null;
     const lines = shown ?? (this.peekWant && this.peeked?.name === m.name ? this.peeked.lines : null);
@@ -1049,7 +1082,7 @@ export default class MaestroPanel extends View {
       .child(lines?.length ? mono("preview", lines.join("\n"))
         : h_flex().gap(6).items_center().child(div().flex_1().min_w(0).text_size(12).text_color(t.dim)
           .child(live ? (this.peeked?.name === m.name ? "Nothing to show yet. Peek to watch it live." : "Reading its screen…") : m.terminal ? "Its terminal ended. Revive starts it again." : "No terminal."))
-          .when(!!live, (el) => el.child(this.btn(t, "peek", "Peek", () => run("terminal.peek", { terminal: m.terminal }), { always: true }))))
+          .when(!!live, (el) => el.child(this.btn(t, "peek", "Peek", () => run("terminal.peek", { terminal: this.addr(m.terminal) }), { always: true }))))
       .child(head("TASK"))
       .child(div().text_size(12.5).text_color(task ? t.foreground : t.dim).child(task ? `#${task.id} ${task.title} · ${task.state}` : "No task."))
       .child(head(`LEASES (${leases.length})`))
@@ -1095,7 +1128,8 @@ export default class MaestroPanel extends View {
         .child(v_flex().w(right).h_full().flex_none().border_l(1).border_color(t.border)
           .child(formOpen ? this.drawerView(t) : this.inspectorView(t)));
     }
-    const drawer = s && !formOpen ? this.drawerView(t) : null;
+    // Menu, Settings and keys work before baton answers, so a wrong hub or baton path can be fixed.
+    const drawer = !formOpen && (s || ["menu", "settings", "help"].includes(this.drawer)) ? this.drawerView(t) : null;
     return v_flex().id("maestro-root").size_full().bg(t.surface ?? t.background).text_color(t.foreground)
       .track_focus(this.handle)
       .on_key_down((e, cx) => this.onKey(e, cx))

@@ -329,3 +329,34 @@ test("times", () => {
   assert.equal(L.progressText(null), "");
   assert.equal(L.size(4300), "4.2 KB");
 });
+
+test("a hub's terminals are named with its machine; this computer's stay bare", () => {
+  assert.equal(L.hubAddress(null, "t3"), "t3");
+  assert.equal(L.hubAddress("garchomp", "t3"), "garchomp/t3");
+  assert.equal(L.hubAddress("garchomp", ""), "");
+  assert.equal(L.hubAddress("garchomp", "garchomp/t3"), "garchomp/t3");
+});
+
+test("baton is looked for on the hub, not in this computer's mod folder", () => {
+  const local = L.batonCandidates({ hub: null, prop: "/p/baton", saved: "/s/baton", bundled: "/m/bin/baton-darwin-arm64", dir: "/m/bin" });
+  assert.deepEqual(local, ["/p/baton", "/s/baton", "/m/bin/baton-darwin-arm64", "/m/bin/baton", "baton"]);
+  const remote = L.batonCandidates({ hub: "garchomp", prop: "/p/baton", saved: "/opt/baton", bundled: "/m/bin/baton-darwin-arm64", dir: "/m/bin" });
+  assert.deepEqual(remote, ["/opt/baton", "baton", ".local/bin/baton"]);
+  assert.deepEqual(L.batonCandidates({ hub: "garchomp" }), ["baton", ".local/bin/baton"]);
+});
+
+test("the hub menu offers this computer first, then each machine, and keeps a hub that went away", () => {
+  const ms = [{ name: null, layout: "ready" }, { name: "garchomp", layout: "ready" }, { name: "vps", layout: "unavailable" }];
+  assert.deepEqual(L.hubChoices(ms, null), [
+    { hub: null, label: "This computer", offline: false },
+    { hub: "garchomp", label: "garchomp", offline: false },
+    { hub: "vps", label: "vps", offline: true },
+  ]);
+  assert.deepEqual(L.hubChoices([], "old").map((c) => [c.hub, c.offline]), [[null, false], ["old", true]]);
+});
+
+test("a missing baton on a hub says where to install it", () => {
+  assert.match(L.explainFailure({ missing: true }, "garchomp").text, /garchomp/);
+  assert.match(L.explainFailure({ missing: true }, "garchomp").fix, /garchomp/);
+  assert.match(L.explainFailure({ missing: true }).fix, /mods\/maestro\/bin/);
+});
