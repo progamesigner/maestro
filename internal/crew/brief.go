@@ -64,7 +64,7 @@ func Brief(c *Crew, m *Member) string {
 		line("- baton lease 'src/cart/**' --ttl 1h: reserve files before editing; baton unlease drops them. If someone else holds them, ask them or work on something else.")
 	}
 	line("- baton status: who is in the crew, who leads, and who holds which files.")
-	line("baton help lists the rest.")
+	line("baton help lists the rest. Run each baton command on its own, not chained with ;, && or | or inside a loop: your sandbox lets only a bare baton command reach the crew.")
 	if lead != m.Name {
 		line("When your piece is done, tell the lead with baton cue; baton status shows who leads.")
 	}

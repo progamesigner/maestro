@@ -103,7 +103,11 @@ func TestSpawnStartsEachAgent(t *testing.T) {
 			t.Errorf("%s runs in %s, want %s", name, got.Cwd, c.Dir)
 		}
 		s := c.Screen(a.Addr)
-		args := "args: --model m-" + name + " "
+		sandbox := map[string]string{ // what opens each agent's sandbox to baton
+			"claude": `--settings {"sandbox":{"excludedCommands":["baton *"]}} `,
+			"codex":  "--no-daemon -s workspace-write -c sandbox_workspace_write.network_access=true ",
+		}[members[name]]
+		args := "args: " + sandbox + "--model m-" + name + " "
 		if members[name] == "agy" {
 			args += "-i " // agy takes its first message only after -i
 		}

@@ -55,7 +55,7 @@ func TestSpawnStartsTheAgent(t *testing.T) {
 	}
 	run := h.core.Runs[0]
 	s := run.Spec
-	if len(s.Argv) != 4 || strings.Join(s.Argv[:3], " ") != "claude --model opus-5" || !strings.HasPrefix(s.Argv[3], "You are reviewer, the review in") {
+	if len(s.Argv) != 6 || strings.Join(s.Argv[3:5], " ") != "--model opus-5" || !strings.HasPrefix(s.Argv[5], "You are reviewer, the review in") {
 		t.Errorf("argv = %q", s.Argv)
 	}
 	wantEnv := map[string]string{"MAESTRO_CREW": id, "MAESTRO_MEMBER": "reviewer"}
@@ -149,8 +149,8 @@ func TestSpawnWorktree(t *testing.T) {
 	if m == nil || m.Cwd != want || len(m.Base) != 40 || h.core.Runs[0].Spec.Cwd != want {
 		t.Fatalf("member = %+v, want cwd %s", m, want)
 	}
-	if !strings.Contains(h.core.Runs[0].Spec.Argv[1], "own git worktree on branch maestro/"+id+"/dev") {
-		t.Errorf("brief = %s", h.core.Runs[0].Spec.Argv[1])
+	if argv := h.core.Runs[0].Spec.Argv; !strings.Contains(argv[len(argv)-1], "own git worktree on branch maestro/"+id+"/dev") {
+		t.Errorf("brief = %s", argv[len(argv)-1])
 	}
 	head, err := hctest.LocalExec(context.Background(), hc.ExecSpec{Argv: []string{"git", "-C", want, "branch", "--show-current"}})
 	if err != nil || strings.TrimSpace(string(head.Stdout)) != "maestro/"+id+"/dev" {

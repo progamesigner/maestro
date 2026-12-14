@@ -16,11 +16,17 @@ const LabelRole = "maestro.role"
 
 // agentFlags maps each agent baton can start to the flag that picks its model and the flag, if any,
 // that must precede an initial prompt for the session to stay interactive (agy takes no positional prompt).
-var agentFlags = map[string]struct{ model, prompt string }{
-	"claude": {"--model", ""},
-	"codex":  {"--model", ""},
-	"agy":    {"--model", "-i"},
-	"pi":     {"--model", ""},
+// sandbox opens the agent's command sandbox just enough for baton to reach herdr-core.
+var agentFlags = map[string]struct {
+	model, prompt string
+	sandbox       []string
+}{
+	// Claude Code runs baton outside its sandbox; the sandbox cannot write where hc connects.
+	"claude": {model: "--model", sandbox: []string{"--settings", `{"sandbox":{"excludedCommands":["baton *"]}}`}},
+	// Codex's default sandbox blocks the socket to the core; --no-daemon keeps its commands under hc.
+	"codex": {model: "--model", sandbox: []string{"--no-daemon", "-s", "workspace-write", "-c", "sandbox_workspace_write.network_access=true"}},
+	"agy":   {model: "--model", prompt: "-i"},
+	"pi":    {model: "--model"},
 }
 
 // Agents lists the agents baton can start.
@@ -39,7 +45,7 @@ func AgentArgv(agent, model, brief string) ([]string, error) {
 	if !ok {
 		return nil, fmt.Errorf("baton cannot start agent %q; known agents: %s", agent, strings.Join(Agents(), ", "))
 	}
-	argv := []string{agent}
+	argv := append([]string{agent}, flags.sandbox...)
 	if model != "" {
 		argv = append(argv, flags.model, model)
 	}

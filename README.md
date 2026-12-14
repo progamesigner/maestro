@@ -77,6 +77,16 @@ The crew's state lives in herdr-core shared documents named `maestro-*`, not in 
 
 A post is delivered in order, and once unless a deliverer dies mid-send, even when the writer and the courier race. Delivery is at most once: a post typed into a terminal that ends before the agent reads it, as when its machine's herdr-core stops, is not typed again, because the cursor has already moved past it. `baton revive` lists the last five posts typed into the old terminal in the new agent's first message, so it can check whether each is done, and `baton read --me` shows them all. A `baton` older than the delivery claims cannot read the cursor document, so its delivery, `status` and `snapshot` fail. After upgrading, run `make install` again (unless you used `make link`) and restart couriers.
 
+### Agents in a sandbox
+
+Claude Code and Codex run an agent's shell commands in a sandbox, and their default sandboxes keep `baton` from reaching herdr-core. `--spawn` and `init --shape` start them with just enough opened for `baton`, the way [herdr-swarm-kit](https://github.com/MomoChenisMe/herdr-swarm-kit) does:
+
+- **Claude Code** gets `--settings '{"sandbox":{"excludedCommands":["baton *"]}}'`, so a `baton` command runs outside the sandbox and nothing else does. Claude Code keeps a command chained with `;`, `&&` or `|`, or inside a loop, in the sandbox, so the brief tells each agent to run `baton` on its own. On Linux, Claude Code ignores the list while `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` is `1`.
+- **Codex** gets `--no-daemon -s workspace-write -c sandbox_workspace_write.network_access=true`. Its sandbox blocks the core's socket unless network access is on, so this also lets the agent's commands reach the network. `--no-daemon` keeps its commands in its own terminal, under hc.
+- **Antigravity** asks before it first runs `baton`; allow it for the conversation.
+
+Nothing is written to the repository for this; the flags live only in the command line of the agent's terminal.
+
 ### Long posts
 
 A post longer than 600 bytes is stored in full. The recipient's terminal receives only a short line:
@@ -196,6 +206,7 @@ Agents started with `--spawn` get a first message that tells them how to work in
 Start with `baton doctor`. It checks `hc`, the core, the mod, the crew, the courier, each member and the hooks, and prints one line per check with the command that fixes it. `--json` prints the same checks for scripts and the panel: `{"checks":[{"name","state","detail","fix"}]}`. It exits 1 when a check fails. Until you run `make install`, it warns that the panel is not installed.
 
 - **A post was not delivered.** Run `baton status`. A member gets posts only when it is idle or done. A blocked member gets nothing until you answer it in its terminal. If no courier runs, `status` prints the command that starts one.
+- **An agent's `baton` fails with `Read-only file system` or `cannot start core`.** Its sandbox stopped it. A member that `--spawn` started runs `baton` as a command of its own; a chained one stays in the sandbox. A member you bound with `--terminal` was started without these flags (see Agents in a sandbox).
 - **The courier is gone, or the crew was started with `--no-courier`.** Run the `hc run … baton courier --crew ID` command that `baton status` or `baton doctor` prints.
 - **A commit or push is refused over a lease.** `baton status` shows who holds it. The holder can drop it with `baton unlease`, the lead or you can free it with `baton lease break GLOB|NAME`, or it ends when its `--ttl` runs out. `--no-verify` skips the check.
 - **`add --spawn --mode worktree` is refused.** Add `.worktrees/` to `.gitignore` and commit it.

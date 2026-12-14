@@ -25,7 +25,7 @@ Your commands:
 - baton task done N --note "what came of it": finish task N; the lead is told.
 - baton lease 'src/cart/**' --ttl 1h: reserve files before editing; baton unlease drops them. If someone else holds them, ask them or work on something else.
 - baton status: who is in the crew, who leads, and who holds which files.
-baton help lists the rest.
+baton help lists the rest. Run each baton command on its own, not chained with ;, && or | or inside a loop: your sandbox lets only a bare baton command reach the crew.
 When your piece is done, tell the lead with baton cue; baton status shows who leads.
 Start now: run baton read --me.`
 	if got := Brief(c, m); got != want {
@@ -50,7 +50,7 @@ Your commands:
 - baton task add "title" --to NAME: give a member a task; it is told at once.
 - baton lease 'src/cart/**' --ttl 1h: reserve files before editing; baton unlease drops them. If someone else holds them, ask them or work on something else.
 - baton status: who is in the crew, who leads, and who holds which files.
-baton help lists the rest.
+baton help lists the rest. Run each baton command on its own, not chained with ;, && or | or inside a loop: your sandbox lets only a bare baton command reach the crew.
 Start now: run baton read --me.`
 	if got := Brief(c, &Member{Name: "pm", Role: "lead", Mode: Shared, Cwd: "/src/shop"}); got != want {
 		t.Errorf("brief:\n%s\nwant:\n%s", got, want)
@@ -78,6 +78,15 @@ func TestBriefFollowsModeAndLead(t *testing.T) {
 }
 
 // Every brief teaches at most five commands, each once, and each of them exists.
+func TestBriefSaysToRunBatonAlone(t *testing.T) {
+	c := &Crew{ID: "abc123", Title: "Checkout", Lead: "pm", Members: map[string]*Member{"pm": {Name: "pm"}, "qa": {Name: "qa"}}}
+	for _, m := range []*Member{{Name: "pm", Mode: Shared}, {Name: "qa", Mode: Readonly}} {
+		if b := Brief(c, m); !strings.Contains(b, "Run each baton command on its own") {
+			t.Errorf("%s's brief does not say to run baton alone:\n%s", m.Name, b)
+		}
+	}
+}
+
 func TestBriefTeachesFiveCommands(t *testing.T) {
 	c := &Crew{ID: "abc123", Title: "Checkout", Lead: "pm", Members: map[string]*Member{"pm": {Name: "pm"}, "qa": {Name: "qa"}}}
 	cmd := regexp.MustCompile(`^- baton (\w+)`)
@@ -128,8 +137,8 @@ func TestNotices(t *testing.T) {
 
 func TestAgentArgv(t *testing.T) {
 	for _, tc := range []struct{ agent, model, want string }{
-		{"claude", "", "claude|hi"},
-		{"codex", "gpt-6", "codex|--model|gpt-6|hi"},
+		{"claude", "", `claude|--settings|{"sandbox":{"excludedCommands":["baton *"]}}|hi`},
+		{"codex", "gpt-6", "codex|--no-daemon|-s|workspace-write|-c|sandbox_workspace_write.network_access=true|--model|gpt-6|hi"},
 		{"agy", "fast", "agy|--model|fast|-i|hi"},
 		{"agy", "", "agy|-i|hi"},
 		{"pi", "", "pi|hi"},
