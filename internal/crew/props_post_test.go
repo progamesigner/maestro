@@ -3,23 +3,26 @@ package crew
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
-	"unicode/utf8"
 )
 
 // checkLongPost posts body after a fixed recipient, then checks the stored summary and that read returns the
-// posted text byte for byte. The posted text is the body with surrounding white space trimmed, as baton cue does.
+// cleaned text byte for byte: refCleanText, with surrounding white space trimmed, as baton cue does.
 func checkLongPost(t *testing.T, body string) {
 	t.Helper()
-	if !utf8.ValidString(body) {
-		return // JSON documents carry only valid UTF-8; see TestInvalidUTF8IsReplacedNotLost
-	}
 	s, _, c := newCrew(t)
 	ctx := context.Background()
 	text := "@engineer x" + body
-	want := strings.TrimSpace(text)
+	want := strings.TrimSpace(refCleanText(text))
 	p, err := s.Post(ctx, c, "pm", text)
+	if len(want) > MaxPost {
+		if err == nil {
+			t.Fatalf("a %d-byte post was taken", len(want))
+		}
+		return
+	}
 	if err != nil {
 		t.Fatalf("post: %v", err)
 	}
@@ -42,6 +45,19 @@ func checkLongPost(t *testing.T, body string) {
 	if err != nil || full != want || got.Seq != p.Seq {
 		t.Fatalf("read #%d = %q, %v; want %q", p.Seq, full, err, want)
 	}
+}
+
+var (
+	lineBreaks = regexp.MustCompile(`[\r\x{85}\x{2028}\x{2029}]`)
+	unsafeRune = regexp.MustCompile(`[\x00-\x08\x0b-\x1f\x7f-\x{9f}\p{Cf}\x{FFFD}]`)
+)
+
+// refCleanText is what a post may hold, stated with regexps rather than Clean's loop: CRLF and the
+// other line breaks become LF; bytes that are not UTF-8, U+FFFD, controls other than tab and LF, and
+// format characters go.
+func refCleanText(text string) string {
+	text = strings.ToValidUTF8(strings.ReplaceAll(text, "\r\n", "\n"), "\uFFFD")
+	return unsafeRune.ReplaceAllString(lineBreaks.ReplaceAllString(text, "\n"), "")
 }
 
 // refSummary is the summary a long post must show: its text up to the first CR or LF, cut after 120 runes
@@ -74,6 +90,8 @@ var longPostSeeds = []string{
 	"\r" + strings.Repeat("z", 700),
 	strings.Repeat("ü", 130) + "\n" + strings.Repeat("y", 700),
 	"\t\n " + strings.Repeat("中", 400) + " \n\t",
+	"\x1b[31m\u202e" + strings.Repeat("r", 700) + "\u2028tail\x85end\u200b",
+	"bad \xff byte\r\xff\n" + strings.Repeat("\xe2\x82", 400),
 }
 
 func TestLongPostSeeds(t *testing.T) {
@@ -87,21 +105,4 @@ func FuzzLongPost(f *testing.F) {
 		f.Add(b)
 	}
 	f.Fuzz(checkLongPost)
-}
-
-// Invalid UTF-8 cannot survive a JSON document; it must come back as U+FFFD, never as a post that fails to read.
-func TestInvalidUTF8IsReplacedNotLost(t *testing.T) {
-	s, _, c := newCrew(t)
-	ctx := context.Background()
-	for _, body := range []string{"@engineer bad \xff byte", "@engineer " + strings.Repeat("\xe2\x82", 400)} {
-		p, err := s.Post(ctx, c, "pm", body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, full, err := s.Read(ctx, c, p.Seq)
-		// JSON replaces each invalid byte with U+FFFD, as decoding rune by rune does.
-		if want := strings.Map(func(r rune) rune { return r }, body); err != nil || full != want {
-			t.Fatalf("read %q, %v", full, err)
-		}
-	}
 }
