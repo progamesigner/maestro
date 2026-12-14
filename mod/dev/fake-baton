@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+"""A stand-in for baton while developing the panel: serves fixture snapshots and accepts actions.
+
+  fake-baton use busy|empty|needs|longpost|overflow   switch the fixture (times move to now)
+  fake-baton fail core|missing-crew|off               make snapshot fail like baton would
+  fake-baton fail no-give                             answer task give like a baton without it
+  (doctor answers from the fail mode: core and missing-crew each fail one check)
+  fake-baton log                                      the actions the panel ran
+  fake-baton say FROM "@you text"                     a member posts (a post to you becomes a need)
+
+Everything else follows the panel contract in docs/panel.md. State lives in $FAKE_BATON_STATE,
+else dev/.state next to this script.
+"""
+import datetime as dt
+import json
+import os
+import re
+import sys
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+FIXTURES = os.path.join(HERE, "fixtures")
+STATE = os.environ.get("FAKE_BATON_STATE") or os.path.join(HERE, ".state")
+SNAP = os.path.join(STATE, "snapshot.json")
+LOG = os.path.join(STATE, "log")
+FAIL = os.path.join(STATE, "fail")
+VALUE_FLAGS = {"--crew", "--posts", "--changed", "--timeout", "--title", "--goal", "--agent", "--role", "--mode",
+               "--terminal", "--to", "--ttl", "--name", "--cwd", "--on", "--model", "--since", "--note",
+               "--lines", "--shape", "--agent-lead", "--agent-impl", "--agent-review"}
+STAMP = re.compile(r'"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)"')
+
+
+def now():
+    return dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+
+
+def iso(t):
+    return t.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse(args):
+    flags, pos, i = {}, [], 0
+    while i < len(args):
+        a = args[i]
+        if a == "--":
+            pos.extend(args[i + 1:])
+            break
+        if a in VALUE_FLAGS and i + 1 < len(args):
+            flags[a[2:]] = args[i + 1]
+            i += 2
+        elif a.startswith("--"):
+            k, _, v = a[2:].partition("=")
+            flags[k] = v or True
+            i += 1
+        else:
+            pos.append(a)
+            i += 1
+    return flags, pos
+
+
+def load():
+    if not os.path.exists(SNAP):
+        use("busy")
+    with open(SNAP) as f:
+        return json.load(f)
+
+
+def save(s, bump=True):
+    if bump:
+        s["token"] = os.urandom(8).hex()
+    os.makedirs(STATE, exist_ok=True)
+    tmp = SNAP + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(s, f, indent=2, ensure_ascii=False)
+    os.replace(tmp, SNAP)
+
+
+def fixture_text(name):
+    with open(os.path.join(FIXTURES, name + ".json")) as f:
+        return f.read()
+
+
+def use(name):
+    text = fixture_text(name)
+    stamps = [dt.datetime.strptime(m, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc) for m in STAMP.findall(text)]
+    s = json.loads(text)
+    utc = lambda x: dt.datetime.strptime(x, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
+    latest = [utc(p["at"]) for p in s["posts"]]
+    latest += [dt.datetime.fromtimestamp(n["since_ms"] / 1000, dt.timezone.utc) for n in s["needs_you"] if n.get("since_ms")]
+    if stamps and latest:
+        shift = now() - dt.timedelta(minutes=2) - max(latest)
+        text = STAMP.sub(lambda m: '"%s"' % iso(utc(m.group(1)) + shift), text)
+        s = json.loads(text)
+        for n in s["needs_you"]:  # since_ms is a number, which the stamp pattern leaves alone
+            if n.get("since_ms"):
+                n["since_ms"] += int(shift.total_seconds() * 1000)
+    save(s)
+
+
+def member(s, name):
+    for m in s["members"]:
+        if m["name"] == name:
+            return m
+    sys.exit(f"baton: no member {name} in crew {s['crew']['id'] if s['crew'] else '-'}")
+
+
+def drop_needs(s, keep):
+    s["needs_you"] = [n for n in s["needs_you"] if keep(n)]
+
+
+def cue(s, text, sender=None, say=True):
+    to = re.findall(r"@([\w.-]+)", text)
+    if not to:
+        sys.exit('baton: name someone: baton cue "@name text", or @all')
+    if "all" in to:
+        to = [m["name"] for m in s["members"]]
+    seq = s["last_seq"] + 1
+    s["posts"].append({"seq": seq, "from": sender or s["me"], "to": to, "text": text, "att": "", "size": 0, "at": iso(now())})
+    s["posts"] = s["posts"][-100:]
+    s["last_seq"] = seq
+    for m in s["members"]:
+        if m["name"] in to and m["status"] not in ("idle", "done"):
+            m["undelivered"] += 1
+    if sender:
+        if s["me"] in to:
+            p = s["posts"][-1]
+            s["needs_you"].append({"type": "post", "seq": seq, "from": sender, "text": text,
+                                "since_ms": int(dt.datetime.strptime(p["at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc).timestamp() * 1000)})
+            rank = {"blocked": 0, "post": 1, "idle": 2, "error": 3}
+            s["needs_you"].sort(key=lambda n: rank[n["type"]])
+    else:
+        drop_needs(s, lambda n: n["type"] != "post" and not (n["type"] == "idle" and n["member"] in to))
+    if say:
+        print(f"posted #{seq}")
+
+
+def main(argv):
+    if not argv:
+        print(__doc__)
+        return 2
+    cmd, rest = argv[0], argv[1:]
+    os.makedirs(STATE, exist_ok=True)
+    if cmd not in ("snapshot", "wait", "use", "fail", "log", "say", "peek", "doctor"):
+        with open(LOG, "a") as f:
+            f.write(json.dumps(argv) + "\n")
+    flags, pos = parse(rest)
+
+    if cmd == "use":
+        use(pos[0] if pos else "busy")
+        return 0
+    if cmd == "fail":
+        if not pos or pos[0] == "off":
+            if os.path.exists(FAIL):
+                os.remove(FAIL)
+        else:
+            with open(FAIL, "w") as f:
+                f.write(pos[0])
+        s = load()
+        save(s)
+        return 0
+    if cmd == "log":
+        if os.path.exists(LOG):
+            sys.stdout.write(open(LOG).read())
+        return 0
+
+    if cmd == "snapshot":
+        mode = open(FAIL).read().strip() if os.path.exists(FAIL) else ""
+        if mode == "core":
+            print("baton: cannot reach herdr-core: hc connect: connection refused", file=sys.stderr)
+            return 1
+        if mode == "missing-crew":
+            print("baton: no crew 9f9f9f", file=sys.stderr)
+            return 1
+        s = load()
+        want = flags.get("crew")
+        if want and s["crew"] and want != s["crew"]["id"]:
+            for name in sorted(os.listdir(FIXTURES)):
+                if json.loads(fixture_text(name[:-5])).get("crew", {}) and json.loads(fixture_text(name[:-5]))["crew"]["id"] == want:
+                    use(name[:-5])
+                    s = load()
+                    break
+        if "posts" in flags:
+            s["posts"] = s["posts"][-int(flags["posts"]):]
+        json.dump(s, sys.stdout, ensure_ascii=False)
+        print()
+        return 0
+
+    if cmd == "wait":
+        token = flags.get("changed", "")
+        limit = float(str(flags.get("timeout", "25s")).rstrip("s"))
+        end = time.time() + limit
+        while time.time() < end:
+            s = load()
+            if s["token"] != token:
+                print(s["token"])
+                return 0
+            time.sleep(0.2)
+        return 3
+
+    if cmd == "doctor":
+        mode = open(FAIL).read().strip() if os.path.exists(FAIL) else ""
+        checks = [{"name": "hc", "state": "ok", "detail": "hc 0.1.23", "fix": ""}]
+        if mode == "core":
+            checks.append({"name": "core", "state": "fail", "detail": "herdr-core is not running",
+                           "fix": "hc server start"})
+        else:
+            checks.append({"name": "core", "state": "ok", "detail": "herdr-core answers", "fix": ""})
+        if mode == "missing-crew":
+            checks.append({"name": "crew", "state": "fail", "detail": "no crew 9f9f9f on this core",
+                           "fix": "baton status, then baton init --title T"})
+        checks.append({"name": "courier", "state": "warn", "detail": "no courier runs for the crew",
+                       "fix": "hc run --bg --name maestro-courier baton courier"})
+        if "json" in flags:
+            json.dump({"checks": checks}, sys.stdout)
+            print()
+        else:
+            for c in checks:
+                print(f"{c['state']}  {c['name']}  {c['detail']}" + (f"  fix: {c['fix']}" if c["fix"] else ""))
+        return 1 if any(c["state"] == "fail" for c in checks) else 0
+
+    s = load()
+    if "json" in flags and os.environ.get("FAKE_BATON_NO_JSON") and cmd != "snapshot":
+        print("flag provided but not defined: -json", file=sys.stderr)  # what an older baton says
+        return 2
+    if cmd == "init":
+        cid = os.urandom(3).hex()
+        s.update(crew={"id": cid, "title": flags.get("title", "Crew"), "goal": flags.get("goal", ""), "lead": s["me"], "created": iso(now())},
+                 members=[], needs_you=[], posts=[], last_seq=0, tasks=[], leases=[])
+        s["crews"] = [{"id": cid, "title": s["crew"]["title"]}] + s["crews"]
+        shape = flags.get("shape")
+        if shape:
+            if not flags.get("goal"):
+                print("baton: --shape needs --goal; the lead's first post carries it", file=sys.stderr)
+                return 1
+            plan = [("lead", "lead", "shared"), ("impl", "implementer", "shared")]
+            if shape == "trio":
+                plan.append(("review", "reviewer", "readonly"))
+            for name, role, mode in plan:
+                s["members"].append({"name": name, "agent": flags.get("agent-" + name, "claude"), "role": role, "mode": mode,
+                                     "terminal": "t9%d" % len(s["members"]), "status": "idle", "kind": "", "msg": "", "progress": None,
+                                     "lead": name == "lead", "task": None, "undelivered": 0, "leases": 0})
+            s["crew"]["lead"] = "lead"
+            cue(s, f"@lead You lead this crew. Goal: {flags['goal']}", say="json" not in flags)  # --json: stdout is one object
+        if "json" in flags:
+            ms = [{k: m[k] for k in ("name", "agent", "role", "mode", "terminal")} for m in s["members"]]
+            print(json.dumps({"crew": cid, "title": s["crew"]["title"], "lead": s["crew"]["lead"], "members": ms, "courier": "t99"}))
+        elif shape:
+            print(f"Crew {cid} ({s['crew']['title']}) started as a {shape}; lead leads it.")
+        else:
+            print(f"Crew {cid} ({s['crew']['title']}) started; you lead it.")
+    elif s["crew"] is None:
+        print("baton: no crew is open; start one with baton init", file=sys.stderr)
+        return 1
+    elif cmd in ("cue", "tutti"):
+        text = " ".join(pos)
+        cue(s, text if cmd == "cue" else "@all " + text)
+    elif cmd == "peek":
+        m = member(s, pos[0])
+        if not m["terminal"]:  # as baton peek
+            print(f"baton: {m['name']} has no terminal", file=sys.stderr)
+            return 1
+        if m["status"] == "gone":  # as baton peek: a gone member has no screen to show
+            print(f"baton: {m['name']} is gone ({m['terminal']} ended); start it again with baton revive {m['name']}", file=sys.stderr)
+            return 1
+        n = int(flags.get("lines", 40))
+        lines = [f"\x1b[1m{m['agent']}\x1b[0m · {m['name']} ({m['terminal']})", "",
+                 f"> {m['msg'] or m['status'] or 'ready'}", f"  step {int(time.time()) % 97}: reading src/cart/reducer.ts",
+                 "  ✓ 12 tests passed", "\x1b]0;title\x07$ "]
+        print(json.dumps({"member": m["name"], "terminal": m["terminal"], "status": m["status"], "lines": lines[-n:]}))
+        return 0
+    elif cmd == "say":
+        cue(s, " ".join(pos[1:]), sender=pos[0])
+    elif cmd == "close":
+        cid, title = s["crew"]["id"], s["crew"]["title"]
+        s["crews"] = [c for c in s["crews"] if c["id"] != cid]
+        s.update(crew=None, members=[], needs_you=[], posts=[], last_seq=0, tasks=[], leases=[])
+        print(f"Crew {cid} ({title}) is closed.")
+        if "cleanup" in flags:
+            print("Stopped courier t99.\nWorktrees members used; remove each once its work is merged or saved:")
+            print("  git worktree remove .worktrees/engineer")
+        print("Left running: pm (t2), engineer (t3). Stop them yourself once their work is saved.")
+    elif cmd == "task" and pos and pos[0] == "give" and os.path.exists(FAIL) and open(FAIL).read().strip() == "no-give":
+        print('baton: usage: baton task add "title" [--to NAME] | claim N | done N [--note TEXT] | drop N | list [--json]', file=sys.stderr)
+        return 2
+    elif cmd == "task" and pos and pos[0] == "give":
+        tid, name = int(pos[1]), pos[2]
+        t = next((t for t in s["tasks"] if t["id"] == tid), None)
+        if not t or t["state"] != "open":
+            print(f"baton: task {tid} is not open", file=sys.stderr)
+            return 1
+        member(s, name)
+        t.update(owner=name, state="claimed", updated=iso(now()))
+        member(s, name)["task"] = tid
+        drop_needs(s, lambda n: not (n["type"] == "idle" and n["member"] == name))
+        cue(s, f"@{name} task #{tid}: {t['title']}")
+    elif cmd == "pass":
+        name = pos[0]
+        if name != s["me"]:
+            member(s, name)
+        s["crew"]["lead"] = name
+        for m in s["members"]:
+            m["lead"] = m["name"] == name
+    elif cmd == "kill":
+        m = member(s, pos[0])
+        m["status"] = "gone"
+        drop_needs(s, lambda n: n.get("member") != m["name"])
+        s["needs_you"].append({"type": "error", "member": m["name"], "msg": "terminal ended", "since_ms": 0})
+    elif cmd == "revive":
+        m = member(s, pos[0])
+        m.update(status="idle", kind="", msg="")
+        drop_needs(s, lambda n: n.get("member") != m["name"])
+    elif cmd == "add":
+        name = pos[0]
+        if any(m["name"] == name for m in s["members"]):
+            print(f"baton: {name} is already in the crew", file=sys.stderr)
+            return 1
+        s["members"].append({"name": name, "agent": flags.get("agent", "claude"), "role": flags.get("role", name),
+                             "mode": flags.get("mode", "shared"), "terminal": "t9%d" % len(s["members"]), "status": "idle",
+                             "kind": "", "msg": "", "progress": None, "lead": False, "task": None, "undelivered": 0, "leases": 0})
+    elif cmd == "task" and pos and pos[0] == "add":
+        tid = max([t["id"] for t in s["tasks"]] + [0]) + 1
+        owner = flags.get("to", "")
+        s["tasks"].append({"id": tid, "title": " ".join(pos[1:]), "owner": owner, "state": "claimed" if owner else "open",
+                           "note": "", "created": iso(now()), "updated": iso(now())})
+        if owner:
+            member(s, owner)["task"] = tid
+            drop_needs(s, lambda n: not (n["type"] == "idle" and n["member"] == owner))
+        print(f"task {tid}")
+    elif cmd == "read":
+        seq = int(pos[0])
+        p = next((p for p in s["posts"] if p["seq"] == seq), None)
+        if not p:
+            print(f"baton: no post {seq}", file=sys.stderr)
+            return 1
+        body = p["text"].rstrip("…") + "\n\n" + "\n".join(f"{i}. Step {i} of the plan, with the reasoning behind it." for i in range(1, 9))
+        print(f"#{seq} from {p['from']} to {', '.join(p['to'])}\n\n{body}")
+        return 0
+    elif cmd == "diff":
+        member(s, pos[0])
+        print(" src/cart/reducer.ts       | 84 ++++++++++++++------\n src/cart/reducer.test.ts  | 41 ++++++++++\n src/cart/flags.ts         |  6 +-\n src/cart/components/checkout/summary/PromotionCodeBreakdownRow.stories.tsx | 27 +++++++++++++++\n 4 files changed, 139 insertions(+), 19 deletions(-)")
+        return 0
+    else:
+        print(f'baton: unknown command "{cmd}"', file=sys.stderr)
+        return 2
+    save(s)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

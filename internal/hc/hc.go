@@ -75,6 +75,7 @@ func Dial(ctx context.Context, bin, on string) (*Client, error) {
 		bin = "hc"
 	}
 	cmd := exec.CommandContext(ctx, bin, "connect")
+	ownGroup(cmd)
 	stderr := &bytes.Buffer{}
 	cmd.Stderr = stderr
 	w, err := cmd.StdinPipe()

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -43,8 +42,6 @@ func hubState(t *testing.T, s *Store, id string) string {
 	b, _ := json.Marshal(map[string]any{"lead": c.Lead, "leases": leases, "posts": posts, "applied": last, "failed": failed})
 	return string(b)
 }
-
-var lineSeq = regexp.MustCompile(`(?m)^\[maestro #(\d+) from `)
 
 // delivered counts the posts typed into each terminal; notices about refused ops are not posts.
 func delivered(core interface{ SentTo(string) []string }) string {

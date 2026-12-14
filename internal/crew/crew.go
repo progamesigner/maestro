@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/progamesigner/maestro/internal/hc"
@@ -66,7 +68,8 @@ type Member struct {
 	Cwd   string `json:"cwd,omitempty"`
 	On    string `json:"on,omitempty"`
 	Model string `json:"model,omitempty"`
-	Base  string `json:"base,omitempty"` // the commit a worktree member branched from
+	Base  string `json:"base,omitempty"`  // the commit a worktree member branched from
+	Baton string `json:"baton,omitempty"` // baton's path on machine On, when it is not "baton"
 }
 
 // MemberNames returns the member names in order.
@@ -93,14 +96,17 @@ func (c *Crew) MemberAt(terminal string) *Member {
 }
 
 type index struct {
-	Crews map[string]IndexEntry `json:"crews"`
+	Crews  map[string]IndexEntry `json:"crews"`
+	Closes int                   `json:"closes,omitempty"` // how many crews were closed, to order them
 }
 
 // IndexEntry describes one crew in maestro-index.
 type IndexEntry struct {
-	Title   string    `json:"title"`
-	Created time.Time `json:"created"`
-	Closed  bool      `json:"closed,omitempty"`
+	Title    string    `json:"title"`
+	Created  time.Time `json:"created"`
+	Closed   bool      `json:"closed,omitempty"`
+	ClosedAt time.Time `json:"closed_at,omitzero"`
+	CloseSeq int       `json:"close_seq,omitempty"` // index.Closes when it closed; higher closed later
 }
 
 // Store reads and writes crews on one core.
@@ -112,6 +118,8 @@ type Store struct {
 	// Poll makes waits and couriers also re-check this often, for a core whose events they cannot hear
 	// (MAESTRO_HUB: reads go to the hub, but events come only from the local core).
 	Poll time.Duration
+
+	mirrorMu sync.Mutex // one Mirror at a time through this Store
 }
 
 func (s *Store) now() time.Time {
@@ -181,8 +189,15 @@ var randomHex = func(n int) string {
 
 // Init creates a crew. A non-empty lead must be You or a member added in the same call through first.
 func (s *Store) Init(ctx context.Context, title, goal, lead string, first *Member) (*Crew, error) {
+	title, goal = strings.TrimSpace(Flat(title)), strings.TrimSpace(Clean(goal))
 	if title == "" {
 		return nil, errors.New("a crew needs a title")
+	}
+	if err := capped("the title", title, MaxTitle); err != nil {
+		return nil, err
+	}
+	if err := capped("the goal", goal, MaxTitle); err != nil {
+		return nil, err
 	}
 	if lead == "" {
 		lead = You
@@ -292,7 +307,7 @@ func (s *Store) Resolve(ctx context.Context, id, terminal string) (*Crew, error)
 }
 
 // ErrNoCrew means no crew is open on this core.
-var ErrNoCrew = errors.New("no crew is open; start one with baton init")
+var ErrNoCrew = errors.New(`no crew is open; start one with: baton init --shape trio --title "T" --goal "G"`)
 
 func checkMember(m *Member) error {
 	if !namePattern.MatchString(m.Name) || m.Name == You || m.Name == "all" {
@@ -304,7 +319,10 @@ func checkMember(m *Member) error {
 	if !slices.Contains([]string{Shared, Worktree, Readonly}, m.Mode) {
 		return fmt.Errorf("mode %q: use shared, worktree or readonly", m.Mode)
 	}
-	return nil
+	m.Role = strings.TrimSpace(Flat(m.Role))
+	return errors.Join(capped("agent", m.Agent, MaxMemberWord), capped("model", m.Model, MaxMemberWord),
+		capped("terminal", m.Terminal, MaxMemberWord), capped("machine", m.On, MaxMemberWord),
+		capped("role", m.Role, MaxRole), capped("folder", m.Cwd, MaxCwd))
 }
 
 // Add puts a member in the crew.
@@ -319,6 +337,9 @@ func (s *Store) Add(ctx context.Context, id string, m Member) (*Crew, error) {
 		}
 		if c.Members[m.Name] != nil {
 			return fmt.Errorf("%s is already in the crew", m.Name)
+		}
+		if len(c.Members) >= MaxMembers {
+			return fmt.Errorf("the crew has %d members, the most it can", len(c.Members))
 		}
 		if other := c.MemberAt(m.Terminal); other != nil {
 			return fmt.Errorf("terminal %s already belongs to %s", m.Terminal, other.Name)
