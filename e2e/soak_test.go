@@ -136,14 +136,34 @@ func setupSoak(t *testing.T, out string) *soak {
 	}
 	s.id = m[1]
 	s.add(&soakMember{name: "pm", core: hub, state: pm.state, addr: pm.Addr})
+	// eng shares the checkout and far1 has its own worktree, so leases race between members on both cores;
+	// the rest are readonly. A member on another machine cannot share the checkout.
+	mode := func(name string) string {
+		switch name {
+		case "eng":
+			return "shared"
+		case "far1":
+			return "worktree"
+		}
+		return "readonly"
+	}
 	for i, name := range []string{"eng", "qa", "doc"} {
-		a := hub.Spawn(pm.Addr, name, agentNames[i], "idle", "--cwd", hub.Dir, "--mode", "readonly")
+		a := hub.Spawn(pm.Addr, name, agentNames[i], "idle", "--cwd", hub.Dir, "--mode", mode(name))
 		s.add(&soakMember{name: name, core: hub, state: a.state, addr: a.Addr})
 	}
+	farRepo := lap.Repo() // far1's worktree needs a repository with a commit
+	WriteFile(t, farRepo, "README.md", "soak\n")
+	WriteFile(t, farRepo, ".gitignore", ".worktrees/\n")
+	lap.Git(farRepo, "", "add", ".")
+	lap.Git(farRepo, "", "commit", "-qm", "start")
 	for i, name := range []string{"far1", "far2"} {
+		cwd := lap.home
+		if mode(name) == "worktree" {
+			cwd = farRepo
+		}
 		a := lap.control(name)
 		a.write("idle")
-		o := hub.Do(pm.Addr, "add", name, "--agent", agentNames[i], "--spawn", "--on", "b", "--cwd", lap.home, "--mode", "readonly")
+		o := hub.Do(pm.Addr, "add", name, "--agent", agentNames[i], "--spawn", "--on", "b", "--cwd", cwd, "--mode", mode(name))
 		sp := spawned.FindStringSubmatch(o)
 		if sp == nil || !strings.HasPrefix(sp[1], "b/") {
 			t.Fatalf("add %s --on b: %q", name, o)
@@ -602,6 +622,31 @@ func (s *soak) addressees(p soakPost) []string {
 	return out
 }
 
+var leadingMention = regexp.MustCompile(`^@([A-Za-z0-9_-]+)\s+`)
+
+// issuedTo is who a post op addressed: everyone else for tutti, else the leading mentions of its text.
+func (s *soak) issuedTo(op *soakOp) []string {
+	if op.args[0] == "tutti" {
+		return slices.DeleteFunc(slices.Clone(s.names), func(n string) bool { return n == op.who })
+	}
+	named := map[string]bool{}
+	for text := op.args[len(op.args)-1]; ; {
+		m := leadingMention.FindStringSubmatch(text)
+		if m == nil {
+			break
+		}
+		named[m[1]] = true
+		text = text[len(m[0]):]
+	}
+	var out []string
+	for _, n := range s.names {
+		if named[n] && n != op.who {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 type receipt struct {
 	at    int64
 	state string
@@ -741,13 +786,30 @@ func (s *soak) check() {
 		}
 	}
 
+	// Recipients: a post we issued goes to the members its text named, whatever the hub recorded as To.
+	issued := map[string][]string{}
+	for _, op := range s.ops {
+		if strings.HasPrefix(op.token, "p") && effective(op) {
+			issued[op.token] = s.issuedTo(op)
+		}
+	}
+	for tok, want := range issued {
+		if got := byToken[tok]; len(got) == 1 && !slices.Equal(s.addressees(got[0]), want) {
+			add("post-to", "%s (#%d) is addressed to %v in the hub, want %v", tok, got[0].Seq, s.addressees(got[0]), want)
+		}
+	}
+
 	// Deliveries: every addressee got every post once, in order, and never while it was blocked.
 	addressed := map[string]map[int]bool{}
 	for _, n := range s.names {
 		addressed[n] = map[int]bool{}
 	}
 	for _, p := range ps {
-		for _, n := range s.addressees(p) {
+		to := s.addressees(p)
+		if tok := tokenRe.FindString(p.Text); tok != "" && issued[tok] != nil {
+			to = issued[tok]
+		}
+		for _, n := range to {
 			addressed[n][p.Seq] = true
 		}
 	}
@@ -788,8 +850,8 @@ func (s *soak) check() {
 		add("info", "%d deliveries reached an agent whose last report was blocked, counting those within %s", strictBlocked, blockGap)
 	}
 
-	// Leases: no two members hold the same glob (baton refuses only that; overlapping globs are allowed and
-	// reported as info), and each member holds what its ops left it.
+	// Leases: no two members hold overlapping globs, which baton refuses, and each member holds what its ops
+	// left it.
 	snap, err := s.snapshot()
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
@@ -807,7 +869,7 @@ func (s *soak) check() {
 			case a.Member != b.Member && a.Glob == b.Glob:
 				add("lease-same-glob", "%s and %s both hold %s", a.Member, b.Member, a.Glob)
 			case a.Member != b.Member && globsOverlap(a.Glob, b.Glob):
-				add("info", "overlapping leases: %s holds %s and %s holds %s", a.Member, a.Glob, b.Member, b.Glob)
+				add("lease-overlap", "%s holds %s and %s holds %s", a.Member, a.Glob, b.Member, b.Glob)
 			}
 		}
 	}
@@ -831,6 +893,22 @@ func (s *soak) check() {
 		if !mapsEqual(want, held[n]) {
 			add("lease-model", "%s holds %v, its ops leave %v", n, setKeys(held[n]), setKeys(want))
 		}
+	}
+
+	for _, n := range []string{"eng", "far1"} {
+		tried, took := 0, 0
+		for _, op := range s.ops {
+			if op.who == n && op.args[0] == "lease" {
+				tried++
+				if effective(op) {
+					took++
+				}
+			}
+		}
+		if tried >= 5 && took == 0 {
+			add("lease-coverage", "%s tried %d leases and took none", n, tried)
+		}
+		add("info", "%s took %d of %d leases", n, took, tried)
 	}
 
 	if u := s.undrained(); len(u) > 0 {
