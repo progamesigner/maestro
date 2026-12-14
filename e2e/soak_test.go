@@ -70,9 +70,6 @@ const (
 var leaseGlobs = []string{"src/a/**", "src/b/**", "src/**", "docs/**"}
 
 func TestSoak(t *testing.T) {
-	if !courierPulls(t) {
-		t.Skip("the courier does not run PullLoop yet (branch w-wire); without it core b's members never drain")
-	}
 	dur := 20 * time.Minute
 	if v := os.Getenv("SOAK_DURATION"); v != "" {
 		d, err := time.ParseDuration(v)
