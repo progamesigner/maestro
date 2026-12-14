@@ -86,9 +86,18 @@ func sender(c *Crew, m *Member) string {
 }
 
 // RestartBrief is the first message of a revived member. Its agent starts with no memory of the crew, so it
-// gets the whole brief again.
-func RestartBrief(c *Crew, m *Member) string {
-	return "Your terminal was restarted, so you start fresh. Your earlier posts and tasks are still in the crew.\n" + Brief(c, m)
+// gets the whole brief again, then typed: the posts typed last into its old terminal, which may have ended
+// before its agent read them.
+func RestartBrief(c *Crew, m *Member, typed []Post) string {
+	s := "Your terminal was restarted, so you start fresh. Your earlier posts and tasks are still in the crew.\n" + Brief(c, m)
+	if len(typed) == 0 {
+		return s
+	}
+	s += "\nThese posts were typed into your old terminal last. It may have ended before they were read, so check whether each is done:"
+	for _, p := range typed {
+		s += "\n- " + Flat(p.Line()) // never at a line start, where it would pass for a typed post
+	}
+	return s
 }
 
 // TaskNotice is the post that tells a member it was given a task.

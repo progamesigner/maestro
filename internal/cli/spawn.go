@@ -188,7 +188,11 @@ func (r *runner) revive(args []string) error {
 		return fmt.Errorf("%s was not started by baton; start its agent yourself, then baton remove and baton add --terminal", m.Name)
 	}
 	old := m.Terminal
-	brief := crew.RestartBrief(c, m)
+	typed, err := r.st.LastTyped(r.ctx, c, m.Name, old)
+	if err != nil {
+		return err
+	}
+	brief := crew.RestartBrief(c, m, typed)
 	if m.On != "" {
 		m.Baton = r.batonOn(m.On, m.Baton)
 		brief += crew.BatonNote(m.Baton)

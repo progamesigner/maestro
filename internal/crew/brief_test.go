@@ -106,7 +106,7 @@ func TestRestartBriefIsTheWholeBrief(t *testing.T) {
 	c := &Crew{ID: "abc123", Title: "Checkout", Lead: "pm"}
 	m := &Member{Name: "qa", Role: "reviewer", Mode: Readonly, Cwd: "/r"}
 	want := "Your terminal was restarted, so you start fresh. Your earlier posts and tasks are still in the crew.\n" + Brief(c, m)
-	if got := RestartBrief(c, m); got != want {
+	if got := RestartBrief(c, m, nil); got != want {
 		t.Errorf("restart brief:\n%s", got)
 	}
 }

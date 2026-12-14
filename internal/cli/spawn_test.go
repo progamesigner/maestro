@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -415,5 +416,35 @@ func TestMemberLifecycleWithACourier(t *testing.T) {
 	}
 	if got, _ := h.core.Get(t.Context(), again.Address); got.State != "live" {
 		t.Fatalf("close ended dev: %s", got.State)
+	}
+}
+
+func TestReviveRepeatsThePostsTypedLastIntoTheOldTerminal(t *testing.T) {
+	h := newHarness(t)
+	h.getwd = h.dir
+	h.crew()
+	h.ok("add", "dev", "--agent", "codex", "--spawn")
+	first := h.core.Runs[0].Address
+	h.core.SetStatus(first, "idle")
+	for i := 1; i <= 6; i++ {
+		h.ok("cue", fmt.Sprintf("@dev step %d", i))
+	}
+	h.ok("cue", "@engineer not for dev")
+	if typed := strings.Join(h.core.SentTo(first), "\n"); !strings.Contains(typed, "step 6") {
+		t.Fatalf("dev's terminal got %q", typed)
+	}
+	h.ok("kill", "dev")
+	h.ok("cue", "@dev after the kill")
+	h.ok("revive", "dev")
+	b := h.core.Runs[1].Spec.Argv[len(h.core.Runs[1].Spec.Argv)-1]
+	for i := 2; i <= 6; i++ {
+		if !strings.Contains(b, fmt.Sprintf("] @dev step %d\n", i)) && !strings.HasSuffix(b, fmt.Sprintf("] @dev step %d", i)) {
+			t.Errorf("the revive brief lacks step %d:\n%s", i, b)
+		}
+	}
+	for _, not := range []string{"step 1", "not for dev", "after the kill"} {
+		if strings.Contains(b, not) {
+			t.Errorf("the revive brief repeats %q:\n%s", not, b)
+		}
 	}
 }
