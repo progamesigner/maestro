@@ -255,24 +255,56 @@ func after(out, posts []Post, since int) []Post {
 }
 
 // segmentOf finds the segment that holds post seq, and reports false when there is no such post yet.
-// No segment holds more than SegmentMaxPosts posts, so counting that many per segment never lands past seq's
-// segment; only segments cut short by SegmentMaxBytes make it read more than one.
+// No segment holds more than SegmentMaxPosts posts, so segment (seq-1)/SegmentMaxPosts+1 starts at or before seq.
+// Past it, it tries c.Segments, the newest segment as last recorded, then gallops forward and bisects: a post near
+// the end costs a few reads and one further back O(log segments), even with segments cut short by size.
 func (s *Store) segmentOf(ctx context.Context, c *Crew, seq int) (int, segment, bool, error) {
-	n := (seq-1)/SegmentMaxPosts + 1
-	for {
-		g, ok, err := get[segment](ctx, s.Core, segmentDoc(c.ID, n))
-		if err != nil || !ok {
-			return n, g, false, err
-		}
-		end := g.First + len(g.Posts)
-		if seq < g.First {
-			return n, g, false, fmt.Errorf("log segment %d starts at #%d, after #%d", n, g.First, seq)
-		}
-		if seq < end {
-			return n, g, true, nil
-		}
-		n += 1 + (seq-end)/SegmentMaxPosts
+	lo := (seq-1)/SegmentMaxPosts + 1 // segment lo starts at or before seq
+	g, ok, err := get[segment](ctx, s.Core, segmentDoc(c.ID, lo))
+	if err != nil || !ok {
+		return lo, g, false, err
 	}
+	hi, hiExists := 0, false // once hi > 0, segment hi starts after seq or does not exist
+	step := 0                // 0 until the hint is tried; then the gallop stride, doubled on each probe
+	for seq >= g.First+len(g.Posts) {
+		n := lo + step
+		switch {
+		case hi > 0:
+			n = (lo + hi) / 2
+		case step == 0 && c.Segments > lo:
+			n = c.Segments
+		case step == 0:
+			n = lo + 1
+		}
+		step = max(step*2, 1)
+		if n == lo {
+			break // hi == lo+1
+		}
+		h, ok, err := get[segment](ctx, s.Core, segmentDoc(c.ID, n))
+		if err != nil {
+			return n, h, false, err
+		}
+		if ok && h.First <= seq {
+			lo, g = n, h
+		} else {
+			hi, hiExists = n, ok
+		}
+	}
+	if seq < g.First+len(g.Posts) {
+		return lo, g, true, nil
+	}
+	if !hiExists {
+		return lo, g, false, nil // seq is past the newest post
+	}
+	// Segment lo ended before seq and its successor starts after it: lo filled up after we read it.
+	g, _, err = get[segment](ctx, s.Core, segmentDoc(c.ID, lo))
+	if err != nil {
+		return lo, g, false, err
+	}
+	if seq < g.First || seq >= g.First+len(g.Posts) {
+		return lo, g, false, fmt.Errorf("log segment %d ends before #%d and segment %d starts after it", lo, seq, hi)
+	}
+	return lo, g, true, nil
 }
 
 // Read returns one post and its full text.
