@@ -34,6 +34,12 @@ type soakMember struct {
 	addr   string
 }
 
+// chaosSpan is a chaos action that ended the terminals of who between from and to.
+type chaosSpan struct {
+	who      []string
+	from, to time.Time
+}
+
 type soakOp struct {
 	at     time.Duration
 	who    string
@@ -57,6 +63,7 @@ type soak struct {
 	log      *os.File
 	ops      []*soakOp
 	notes    []string // chaos and sampler observations
+	spans    []chaosSpan
 	k        int
 	chaosing atomic.Int32 // >0 while a chaos action is in progress
 	epoch    atomic.Int64 // bumps at every chaos action
@@ -64,7 +71,8 @@ type soak struct {
 
 const (
 	leaseTTL = "1h"
-	blockGap = 300 * time.Millisecond // a delivery this long after the agent reported blocked is a violation
+	// Baton reads a member's status, then types; an agent that turns blocked in between can still get the post.
+	blockGap = time.Second // a delivery this long after the agent reported blocked is a violation
 )
 
 var leaseGlobs = []string{"src/a/**", "src/b/**", "src/**", "docs/**"}
@@ -265,9 +273,21 @@ func (s *soak) actor(ctx context.Context, r *rand.Rand) {
 		case x < 73:
 			s.baton(who, "", "lease", pick(r, leaseGlobs), "--ttl", leaseTTL)
 		case x < 80:
-			if r.Intn(4) == 0 {
+			// Mostly drop a lease the member holds, so leases come free and other members get their turn.
+			var mine []string
+			if snap, err := s.snapshot(); err == nil {
+				for _, l := range snap.Leases {
+					if l.Member == who {
+						mine = append(mine, l.Glob)
+					}
+				}
+			}
+			switch {
+			case r.Intn(4) == 0:
 				s.baton(who, "", "unlease")
-			} else {
+			case len(mine) > 0 && r.Intn(5) > 0:
+				s.baton(who, "", "unlease", pick(r, mine))
+			default:
 				s.baton(who, "", "unlease", pick(r, leaseGlobs))
 			}
 		case x < 88:
@@ -337,13 +357,27 @@ func (s *soak) chaos(ctx context.Context, r *rand.Rand) {
 	for sleepCtx(ctx, lo+time.Duration(r.Int63n(int64(hi-lo)))) {
 		s.chaosing.Add(1)
 		s.epoch.Add(1)
+		span := chaosSpan{from: time.Now()}
 		switch r.Intn(3) {
 		case 0:
 			s.restartCourier(r)
 		case 1:
-			s.killRevive(pick(r, s.names[1:]), r)
+			name := pick(r, s.names[1:])
+			span.who = []string{name}
+			s.killRevive(name, r)
 		default:
+			for _, n := range s.names {
+				if s.members[n].remote {
+					span.who = append(span.who, n)
+				}
+			}
 			s.restartB(r)
+		}
+		span.to = time.Now()
+		if span.who != nil {
+			s.mu.Lock()
+			s.spans = append(s.spans, span)
+			s.mu.Unlock()
 		}
 		s.epoch.Add(1)
 		s.chaosing.Add(-1)
@@ -596,11 +630,26 @@ func (s *soak) undrained() []string {
 }
 
 type soakPost struct {
-	Seq  int      `json:"seq"`
-	From string   `json:"from"`
-	To   []string `json:"to"`
-	Text string   `json:"text"`
-	Op   string   `json:"op"`
+	Seq  int       `json:"seq"`
+	From string    `json:"from"`
+	To   []string  `json:"to"`
+	Text string    `json:"text"`
+	Op   string    `json:"op"`
+	At   time.Time `json:"at"`
+}
+
+// lostToChaos reports whether p was posted while a chaos action was ending name's terminal. A post typed into
+// a terminal that ends before the agent reads it is lost: the cursor has moved past it and revive does not
+// send it again. Delivery is at most once.
+func (s *soak) lostToChaos(p soakPost, name string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, sp := range s.spans {
+		if slices.Contains(sp.who, name) && p.At.After(sp.from.Add(-2*time.Second)) && p.At.Before(sp.to) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *soak) posts() ([]soakPost, error) {
@@ -693,7 +742,7 @@ func (s *soak) missingDeliveries() []string {
 	var missing []string
 	for _, p := range ps {
 		for _, n := range s.addressees(p) {
-			if got[n][p.Seq] == 0 {
+			if got[n][p.Seq] == 0 && !s.lostToChaos(p, n) {
 				missing = append(missing, fmt.Sprintf("#%d to %s", p.Seq, n))
 			}
 		}
@@ -800,6 +849,10 @@ func (s *soak) check() {
 	}
 
 	// Deliveries: every addressee got every post once, in order, and never while it was blocked.
+	bySeq := map[int]soakPost{}
+	for _, p := range ps {
+		bySeq[p.Seq] = p
+	}
 	addressed := map[string]map[int]bool{}
 	for _, n := range s.names {
 		addressed[n] = map[int]bool{}
@@ -840,7 +893,12 @@ func (s *soak) check() {
 			}
 		}
 		for seq := range addressed[n] {
-			if count[seq] == 0 {
+			if count[seq] > 0 {
+				continue
+			}
+			if p := bySeq[seq]; s.lostToChaos(p, n) {
+				add("note", "%s never received #%d, posted while chaos ended its terminal", n, seq)
+			} else {
 				add("delivery-missing", "%s never received #%d", n, seq)
 			}
 		}
@@ -895,20 +953,23 @@ func (s *soak) check() {
 		}
 	}
 
+	// Leases race between members only if someone besides the lead ever takes one.
+	tried, took := 0, 0
 	for _, n := range []string{"eng", "far1"} {
-		tried, took := 0, 0
+		t, k := 0, 0
 		for _, op := range s.ops {
 			if op.who == n && op.args[0] == "lease" {
-				tried++
+				t++
 				if effective(op) {
-					took++
+					k++
 				}
 			}
 		}
-		if tried >= 5 && took == 0 {
-			add("lease-coverage", "%s tried %d leases and took none", n, tried)
-		}
-		add("info", "%s took %d of %d leases", n, took, tried)
+		add("info", "%s took %d of %d leases", n, k, t)
+		tried, took = tried+t, took+k
+	}
+	if tried >= 5 && took == 0 {
+		add("lease-coverage", "eng and far1 tried %d leases and took none", tried)
 	}
 
 	if u := s.undrained(); len(u) > 0 {
