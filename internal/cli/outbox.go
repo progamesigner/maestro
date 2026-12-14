@@ -26,10 +26,17 @@ var queued = map[string]func(r *runner, args []string) error{
 	},
 }
 
+// onCopy lists the commands that also run as they are when MAESTRO_OUTBOX=1: they only read the crew. Run
+// refuses every other command that queued does not replace. diff is refused: the hub names its folders.
+var onCopy = map[string]bool{"read": true, "status": true, "snapshot": true, "wait": true, "outbox": true, "log": true, "peek": true, "install-remote": true}
+
 func init() { commands["outbox"] = (*runner).outbox }
 
 func (r *runner) outboxMember(c *crew.Crew) (string, error) {
-	me := r.me(c)
+	me, err := r.sender(c)
+	if err != nil {
+		return "", err
+	}
 	if c.Members[me] == nil {
 		return "", errors.New("MAESTRO_OUTBOX needs MAESTRO_MEMBER set to your member name")
 	}
@@ -66,6 +73,9 @@ func (r *runner) queueCue(args []string, prefix string) error {
 }
 
 func (r *runner) queueLease(args []string) error {
+	if len(args) > 0 && args[0] == "break" {
+		return errors.New("lease break is not queued for the hub; ask the person or a lead on the hub's machine")
+	}
 	fs, id := r.flags("lease")
 	ttl := fs.Duration("ttl", time.Hour, "how long to hold it")
 	pos, err := parse(fs, args)
@@ -87,6 +97,9 @@ func (r *runner) queueLease(args []string) error {
 	}
 	me, err := r.outboxMember(c)
 	if err != nil {
+		return err
+	}
+	if err := c.MayLease(me); err != nil { // the hub would refuse it later; say so now
 		return err
 	}
 	return r.queue(c, me, crew.OpLease, crew.LeaseArgs{Glob: pos[0], TTL: ttl.String()})
@@ -176,16 +189,20 @@ func (r *runner) queueTask(args []string) error {
 	sub, args := args[0], args[1:]
 	fs, id := r.flags("task " + sub)
 	to := fs.String("to", "", "with add: claim the task for this member and tell it")
-	note := fs.String("note", "", "with done: what came of it, for the lead")
+	note := fs.String("note", "", "with done: what came of it, for the lead; with reopen: what is still wrong")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
-	op, ok := map[string]string{"add": crew.OpTaskAdd, "claim": crew.OpTaskClaim, "done": crew.OpTaskDone, "drop": crew.OpTaskDrop}[sub]
-	if !ok || len(pos) == 0 || (sub != "add" && len(pos) != 1) {
+	op, ok := map[string]string{"add": crew.OpTaskAdd, "claim": crew.OpTaskClaim, "done": crew.OpTaskDone, "drop": crew.OpTaskDrop,
+		"give": crew.OpTaskGive, "reopen": crew.OpTaskReopen}[sub]
+	if !ok || len(pos) == 0 || (sub != "add" && len(pos) != 1+btoi(sub == "give")) {
 		return errors.New(taskUsage)
 	}
 	a := crew.TaskArgs{Title: strings.Join(pos, " "), To: *to, Note: *note}
+	if sub == "give" {
+		a.To = pos[1]
+	}
 	if sub != "add" {
 		if a.N, err = strconv.Atoi(strings.TrimPrefix(pos[0], "#")); err != nil {
 			return fmt.Errorf("%q is not a task number", pos[0])

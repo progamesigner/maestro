@@ -81,7 +81,7 @@ func logLine(p crew.Post, now time.Time) string {
 	} else if strings.TrimSpace(rest) != "" {
 		text += " …"
 	}
-	line := fmt.Sprintf("#%d %s %s -> %s: %s", p.Seq, clock(p.At, now), p.From, strings.Join(p.To, ", "), text)
+	line := fmt.Sprintf("#%d %s %s -> %s: %s", p.Seq, clock(p.At, now), crew.Flat(p.From), crew.Flat(strings.Join(p.To, ", ")), crew.Flat(text))
 	if p.Att != "" {
 		line += fmt.Sprintf(" [long, %.1f KB: baton read %d]", float64(p.Size)/1024, p.Seq)
 	}

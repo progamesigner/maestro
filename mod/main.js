@@ -4,6 +4,7 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { exec, appHome, checking, run, theme, panes, terminalRows, props as hostProps, nextCommand, window as appWindow } from "herdr";
+import * as herdr from "herdr";
 import * as L from "./logic.js";
 
 const MOD = "maestro";
@@ -23,6 +24,7 @@ export default class MaestroPanel extends View {
   init(_props, cx) {
     this.snap = null;
     this.err = null;
+    this.doc = L.DOCTOR_IDLE; // what baton doctor said about this.err
     this.notice = null;
     this.busy = false;
     this.gen = 0;
@@ -62,12 +64,39 @@ export default class MaestroPanel extends View {
     this.taskIn = this.input("Task title", (cx) => this.assignTask(cx));
     this.batonIn = this.input("Path to baton", (cx) => this.saveSettings(cx));
 
+    this.announced = {}; // crew id → highest post-to-you seq already announced
+    this.notified = new Set();
+    this.badge = null;
     if (checking()) return;
+    // A click on a "post to you" notification opens the composer to its sender. Older herdr-app
+    // builds lack these calls, so the panel only uses them when they exist.
+    if (herdr.nextSystemNotificationClick) {
+      cx.spawn(async (cx) => {
+        for (;;) {
+          const click = await herdr.nextSystemNotificationClick();
+          const tag = L.parseTag(click?.tag);
+          if (!tag) continue;
+          // A crew closed since (or never seen) is not opened from an old notification.
+          if (!this.snap?.crews.some((c) => c.id === tag.crew)) {
+            this.withdraw(click.tag);
+            continue;
+          }
+          if (tag.crew !== this.snap.crew?.id) {
+            this.crewId = tag.crew;
+            await this.refresh(cx);
+          }
+          const seq = tag.seq;
+          const p = this.snap?.needs_you.find((n) => n.type === "post" && n.seq === seq) ?? this.posts.find((x) => x.seq === seq);
+          if (p) this.compose(p.from, cx);
+          cx.notify();
+        }
+      });
+    }
 
     cx.spawn(async (cx) => {
       let backoff = 1000;
       for (;;) {
-        if (appWindow()?.visible === false) {
+        if (!L.shouldPoll({ visible: appWindow()?.visible, canNotify: !!herdr.systemNotify })) {
           await cx.sleep(2000);
           continue;
         }
@@ -97,6 +126,7 @@ export default class MaestroPanel extends View {
     });
     // Idle times on the roster, and the terminal preview, change without a snapshot.
     cx.timer.every(1000, (cx) => {
+      if (appWindow()?.visible === false) return; // nothing to draw while hidden
       this.refreshPeek(cx);
       const thaw = ["needs", "crew"].some((k) => this.order[k] && !this.frozen(k));
       const tick = Date.now() - (this.lastTick ?? 0) > (this.previewing ? 3000 : 30000);
@@ -145,10 +175,11 @@ export default class MaestroPanel extends View {
 
   async refresh(cx) {
     const gen = ++this.gen;
+    const crew = this.crewId; // doctor checks the crew this snapshot asked for
     let next = null;
     let err = null;
     try {
-      const r = await this.baton(L.withCrew(["snapshot"], this.crewId, ["--json"]));
+      const r = await this.baton(L.withCrew(["snapshot"], crew, ["--json"]));
       if (r.code !== 0) err = r;
       else {
         try {
@@ -163,9 +194,23 @@ export default class MaestroPanel extends View {
     }
     if (gen !== this.gen) return !err;
     this.err = err ? L.explainFailure(err) : null;
+    // Once per failure, ask baton doctor what is wrong; a missing baton has no doctor to ask.
+    const { next: doc, ask } = L.doctorOnRefresh(this.doc, err, this.err?.text, crew);
+    this.doc = doc;
+    if (ask !== null) cx.spawn(async (cx) => this.runDoctor(cx, ask, crew));
     if (!err) this.apply(next);
     cx.notify();
     return !err;
+  }
+
+  async runDoctor(cx, gen, crew) {
+    let problems = null;
+    try {
+      const r = await this.baton(L.withCrew(["doctor"], crew, ["--json"]), 60000);
+      problems = L.doctorProblems(r.stdout);
+    } catch {}
+    this.doc = L.doctorOnAnswer(this.doc, gen, problems);
+    cx.notify();
   }
 
   apply(next) {
@@ -192,7 +237,43 @@ export default class MaestroPanel extends View {
       else this.unseen += fresh;
     }
     this.posts = L.mergePosts(this.posts, next.posts);
+    this.announce(next);
+    // A crew that closed while its Close confirm was open needs no confirm.
+    if (this.closing && !next.crews.some((c) => c.id === this.closing.id)) {
+      this.closing = null;
+      if (this.drawer === "close") this.drawer = null;
+    }
     this.snap = next;
+  }
+
+  // Posts to you announce themselves while the window is in the background, and the app badge
+  // counts what needs you. The first snapshot of a crew only sets the mark: nothing old pops up.
+  announce(next) {
+    const count = next.needs_you.length;
+    if (count !== this.badge) {
+      this.badge = count;
+      try { herdr.setBadge?.(count ? String(count) : null); } catch {}
+    }
+    const id = next.crew?.id ?? null;
+    const posts = next.needs_you.filter((n) => n.type === "post");
+    for (const tag of L.staleTags(this.notified, next.crews.map((c) => c.id), id, posts.map((n) => n.seq))) this.withdraw(tag);
+    if (!id) return;
+    const top = Math.max(0, ...posts.map((n) => n.seq));
+    const fresh = id in this.announced ? L.postsToAnnounce(posts, this.announced[id]) : [];
+    this.announced[id] = Math.max(this.announced[id] ?? 0, top);
+    if (appWindow()?.active || !herdr.systemNotify) return;
+    for (const n of fresh) {
+      const tag = `post-${id}-${n.seq}`;
+      try {
+        herdr.systemNotify({ tag, title: `${n.from} → you · ${next.crew.title}`, body: L.stripMentions(n.text).slice(0, 240) });
+        this.notified.add(tag);
+      } catch {}
+    }
+  }
+
+  withdraw(tag) {
+    this.notified.delete(tag);
+    try { herdr.withdrawSystemNotification?.(tag); } catch {}
   }
 
   atBottom() {
@@ -202,7 +283,8 @@ export default class MaestroPanel extends View {
   }
 
   // Runs baton commands one after another, then snapshots at once.
-  act(cmds, cx, after) {
+  // `failed(r)` may handle a failure itself and return true to skip the notice.
+  act(cmds, cx, after, failed) {
     if (this.busy) {
       this.notice = "Still running the last action; try again in a moment.";
       return cx.notify();
@@ -224,7 +306,7 @@ export default class MaestroPanel extends View {
         }
         if (r.code !== 0) {
           const f = L.explainFailure(r);
-          this.notice = f.fix ? `${f.text} ${f.fix}` : f.text;
+          if (!failed?.(r, cx)) this.notice = f.fix ? `${f.text} ${f.fix}` : f.text;
           out = null;
           break;
         }
@@ -289,15 +371,25 @@ export default class MaestroPanel extends View {
   }
 
   doNeed(n, cx) {
-    const a = L.needAction(n, this.snap.members);
+    const a = L.needAction(n, this.snap.members, this.snap.tasks);
     if (a.act === "open") this.openTerminal(n.member);
     else if (a.act === "reply") this.compose(n.from, cx);
-    else if (a.act === "assign") {
-      this.select({ kind: "member", key: n.member });
-      this.assignFor = n.member;
-      this.compose(n.member, cx);
-    } else if (a.act === "revive") this.act([this.crewArgs(["revive"], ["--", n.member])], cx);
+    else if (a.act === "give") {
+      this.act([this.crewArgs(["task", "give"], ["--", String(a.task.id), n.member])], cx, null, (r) => {
+        if (!L.lacksTaskGive(r)) return false;
+        this.assignTo(n.member); // this baton cannot hand over a task yet: write one instead
+        return true;
+      });
+    } else if (a.act === "assign") this.assignTo(n.member);
+    else if (a.act === "revive") this.act([this.crewArgs(["revive"], ["--", n.member])], cx);
     cx.notify();
+  }
+
+  // Nothing open to give: the task field, not the composer, so what you type becomes a task.
+  assignTo(name) {
+    this.select({ kind: "member", key: name });
+    this.assignFor = name;
+    this.taskIn.focus();
   }
 
   // The member a selection is about: the member row itself, or the member (or author) of a need.
@@ -540,6 +632,18 @@ export default class MaestroPanel extends View {
       .child(this.btn(t, "hdr-menu", "⋯", (cx) => { this.drawer = this.drawer === "menu" ? null : "menu"; cx.notify(); }, { tip: "Menu", always: true }));
   }
 
+  // What baton doctor found while the panel cannot read the crew: each failing check and its fix.
+  doctorView(t) {
+    return v_flex().id("doctor").px(10).py(5).gap(3).bg(t.raised).border_b(1).border_color(t.border).flex_none()
+      .child(div().text_size(10.5).font_semibold().text_color(t.dim).child("BATON DOCTOR"))
+      .child(v_flex().id("doctor-list").max_h(ROW * 6).overflow_y_scrollbar().gap(3)
+      .children(this.doc.problems.map((c, i) => v_flex().id(`doc-${i}`).gap(1)
+        .child(h_flex().gap(6).items_center()
+          .child(div().w(10).flex_none().text_size(12).text_color(c.state === "fail" ? t.blocked : t.muted).child(c.state === "fail" ? "✕" : "!"))
+          .child(div().flex_1().min_w(0).text_size(12).text_color(t.foreground).child(c.detail ? `${c.name}: ${c.detail}` : c.name)))
+        .when(!!c.fix, (el) => el.child(div().ml(16).text_size(11).font_family("JetBrains Mono").text_color(t.muted).child(c.fix))))));
+  }
+
   banner(t, id, text, fix, onClose) {
     return v_flex().id(id).px(10).py(5).gap(3).bg(t.raised).border_b(1).border_color(t.blocked).flex_none()
       .child(h_flex().gap(6).items_center()
@@ -561,7 +665,33 @@ export default class MaestroPanel extends View {
         item("mi-start", "Start a crew", () => { this.drawer = "start"; }),
         item("mi-settings", "Settings", () => { this.batonIn.set_value(localStorage.getItem("maestro.baton") ?? ""); this.drawer = "settings"; }),
         item("mi-help", "Keyboard shortcuts  ?", () => { this.drawer = "help"; }),
-        item("mi-refresh", "Refresh now", (cx) => cx.spawn(async (cx) => this.refresh(cx))));
+        item("mi-refresh", "Refresh now", (cx) => cx.spawn(async (cx) => this.refresh(cx))),
+        ...(this.snap?.crew ? [item("mi-close", "Close crew…", () => {
+          // Pinned now: the crew confirmed is the crew closed, even if the panel moves to another.
+          this.closing = { id: this.snap.crew.id, title: this.snap.crew.title };
+          this.drawer = "close";
+        })] : []));
+    }
+    if (d === "close" && this.closing) {
+      const c = this.closing;
+      return box("dr-close",
+        div().text_size(12.5).font_semibold().text_color(t.foreground).child(`Close ${c.title}?`),
+        div().text_size(12).text_color(t.muted).child("This stops its courier. Members keep running until you stop them, and baton lists the worktrees to remove once their work is saved."),
+        h_flex().gap(6)
+          .child(this.btn(t, "close-go", "Close crew", (cx) => this.act([L.withCrew(["close"], c.id, ["--cleanup"])], cx, (out) => {
+            this.closed = { title: c.title, text: L.clean(out).trim() };
+            this.drawer = "closed";
+            this.closing = null;
+            if (this.crewId === c.id || this.snap?.crew?.id === c.id) this.crewId = null;
+          }), { solid: true }))
+          .child(this.btn(t, "close-cancel", "Cancel", (cx) => { this.drawer = null; this.closing = null; cx.notify(); }, { always: true })));
+    }
+    if (d === "closed" && this.closed) {
+      return box("dr-closed",
+        div().text_size(12.5).font_semibold().text_color(t.foreground).child(`${this.closed.title} is closed`),
+        div().p(6).rounded(5).bg(t.background).border(1).border_color(t.border).font_family("JetBrains Mono")
+          .text_size(11).line_height("15px").text_color(t.foreground).child(this.closed.text),
+        h_flex().child(this.btn(t, "closed-ok", "Done", (cx) => { this.drawer = null; this.closed = null; cx.notify(); }, { always: true })));
     }
     if (d === "crews") {
       return box("dr-crews", div().text_size(10.5).font_semibold().text_color(t.dim).child("CREWS"),
@@ -686,7 +816,8 @@ export default class MaestroPanel extends View {
     const n = r.item;
     if (!n) return h_flex().id(`need-${r.key}`).on_hover((h) => this.rowHover("needs", r.key, h)).h(ROW).px(10).items_center().text_size(12).text_color(t.dim).child("✓ resolved");
     const sel = this.sel?.kind === "need" && this.sel.key === r.key;
-    const a = L.needAction(n, this.snap.members);
+    const a = L.needAction(n, this.snap.members, this.snap.tasks);
+    const wait = L.needWait(n);
     const m = this.member(n.member);
     const sym = n.type === "blocked" ? this.mark(t, "blocked")
       : n.type === "post" ? div().w(14).flex_none().font_semibold().text_color(t.accent).child("@")
@@ -695,8 +826,9 @@ export default class MaestroPanel extends View {
       .bg(sel ? t.selected : t.surface ?? t.background).hover((st) => st.bg(sel ? t.selected : t.hover))
       .on_click((_e, cx) => { this.select({ kind: "need", key: r.key }); this.handle.focus(); this.doNeed(n, cx); })
       .child(sym)
-      .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(L.needText(n)))
+      .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(L.needText(n, Date.now(), this.snap.tasks)))
       .child(h_flex().flex_none().gap(4).items_center()
+        .when(!!wait, (el) => el.child(div().mr(4).text_size(11).text_color(n.type === "blocked" ? t.blocked : t.dim).child(wait)))
         .child(div().text_size(11.5).text_color(t.muted).child(a.label))
         .child(div().px(4).rounded(3).border(1).border_color(t.border).text_size(10.5).text_color(t.dim).child(a.hint)));
   }
@@ -704,7 +836,7 @@ export default class MaestroPanel extends View {
   crewView(t, narrow) {
     const s = this.snap;
     const rows = this.stable("crew", s.members, (m) => m.name);
-    const idle = new Map(s.needs_you.filter((n) => n.type === "idle").map((n) => [n.member, n.since]));
+    const idle = new Map(s.needs_you.filter((n) => n.type === "idle").map((n) => [n.member, L.needSince(n)]));
     const add = this.btn(t, "crew-add", "+", (cx) => { this.drawer = this.drawer === "add" ? null : "add"; cx.notify(); }, { tip: "Add a member", always: true, h: 18 });
     const list = v_flex().id("crew-list").track_scroll(this.crewScroll).overflow_y_scrollbar()
       .when(narrow, (el) => el.max_h(ROW * 6.5))
@@ -804,7 +936,14 @@ export default class MaestroPanel extends View {
     const mine = (p.to ?? []).includes(me);
     const long = !!p.att;
     const open = this.expanded.has(p.seq);
-    return v_flex().id(`post-${p.seq}`).px(10).py(4).gap(1).cursor_pointer()
+    const via = L.viaText(p);
+    return v_flex().id(`post-${p.seq}`)
+      .when(!!via, (el) => el.on_hover((h, cx) => {
+        // The sending terminal is audit detail: shown only on the post under the pointer.
+        if (h) this.viaPost = p.seq;
+        else if (this.viaPost === p.seq) this.viaPost = null;
+        cx.notify();
+      })).px(10).py(4).gap(1).cursor_pointer()
       .bg(sel ? t.selected : t.surface ?? t.background).hover((st) => st.bg(sel ? t.selected : t.hover))
       .when(mine, (el) => el.border_l(2).border_color(t.accent))
       .on_click((_e, cx) => { this.select({ kind: "post", key: p.seq }); this.handle.focus(); cx.notify(); })
@@ -814,6 +953,7 @@ export default class MaestroPanel extends View {
         .child(div().flex_none().text_color(t.dim).child("→"))
         .child(div().min_w(0).truncate().text_color(t.muted).child(L.recipients(p, me)))
         .child(div().flex_1())
+        .when(!!via && (sel || this.viaPost === p.seq), (el) => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(via)))
         .child(div().flex_none().text_color(t.dim).child(`#${p.seq}`)))
       .child(div().text_size(12.5).line_height("17px").text_color(t.foreground).child(L.stripMentions(p.text) || p.text))
       .when(long, (el) => el.child(h_flex().gap(6).items_center()
@@ -968,6 +1108,7 @@ export default class MaestroPanel extends View {
       })
       .child(this.header(t))
       .when(!!this.err, (el) => el.child(this.banner(t, "err", this.err.text, this.err.fix)))
+      .when(!!this.err && !!this.doc.problems, (el) => el.child(this.doctorView(t)))
       .when(!!this.notice, (el) => el.child(this.banner(t, "notice", this.notice, "", () => { this.notice = null; })))
       .when(!!drawer, (el) => el.child(drawer))
       .child(body);

@@ -146,28 +146,33 @@
       "type": "blocked",
       "member": "qa",
       "kind": "permission",
-      "msg": "run npm test"
+      "msg": "run npm test",
+      "since_ms": 1797157800000
     },
     {
       "type": "post",
       "seq": 10,
       "from": "pm",
-      "text": "@you ship the cart behind a flag, or wait for QA?"
+      "text": "@you ship the cart behind a flag, or wait for QA?",
+      "since_ms": 1797158640000
     },
     {
       "type": "idle",
       "member": "design",
-      "since": "2026-12-13T10:32:00Z"
+      "since": "2026-12-13T10:32:00Z",
+      "since_ms": 1797157920000
     },
     {
       "type": "error",
       "member": "docs",
-      "msg": "API key rejected"
+      "msg": "API key rejected",
+      "since_ms": 1797159060000
     },
     {
       "type": "error",
       "member": "ops",
-      "msg": "terminal ended"
+      "msg": "terminal ended",
+      "since_ms": 1797159480000
     }
   ],
   "posts": [

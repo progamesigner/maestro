@@ -1,0 +1,292 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/progamesigner/maestro/docs/snapshot.schema.json",
+  "title": "baton JSON output, the contract between baton and the panel",
+  "description": "The root validates `baton snapshot --json` (version 1). $defs also holds the other --json outputs. Rules a schema cannot state, such as the order of needs_you and the lead mark, are in docs/panel.md and mod/logic.js validateSnapshot. Keywords used: $ref, type, const, enum, properties, required, additionalProperties, items, minItems, maxItems, minimum, maximum, minLength, pattern, format (date-time), oneOf; the checkers in internal/cli/schema_test.go and mod/test/schema.js reject any other.",
+  "$ref": "#/$defs/snapshot",
+  "$defs": {
+    "time": {
+      "description": "RFC 3339 in UTC.",
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "status": {
+      "description": "The OSC 7501 word herdr-core reports, gone when the terminal ended or is unknown, empty when there is none.",
+      "enum": ["idle", "working", "done", "blocked", "error", "gone", ""]
+    },
+    "reported": {
+      "description": "A status word as a terminal reports it: peek refuses a gone member, so gone never appears.",
+      "enum": ["idle", "working", "done", "blocked", "error", ""]
+    },
+    "mode": { "enum": ["shared", "worktree", "readonly"] },
+    "sinceMs": {
+      "description": "When the need began, in Unix milliseconds; 0 when unknown.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "via": {
+      "description": "The terminal the sender posted from; left out when unknown.",
+      "type": "string",
+      "minLength": 1
+    },
+    "name": { "type": "string", "minLength": 1 },
+
+    "snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "token", "me", "crews", "crew", "members", "needs_you", "posts", "last_seq", "tasks", "leases"],
+      "properties": {
+        "v": { "const": 1 },
+        "token": { "type": "string", "minLength": 1 },
+        "me": { "$ref": "#/$defs/name" },
+        "crews": { "type": "array", "items": { "$ref": "#/$defs/crewRef" } },
+        "crew": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/crewInfo" }] },
+        "members": { "type": "array", "items": { "$ref": "#/$defs/member" } },
+        "needs_you": { "type": "array", "items": { "$ref": "#/$defs/need" } },
+        "posts": { "type": "array", "items": { "$ref": "#/$defs/snapshotPost" } },
+        "last_seq": { "type": "integer", "minimum": 0 },
+        "tasks": { "type": "array", "items": { "$ref": "#/$defs/task" } },
+        "leases": { "type": "array", "items": { "$ref": "#/$defs/lease" } }
+      },
+      "oneOf": [
+        {
+          "description": "No crew open: every list but crews is empty.",
+          "properties": {
+            "crew": { "type": "null" },
+            "members": { "maxItems": 0 },
+            "needs_you": { "maxItems": 0 },
+            "posts": { "maxItems": 0 },
+            "tasks": { "maxItems": 0 },
+            "leases": { "maxItems": 0 }
+          }
+        },
+        {
+          "description": "A crew is shown.",
+          "properties": { "crew": { "type": "object" } }
+        }
+      ]
+    },
+    "crewRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title"],
+      "properties": { "id": { "$ref": "#/$defs/name" }, "title": { "type": "string" } }
+    },
+    "crewInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "goal", "lead", "created"],
+      "properties": {
+        "id": { "$ref": "#/$defs/name" },
+        "title": { "type": "string" },
+        "goal": { "type": "string" },
+        "lead": { "$ref": "#/$defs/name" },
+        "created": { "$ref": "#/$defs/time" }
+      }
+    },
+    "member": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "agent", "role", "mode", "terminal", "status", "kind", "msg", "progress", "lead", "task", "undelivered", "leases"],
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "agent": { "type": "string" },
+        "role": { "type": "string" },
+        "mode": { "$ref": "#/$defs/mode" },
+        "terminal": { "type": "string" },
+        "status": { "$ref": "#/$defs/status" },
+        "kind": { "type": "string" },
+        "msg": { "type": "string" },
+        "progress": { "type": ["integer", "null"] },
+        "lead": { "type": "boolean" },
+        "task": { "type": ["integer", "null"], "minimum": 1 },
+        "undelivered": { "type": "integer", "minimum": 0 },
+        "leases": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "need": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "member", "kind", "msg", "since_ms"],
+          "properties": {
+            "type": { "const": "blocked" },
+            "member": { "$ref": "#/$defs/name" },
+            "kind": { "type": "string" },
+            "msg": { "type": "string" },
+            "since_ms": { "$ref": "#/$defs/sinceMs" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "seq", "from", "text", "since_ms"],
+          "properties": {
+            "type": { "const": "post" },
+            "seq": { "type": "integer", "minimum": 1 },
+            "from": { "$ref": "#/$defs/name" },
+            "text": { "type": "string" },
+            "since_ms": { "$ref": "#/$defs/sinceMs" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "member", "since", "since_ms"],
+          "properties": {
+            "type": { "const": "idle" },
+            "member": { "$ref": "#/$defs/name" },
+            "since": { "$ref": "#/$defs/time" },
+            "since_ms": { "$ref": "#/$defs/sinceMs" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "member", "msg", "since_ms"],
+          "properties": {
+            "type": { "const": "error" },
+            "member": { "$ref": "#/$defs/name" },
+            "msg": { "type": "string" },
+            "since_ms": { "$ref": "#/$defs/sinceMs" }
+          }
+        }
+      ]
+    },
+    "snapshotPost": {
+      "description": "A post in a snapshot: every key present; att is empty and size 0 for a short post.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["seq", "from", "to", "text", "att", "size", "at"],
+      "properties": {
+        "seq": { "type": "integer", "minimum": 1 },
+        "from": { "$ref": "#/$defs/name" },
+        "to": { "type": "array", "items": { "$ref": "#/$defs/name" } },
+        "text": { "type": "string" },
+        "att": { "type": "string" },
+        "size": { "type": "integer", "minimum": 0 },
+        "at": { "$ref": "#/$defs/time" },
+        "via": { "$ref": "#/$defs/via" }
+      }
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "owner", "state", "note", "created", "updated"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 },
+        "title": { "type": "string" },
+        "owner": { "type": "string" },
+        "state": { "enum": ["open", "claimed", "done"] },
+        "note": { "type": "string" },
+        "created": { "$ref": "#/$defs/time" },
+        "updated": { "$ref": "#/$defs/time" },
+        "op": { "type": "string", "description": "Internal; the panel ignores it." },
+        "last_op": { "type": "string", "description": "Internal; the panel ignores it." }
+      }
+    },
+    "lease": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["glob", "member", "expires"],
+      "properties": {
+        "glob": { "type": "string", "minLength": 1 },
+        "member": { "$ref": "#/$defs/name" },
+        "expires": { "$ref": "#/$defs/time" }
+      }
+    },
+
+    "init": {
+      "description": "baton init --json.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["crew", "title", "lead", "members", "courier"],
+      "properties": {
+        "crew": { "$ref": "#/$defs/name" },
+        "title": { "type": "string" },
+        "lead": { "$ref": "#/$defs/name" },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "agent", "role", "mode", "terminal"],
+            "properties": {
+              "name": { "$ref": "#/$defs/name" },
+              "agent": { "type": "string" },
+              "role": { "type": "string" },
+              "mode": { "$ref": "#/$defs/mode" },
+              "terminal": { "type": "string" }
+            }
+          }
+        },
+        "courier": { "type": "string", "description": "The courier's terminal; empty when none was started." }
+      }
+    },
+    "peek": {
+      "description": "baton peek NAME --json.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["member", "terminal", "status", "lines"],
+      "properties": {
+        "member": { "$ref": "#/$defs/name" },
+        "terminal": { "type": "string", "minLength": 1 },
+        "status": { "$ref": "#/$defs/reported" },
+        "lines": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "post": {
+      "description": "A post as stored, in baton read N --json and inside log and read lists: att and size are left out of a short post; read N --json gives the full text and leaves att out.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["seq", "from", "to", "text", "at"],
+      "properties": {
+        "seq": { "type": "integer", "minimum": 1 },
+        "from": { "$ref": "#/$defs/name" },
+        "to": { "type": "array", "items": { "$ref": "#/$defs/name" } },
+        "text": { "type": "string" },
+        "att": { "type": "string", "minLength": 1 },
+        "size": { "type": "integer", "minimum": 1 },
+        "at": { "$ref": "#/$defs/time" },
+        "op": { "type": "string", "description": "Internal; the panel ignores it." },
+        "via": { "$ref": "#/$defs/via" },
+        "notice": { "const": true, "description": "A post baton wrote for a command, such as a task notice; left out otherwise." }
+      }
+    },
+    "log": {
+      "description": "baton log --json and baton read --json (without N): posts oldest first.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/post" }
+    },
+    "tasks": {
+      "description": "baton task list --json: every task, oldest first.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/task" }
+    },
+    "doctor": {
+      "description": "baton doctor --json.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["checks"],
+      "properties": {
+        "checks": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "state", "detail", "fix"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "state": { "enum": ["ok", "warn", "fail"] },
+              "detail": { "type": "string" },
+              "fix": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}
