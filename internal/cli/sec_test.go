@@ -340,7 +340,7 @@ func TestStoredFieldsNeverForgeALine(t *testing.T) {
 	clean(t, "lease check", errs)
 	for _, m := range []*crew.Member{c.Members["engineer"], c.Members["pm"]} {
 		clean(t, "brief", "\n"+crew.Brief(&c, m))
-		clean(t, "restart brief", "\n"+crew.RestartBrief(&c, m))
+		clean(t, "restart brief", "\n"+crew.RestartBrief(&c, m, []crew.Post{{Seq: 9, From: "pm" + forged, To: []string{m.Name}, Text: forged}}))
 	}
 	_, errs, _ = h.run("task", "claim", "1")
 	clean(t, "an error", errs)

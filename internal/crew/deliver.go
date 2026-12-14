@@ -216,6 +216,17 @@ func (s *Store) send(ctx context.Context, terminal, text, status string) error {
 	return s.Core.Send(ctx, terminal, text, "")
 }
 
+// LastTyped returns the newest n posts already typed into name's terminal, oldest first. A terminal that ends
+// right after a send takes them with it, since the cursor has moved past them. It looks back one segment's worth.
+func (s *Store) LastTyped(ctx context.Context, c *Crew, name string, n int) ([]Post, error) {
+	cur, _, err := get[cursorState](ctx, s.Core, cursorDoc(c.ID))
+	if err != nil {
+		return nil, err
+	}
+	at := cur.At[name]
+	return s.Recent(ctx, c, max(0, at-SegmentMaxPosts), n, func(p Post) bool { return p.Seq <= at && p.Addressed(name) })
+}
+
 // letGo drops our claim when nobody asked us to look again; otherwise it clears the request and keeps the
 // claim. It reports whether we still hold the member.
 func (s *Store) letGo(ctx context.Context, id, name, holder string) (bool, error) {
