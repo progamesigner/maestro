@@ -6,10 +6,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -131,11 +133,47 @@ func TestCoreKindsAndTiming(t *testing.T) {
 		c := c.With(t)
 		a := a.In(c)
 		a.Set("idle")
-		flip := time.AfterFunc(300*time.Millisecond, func() { os.WriteFile(a.state, []byte("working\n"), 0o644) })
-		defer flip.Stop()
+		// Steady status reports keep the screen busy, and the core types only once it has been quiet.
+		var word atomic.Value
+		word.Store("idle")
+		stop := make(chan struct{})
+		noisy := make(chan struct{})
+		go func() {
+			defer close(noisy)
+			for i := 0; ; i++ {
+				select {
+				case <-stop:
+					return
+				case <-time.After(100 * time.Millisecond):
+					os.WriteFile(a.state, []byte(fmt.Sprintf("%s progress=%d\n", word.Load(), i%90+1)), 0o644)
+				}
+			}
+		}()
+		defer func() {
+			select {
+			case <-stop:
+			default:
+				close(stop)
+			}
+			<-noisy
+		}()
+		sent := make(chan error, 1)
 		start := time.Now()
-		err := cl.Send(ctx, a.Addr, "late", "idle")
-		t.Logf("send --if idle, turning working 0.3s in: kind %s after %.1fs", kindOf(err), time.Since(start).Seconds())
+		go func() { sent <- cl.Send(ctx, a.Addr, "late", "idle") }()
+		select {
+		case err := <-sent:
+			t.Fatalf("the send returned after %.1fs while the screen was busy (%v), so this cannot test the late check", time.Since(start).Seconds(), err)
+		case <-time.After(1500 * time.Millisecond):
+		}
+		word.Store("working") // the send is past its first check and waits for quiet
+		time.Sleep(time.Second)
+		if got, err := c.Status(a.Addr); err != nil || got != "working" {
+			t.Fatalf("the core reports %q (%v) after a second of working reports", got, err)
+		}
+		close(stop)
+		<-noisy
+		err := <-sent
+		t.Logf("send --if idle, turned working while it waited for quiet: kind %s after %.1fs", kindOf(err), time.Since(start).Seconds())
 		if kindOf(err) != "status_mismatch" {
 			t.Errorf("a send whose target turned working while it waited: %v, want kind status_mismatch", err)
 		}
