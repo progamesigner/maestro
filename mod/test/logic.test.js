@@ -142,6 +142,14 @@ test("only a baton that cannot start passes on to the next path", async () => {
   await assert.rejects(other, (e) => !e.missing && !e.timeout && /cannot be reached/.test(e.message));
 });
 
+test("a baton that Windows cannot find or open counts as missing", () => {
+  const dir = "C:\\Users\\A B\\.config\\herdr-app/mods/maestro/bin/baton";
+  for (const n of [2, 3, 5]) {
+    assert.equal(L.execFailure(new Error(`cannot run ${dir}: 系統找不到指定的路徑。 (os error ${n})`)), "missing", n);
+  }
+  assert.equal(L.execFailure(new Error("cannot run baton: boom (os error 32)")), "other");
+});
+
 test("the user's text is always last, right after --, so it never reads as a flag", () => {
   for (const args of [
     L.cueArgs("c1", "-1 @pm"),

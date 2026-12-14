@@ -367,7 +367,7 @@ export function postsToAnnounce(needs, seen) {
 export function execFailure(err) {
   const msg = String(err?.message ?? err ?? "");
   if (/took longer than .* and was stopped|timed out/i.test(msg)) return "timeout";
-  if (/cannot run .*(No such file|Permission denied|not found|os error (2|13)\b)/i.test(msg)) return "missing";
+  if (/cannot run .*(No such file|Permission denied|not found|os error (2|3|5|13)\b)/i.test(msg)) return "missing";
   return "other";
 }
 
