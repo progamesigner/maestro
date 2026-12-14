@@ -105,7 +105,7 @@ To follow the board from a plain terminal, `baton log` prints the newest 50 post
 
 - An agent starts a crew and leads it: `baton init --lead-self --title "Checkout revamp"`.
 - You start a crew and lead it yourself, or start a pair or trio whose lead is a new agent (`--shape`).
-- `baton pass senior` hands the lead to another member. The new lead receives a post that says it leads the crew now and tells it to run `baton status` and `baton read` to catch up.
+- `baton pass senior` hands the lead to another member. The new lead receives a post that says it leads the crew now and tells it to run `baton status` and `baton read` to catch up. When you pass a member's lead on, that member is told too, so it stops handing out work.
 - `baton task give 4 design` hands task #4, open or claimed, to design. Only the lead or you can give a task, and the post tells design, the previous owner and the lead.
 - `baton task reopen 4 --note "the totals are off"` moves a done task back to its owner with the reason as its note and tells the owner and the lead. The reason replaces the note from `task done`; without `--note` the task has none. The owner, the lead, you or a `readonly` member (a reviewer) can reopen a task.
 

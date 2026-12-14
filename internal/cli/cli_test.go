@@ -205,6 +205,31 @@ func TestPassNotifiesTheNewLead(t *testing.T) {
 	if sent := h.core.SentTo("t2"); len(sent) != 1 || !strings.Contains(sent[0], "You lead this crew now") {
 		t.Fatalf("new lead got %q", sent)
 	}
+	if sent := h.core.SentTo("t1"); len(sent) != 0 {
+		t.Fatalf("pm passed the lead itself, yet got %q", sent)
+	}
+}
+
+func TestPassByThePersonTellsTheOldLead(t *testing.T) {
+	h := newHarness(t)
+	h.crew()
+	h.core.Statuses["t1"] = "idle"
+	h.env["HC_TERMINAL_ID"] = "t9"
+	h.core.AddTerminal("t9", nil)
+	out := h.ok("pass", "engineer")
+	if !strings.Contains(out, "Told engineer in #1. Told pm in #2.") {
+		t.Fatalf("pass said %q", out)
+	}
+	if sent := h.core.SentTo("t1"); len(sent) != 1 || !strings.Contains(sent[0], "@pm You no longer lead this crew; @engineer does.") {
+		t.Fatalf("old lead got %q", sent)
+	}
+	h.env["HC_TERMINAL_ID"] = "t9"
+	if out := h.ok("pass", "you"); out != "You lead crew "+strings.Fields(h.ok("status"))[2][:6]+" now. Told engineer in #3.\n" {
+		t.Fatalf("pass to you said %q", out)
+	}
+	if sent := h.core.SentTo("t2"); len(sent) != 2 || !strings.Contains(sent[1], "@engineer You no longer lead this crew; @you does.") {
+		t.Fatalf("engineer got %q", sent)
+	}
 }
 
 func TestLeaseBlocksStagedCommit(t *testing.T) {

@@ -124,6 +124,7 @@ func TestNotices(t *testing.T) {
 	for got, want := range map[string]string{
 		TaskNotice("qa", 4, "Test the cart"): `@qa task #4 is yours: Test the cart. When it is done, run baton task done 4 --note "what came of it".`,
 		TaskDoneNotice("pm", 4, "all green"): "@pm task #4 is done: all green.",
+		LeadGoneNotice("pm", "qa"):           `@pm You no longer lead this crew; @qa does. Finish your tasks and report to them.`,
 		PassNotice("qa"):                     `@qa You lead this crew now: split the work into tasks (baton task add "title" --to NAME), cue members, and ask @you for decisions. Catch up with baton status and baton read.`,
 	} {
 		if got != want {

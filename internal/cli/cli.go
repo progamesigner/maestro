@@ -681,19 +681,25 @@ func (r *runner) pass(args []string) error {
 	if err != nil {
 		return err
 	}
+	was := c.Lead
 	c, err = r.st.Pass(r.ctx, c.ID, me, pos[0])
 	if err != nil {
 		return err
 	}
-	if c.Lead == crew.You {
-		fmt.Fprintf(r.Stdout, "You lead crew %s now.\n", c.ID)
-		return nil
+	tell := func(who, text string) {
+		if p, err := r.st.Notice(r.ctx, c, me, r.terminalID(), text); err == nil {
+			r.st.Notify(r.ctx, c, p)
+			fmt.Fprintf(r.Stdout, " Told %s in #%d.", crew.Flat(who), p.Seq)
+		}
 	}
-	fmt.Fprintf(r.Stdout, "%s now leads crew %s.", crew.Flat(c.Lead), c.ID)
-	p, err := r.st.Notice(r.ctx, c, me, r.terminalID(), crew.PassNotice(c.Lead))
-	if err == nil {
-		r.st.Notify(r.ctx, c, p)
-		fmt.Fprintf(r.Stdout, " Told %s in #%d.", crew.Flat(c.Lead), p.Seq)
+	if c.Lead == crew.You {
+		fmt.Fprintf(r.Stdout, "You lead crew %s now.", c.ID)
+	} else {
+		fmt.Fprintf(r.Stdout, "%s now leads crew %s.", crew.Flat(c.Lead), c.ID)
+		tell(c.Lead, crew.PassNotice(c.Lead))
+	}
+	if was != me && was != c.Lead && was != crew.You && c.Members[was] != nil {
+		tell(was, crew.LeadGoneNotice(was, c.Lead))
 	}
 	fmt.Fprintln(r.Stdout)
 	if m := c.Members[c.Lead]; m != nil && m.Mode == crew.Readonly {

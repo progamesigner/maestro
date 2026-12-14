@@ -121,6 +121,11 @@ func TaskDoneNotice(lead string, id int, what string) string {
 	return fmt.Sprintf("@%s task #%d is done: %s", lead, id, Sentence(what))
 }
 
+// LeadGoneNotice is the post that tells a member someone else passed its lead on.
+func LeadGoneNotice(was, now string) string {
+	return "@" + was + " You no longer lead this crew; @" + now + " does. Finish your tasks and report to them."
+}
+
 // PassNotice is the post that tells a member it leads the crew now.
 func PassNotice(to string) string {
 	return "@" + to + " You lead this crew now: split the work into tasks (baton task add \"title\" --to NAME), cue members, and ask @you for decisions. Catch up with baton status and baton read."
