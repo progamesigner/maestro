@@ -6,6 +6,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/progamesigner/maestro/internal/hc"
+	"github.com/progamesigner/maestro/internal/hctest"
 )
 
 func TestRecentReadsAcrossSegmentsNewestBack(t *testing.T) {
@@ -58,4 +61,17 @@ func TestRecentOnAnEmptyLog(t *testing.T) {
 	if posts, err := s.Recent(context.Background(), c, 0, 50, nil); err != nil || len(posts) != 0 {
 		t.Fatalf("empty = %+v, %v", posts, err)
 	}
+}
+
+// getHook is a core that runs a function before a document read.
+type getHook struct {
+	*hctest.Core
+	before func(name string)
+}
+
+func (g getHook) DocGet(ctx context.Context, name string) (hc.Doc, error) {
+	if g.before != nil {
+		g.before(name)
+	}
+	return g.Core.DocGet(ctx, name)
 }

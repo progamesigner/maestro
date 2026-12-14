@@ -126,28 +126,6 @@ func TestWaitChangedPicksTheNewestOfSeveralCrews(t *testing.T) {
 	}
 }
 
-func TestHubPolls(t *testing.T) {
-	h := newHarness(t)
-	id := h.crew()
-	h.env["MAESTRO_HUB"] = "vps"
-	// This fake has no machine vps, so the courier cannot start there; init says how to start it there.
-	if _, errs, code := h.run("init", "--title", "Remote"); code != 0 || !strings.Contains(errs, "could not start the courier on vps") || len(h.core.Runs) != 0 {
-		t.Fatalf("init under a hub: exit %d, %q, runs %d", code, errs, len(h.core.Runs))
-	}
-	defer func(d time.Duration) { hubPoll = d }(hubPoll)
-	hubPoll = 10 * time.Millisecond
-	h.core.Mute(true) // the hub's events never reach this machine
-	h.env["HC_TERMINAL_ID"] = "t2"
-	w := h.start("wait", "--crew", id, "--timeout", "5s")
-	h.listening(1)
-	st := &crew.Store{Core: h.core}
-	c, _ := st.Load(context.Background(), id)
-	st.Post(context.Background(), c, "pm", "@engineer polled")
-	if code := <-w.code; code != 0 || !strings.Contains(w.out.String(), "polled") {
-		t.Fatalf("exit %d: %q %q", code, w.out.String(), w.errs.String())
-	}
-}
-
 func TestWaitChangedPrintsTheNewToken(t *testing.T) {
 	h := newHarness(t)
 	id := h.crew()

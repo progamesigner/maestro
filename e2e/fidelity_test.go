@@ -43,7 +43,7 @@ func (c *Core) HcBin() string {
 func (c *Core) Client() *hc.Client {
 	c.t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	cl, err := hc.Dial(ctx, c.HcBin(), "")
+	cl, err := hc.Dial(ctx, c.HcBin())
 	if err != nil {
 		cancel()
 		c.t.Fatal(err)
@@ -253,97 +253,4 @@ func TestCoreKindsAndTiming(t *testing.T) {
 			t.Errorf("doc.set over 1 MiB: %v, want kind invalid_params", err)
 		}
 	})
-}
-
-// TestRemoteTerminalThroughHub checks what the hub sees of a terminal on another machine, by machine/tN:
-// its status, a send with if, a status event on a label watch, and what happens when the machine goes away.
-func TestRemoteTerminalThroughHub(t *testing.T) {
-	hub, lap := Pair(t)
-	cl := hub.Client()
-	ctx := context.Background()
-
-	far := lap.Agent("far", "working")
-	remote := "b/" + far.Addr
-	if _, err := hub.API("terminal.label", map[string]any{"terminal": remote, "labels": map[string]string{"maestro.crew": "e2e"}}); err != nil {
-		t.Fatalf("terminal.label %s: %v", remote, err)
-	}
-	if l := lap.Get(far.Addr).Labels["maestro.crew"]; l != "e2e" {
-		t.Fatalf("a label set through the hub is %q on b", l)
-	}
-
-	ev, err := hc.Subscriber{Bin: hub.HcBin()}.Subscribe(t.Context(), hc.Watch{Labels: map[string]string{"maestro.crew": "e2e"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if e := <-ev; e.Type != "subscribed" {
-		t.Fatalf("first event %+v", e)
-	}
-
-	if st, err := cl.Status(ctx, remote); err != nil || st != "working" {
-		t.Fatalf("Status(%s) = %q, %v; want working", remote, st, err)
-	}
-	err = cl.Send(ctx, remote, "too early", "idle")
-	t.Logf("send --if idle to a working remote terminal: kind %s", kindOf(err))
-	if kindOf(err) != "status_mismatch" {
-		t.Errorf("send --if idle to working %s: %v, want kind status_mismatch", remote, err)
-	}
-
-	far.Set("idle")
-	if !waitEvent(ev, 10*time.Second, func(e hc.Event) bool { return e.Type == "status" && e.Terminal == remote }) {
-		t.Errorf("the hub's label watch heard no status event for %s", remote)
-	}
-	if st, err := cl.Status(ctx, remote); err != nil || st != "idle" {
-		t.Errorf("Status(%s) = %q, %v; want idle", remote, st, err)
-	}
-	start := time.Now()
-	if err := cl.Send(ctx, remote, "hello across", "idle"); err != nil {
-		t.Fatalf("send --if idle to idle %s: %v", remote, err)
-	}
-	t.Logf("send to an idle remote terminal: %.1fs", time.Since(start).Seconds())
-	lap.WaitScreen(far.Addr, "> hello across")
-
-	_, err = cl.Status(ctx, "b/t999")
-	t.Logf("terminal.get b/t999: kind %s", kindOf(err))
-	if kindOf(err) != "not_found" {
-		t.Errorf("terminal.get b/t999: %v, want kind not_found", err)
-	}
-
-	// b's core goes away while the hub still has the machine. The hub's next call loses the line
-	// (unavailable); the hub reconnects, which starts b's core again, and that core answers that the
-	// agent's terminal has finished.
-	lap.Hc("server", "stop")
-	_, err = cl.Status(ctx, remote)
-	t.Logf("terminal.get %s after b's core stopped: kind %s (%v)", remote, kindOf(err), err)
-	if kindOf(err) != "unavailable" {
-		t.Errorf("terminal.get %s after b's core stopped: %v, want kind unavailable", remote, err)
-	}
-	err = cl.Send(ctx, remote, "nobody home", "idle")
-	t.Logf("terminal.send %s next: kind %s (%v)", remote, kindOf(err), err)
-	if kindOf(err) != "finished" {
-		t.Errorf("terminal.send %s after the hub reconnected: %v, want kind finished", remote, err)
-	}
-	var st struct {
-		Pid      int `json:"pid"`
-		Finished int `json:"finished"`
-	}
-	if err := json.Unmarshal([]byte(lap.Hc("server", "status", "--json")), &st); err != nil || st.Pid == 0 || st.Finished != 1 {
-		t.Errorf("b's core afterwards: %+v, %v; want running with the one finished terminal", st, err)
-	}
-}
-
-func waitEvent(ch <-chan hc.Event, d time.Duration, ok func(hc.Event) bool) bool {
-	timeout := time.After(d)
-	for {
-		select {
-		case e, open := <-ch:
-			if !open {
-				return false
-			}
-			if ok(e) {
-				return true
-			}
-		case <-timeout:
-			return false
-		}
-	}
 }

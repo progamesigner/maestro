@@ -375,15 +375,15 @@ func TestLeaseCheckGivesUpOnAHungCore(t *testing.T) {
 	old := leaseTimeout
 	leaseTimeout = 50 * time.Millisecond
 	defer func() { leaseTimeout = old }()
-	dials := map[string]func(ctx context.Context, on string) (hc.Full, func(), error){
-		"dial hangs": func(ctx context.Context, _ string) (hc.Full, func(), error) {
+	dials := map[string]func(ctx context.Context) (hc.Full, func(), error){
+		"dial hangs": func(ctx context.Context) (hc.Full, func(), error) {
 			<-ctx.Done()
 			return nil, nil, ctx.Err()
 		},
-		"dial never returns": func(context.Context, string) (hc.Full, func(), error) {
+		"dial never returns": func(context.Context) (hc.Full, func(), error) {
 			select {}
 		},
-		"reads hang": func(context.Context, string) (hc.Full, func(), error) {
+		"reads hang": func(context.Context) (hc.Full, func(), error) {
 			return hungCore{h.core}, func() {}, nil
 		},
 	}

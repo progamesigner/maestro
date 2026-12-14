@@ -18,7 +18,7 @@ func (s Subscriber) Subscribe(ctx context.Context, w Watch) (<-chan Event, error
 		bin = "hc"
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	c, err := Dial(ctx, bin, "")
+	c, err := Dial(ctx, bin)
 	if err != nil {
 		cancel()
 		return nil, err

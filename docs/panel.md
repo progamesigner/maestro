@@ -163,7 +163,7 @@ Without `--crew`, `snapshot` and `wait --changed` pick this terminal's crew, els
 Rules:
 
 - `crew` is null and `members`, `posts`, `tasks`, `leases`, `needs_you` are empty arrays when no crew is open. Arrays are never null.
-- `status` is `idle`, `working`, `done`, `blocked`, `error`, `gone` (terminal not found or finished) or `""` (no terminal, it reports nothing, or it is on a machine this panel reaches only through the hub).
+- `status` is `idle`, `working`, `done`, `blocked`, `error`, `gone` (terminal not found or finished) or `""` (no terminal, or it reports nothing).
 - `kind`, `msg` and `progress` come from the agent's OSC 7501 report and may be empty or null.
 - `undelivered` counts posts addressed to that member after its delivery cursor, among the newest 1000 posts.
 - `needs_you` is already sorted: blocked, then posts to `you` that you have not answered (looking back at most 1000 posts), then members idle or done for over 5 minutes with no claimed task and nothing undelivered, then gone or error members.
@@ -175,4 +175,4 @@ Rules:
 - `token` changes whenever the index, the crew document, the log, the delivery cursors or any member's status record (word, kind, msg, progress) changes.
 - Times are RFC 3339 in UTC, except `since_ms`.
 - Text fields are stored as given by the core, so a document written with `hc doc set` can hold anything. baton drops control and format characters on entry, but it keeps variation selectors (U+FE00–FE0F, U+E0100–E01EF) and invisible letters such as U+3164. The panel should escape what it shows and not trust that a field is a single line.
-- Posts may carry `op` and tasks `op` and `last_op`: internal keys that let the hub recognize a retried op from a remote member's outbox. The panel ignores them. Posts may also carry `notice: true`, which marks a notice baton wrote for a command, such as a task change or a pass.
+- Posts may carry `notice: true`, which marks a notice baton wrote for a command, such as a task change or a pass.

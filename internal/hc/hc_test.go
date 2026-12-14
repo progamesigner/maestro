@@ -37,9 +37,6 @@ func fakeConnect() {
 		// A notification first, which the client must skip.
 		out.Encode(map[string]any{"jsonrpc": "2.0", "method": "heartbeat"})
 		name, _ := req.Params["name"].(string)
-		if on, ok := req.Params["on"].(string); ok {
-			name = on + ":" + name
-		}
 		switch req.Method {
 		case "doc.get":
 			v := docs[name]
@@ -70,7 +67,7 @@ func fakeConnect() {
 	}
 }
 
-func dialFake(t *testing.T, on string) *Client {
+func dialFake(t *testing.T) *Client {
 	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
@@ -78,7 +75,7 @@ func dialFake(t *testing.T, on string) *Client {
 	}
 	t.Setenv("BATON_FAKE_HC", "1")
 	// The fake ignores its "connect" argument.
-	c, err := Dial(context.Background(), exe, on)
+	c, err := Dial(context.Background(), exe)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +85,7 @@ func dialFake(t *testing.T, on string) *Client {
 
 func TestDocRoundTripAndConflict(t *testing.T) {
 	ctx := context.Background()
-	c := dialFake(t, "")
+	c := dialFake(t)
 	d, err := c.DocGet(ctx, "maestro-x")
 	if err != nil || d.Exists() || d.Version != 0 {
 		t.Fatalf("fresh doc = %+v, %v", d, err)
@@ -106,20 +103,8 @@ func TestDocRoundTripAndConflict(t *testing.T) {
 	}
 }
 
-func TestOnSelectsMachine(t *testing.T) {
-	ctx := context.Background()
-	c := dialFake(t, "vps")
-	if _, err := c.DocSet(ctx, "maestro-x", 1, 0); err != nil {
-		t.Fatal(err)
-	}
-	local := dialFake(t, "")
-	if d, _ := local.DocGet(ctx, "maestro-x"); d.Exists() {
-		t.Fatal("a write with on=vps landed on the local core")
-	}
-}
-
 func TestStatusAndUnknownMethod(t *testing.T) {
-	c := dialFake(t, "")
+	c := dialFake(t)
 	s, err := c.Status(context.Background(), "t1")
 	if err != nil || s != "idle" {
 		t.Fatalf("status = %q, %v", s, err)

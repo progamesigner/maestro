@@ -1,7 +1,7 @@
 //go:build e2e && soak
 
-// The soak runs a crew of six stand-ins on two cores for a while with random posts, statuses, leases and
-// tasks, kills and restarts the courier, members and core b, and then checks what every member received.
+// The soak runs a crew of six stand-ins for a while with random posts, statuses, leases and tasks, kills and
+// restarts the courier and members, and then checks what every member received.
 // Run it with: go test -tags 'e2e soak' -run TestSoak -timeout 60m ./e2e
 // SOAK_DURATION (default 20m), SOAK_SEED (default: the clock) and SOAK_OUT (default $TMPDIR/maestro-soak-SEED)
 // set its length, its random choices and where its logs go. The logs stay after the run.
@@ -26,12 +26,11 @@ import (
 )
 
 type soakMember struct {
-	name   string
-	remote bool  // on core b, writing through its outbox
-	core   *Core // where its agent runs and its baton calls run
-	as     *Core // core with the member's environment
-	state  string
-	addr   string
+	name  string
+	core  *Core // where its agent runs and its baton calls run
+	as    *Core // core with the member's environment
+	state string
+	addr  string
 }
 
 // chaosSpan is a chaos action that began at from and had ended the terminals of who by to.
@@ -41,23 +40,22 @@ type chaosSpan struct {
 }
 
 type soakOp struct {
-	at     time.Duration
-	who    string
-	args   []string
-	out    string
-	err    string
-	token  string // p<k> or t<k>, unique per post or task
-	queued int    // the outbox number, for a remote member
+	at    time.Duration
+	who   string
+	args  []string
+	out   string
+	err   string
+	token string // p<k> or t<k>, unique per post or task
 }
 
 type soak struct {
-	t        *testing.T
-	hub, lap *Core
-	id       string
-	members  map[string]*soakMember
-	names    []string
-	start    time.Time
-	out      string
+	t       *testing.T
+	hub     *Core
+	id      string
+	members map[string]*soakMember
+	names   []string
+	start   time.Time
+	out     string
 
 	mu       sync.Mutex
 	log      *os.File
@@ -124,17 +122,13 @@ func TestSoak(t *testing.T) {
 }
 
 func setupSoak(t *testing.T, out string) *soak {
-	hub, lap := Pair(t)
+	hub := Start(t)
 	hub.agentsOnPath()
-	lap.agentsOnPath()
-	if _, err := hub.Run(hub.Dir, "", hub.Baton, "install-remote", "b"); err != nil {
-		t.Fatal(err)
-	}
 	f, err := os.Create(filepath.Join(out, "actions.log"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &soak{t: t, hub: hub, lap: lap, members: map[string]*soakMember{}, start: time.Now(), out: out, log: f}
+	s := &soak{t: t, hub: hub, members: map[string]*soakMember{}, start: time.Now(), out: out, log: f}
 
 	pm := hub.Agent("pm", "idle")
 	o := hub.Do(pm.Addr, "init", "--title", "Soak", "--lead-self", "--name", "pm", "--agent", "claude")
@@ -144,8 +138,7 @@ func setupSoak(t *testing.T, out string) *soak {
 	}
 	s.id = m[1]
 	s.add(&soakMember{name: "pm", core: hub, state: pm.state, addr: pm.Addr})
-	// eng shares the checkout and far1 has its own worktree, so leases race between members on both cores;
-	// the rest are readonly. A member on another machine cannot share the checkout.
+	// eng shares the checkout and far1 has its own worktree, so leases race between them; the rest are readonly.
 	mode := func(name string) string {
 		switch name {
 		case "eng":
@@ -159,36 +152,20 @@ func setupSoak(t *testing.T, out string) *soak {
 		a := hub.Spawn(pm.Addr, name, agentNames[i], "idle", "--cwd", hub.Dir, "--mode", mode(name))
 		s.add(&soakMember{name: name, core: hub, state: a.state, addr: a.Addr})
 	}
-	farRepo := lap.Repo() // far1's worktree needs a repository with a commit
+	farRepo := hub.Repo() // far1's worktree needs a repository with a commit
 	WriteFile(t, farRepo, "README.md", "soak\n")
 	WriteFile(t, farRepo, ".gitignore", ".worktrees/\n")
-	lap.Git(farRepo, "", "add", ".")
-	lap.Git(farRepo, "", "commit", "-qm", "start")
+	hub.Git(farRepo, "", "add", ".")
+	hub.Git(farRepo, "", "commit", "-qm", "start")
 	for i, name := range []string{"far1", "far2"} {
-		cwd := lap.home
-		if mode(name) == "worktree" {
-			cwd = farRepo
-		}
-		a := lap.control(name)
-		a.write("idle")
-		o := hub.Do(pm.Addr, "add", name, "--agent", agentNames[i], "--spawn", "--on", "b", "--cwd", cwd, "--mode", mode(name))
-		sp := spawned.FindStringSubmatch(o)
-		if sp == nil || !strings.HasPrefix(sp[1], "b/") {
-			t.Fatalf("add %s --on b: %q", name, o)
-		}
-		a.Addr = strings.TrimPrefix(sp[1], "b/")
-		a.Started(agentNames[i], "idle")
-		s.add(&soakMember{name: name, remote: true, core: lap, state: a.state, addr: sp[1]})
+		a := hub.Spawn(pm.Addr, name, agentNames[i], "idle", "--cwd", farRepo, "--mode", mode(name))
+		s.add(&soakMember{name: name, core: hub, state: a.state, addr: a.Addr})
 	}
 	return s
 }
 
 func (s *soak) add(m *soakMember) {
-	env := []string{"MAESTRO_MEMBER=" + m.name, "MAESTRO_CREW=" + s.id}
-	if m.remote {
-		env = append(env, "MAESTRO_OUTBOX=1")
-	}
-	m.as = m.core.WithEnv(env...)
+	m.as = m.core.WithEnv("MAESTRO_MEMBER="+m.name, "MAESTRO_CREW="+s.id)
 	s.members[m.name] = m
 	s.names = append(s.names, m.name)
 }
@@ -214,9 +191,6 @@ func (s *soak) baton(who, token string, args ...string) *soakOp {
 	op := &soakOp{at: time.Since(s.start), who: who, args: args, out: strings.TrimSpace(out), token: token}
 	if err != nil {
 		op.err = err.Error()
-	}
-	if q := regexp.MustCompile(`Queued #(\d+) for the hub`).FindStringSubmatch(out); q != nil {
-		op.queued, _ = strconv.Atoi(q[1])
 	}
 	s.mu.Lock()
 	s.ops = append(s.ops, op)
@@ -358,20 +332,12 @@ func (s *soak) chaos(ctx context.Context, r *rand.Rand) {
 		s.chaosing.Add(1)
 		s.epoch.Add(1)
 		span := chaosSpan{from: time.Now()}
-		switch r.Intn(3) {
-		case 0:
+		if r.Intn(2) == 0 {
 			s.restartCourier(r)
-		case 1:
+		} else {
 			name := pick(r, s.names[1:])
 			span.who = []string{name}
 			span.to = s.killRevive(name, r)
-		default:
-			for _, n := range s.names {
-				if s.members[n].remote {
-					span.who = append(span.who, n)
-				}
-			}
-			span.to = s.restartB(r)
 		}
 		if span.who != nil {
 			s.mu.Lock()
@@ -478,27 +444,6 @@ func (s *soak) revive(name string) {
 	s.note("revive %s failed 6 times", name)
 }
 
-// restartB returns when core b had stopped, ending the remote members' terminals.
-func (s *soak) restartB(r *rand.Rand) time.Time {
-	s.logf("CHAOS restart core b")
-	for _, n := range s.names {
-		if m := s.members[n]; m.remote {
-			s.saveScreen(s.hub, m.addr, "remote-"+n+".txt")
-		}
-	}
-	if out, err := s.lap.Run("", "", "hc", "server", "stop"); err != nil {
-		s.note("stop core b: %v %s", err, out)
-	}
-	stopped := time.Now()
-	time.Sleep(time.Duration(3+r.Intn(10)) * time.Second)
-	for _, n := range s.names {
-		if s.members[n].remote {
-			s.revive(n)
-		}
-	}
-	return stopped
-}
-
 type soakSnapshot struct {
 	Members []struct {
 		Name        string `json:"name"`
@@ -574,9 +519,7 @@ func (s *soak) quiesce() {
 	}
 	end := time.Now().Add(3 * time.Minute)
 	for time.Now().Before(end) {
-		if pending := s.undrained(); len(pending) > 0 {
-			s.logf("waiting for outboxes: %v", pending)
-		} else if missing := s.missingDeliveries(); len(missing) > 0 {
+		if missing := s.missingDeliveries(); len(missing) > 0 {
 			s.logf("waiting for %d deliveries", len(missing))
 		} else {
 			s.logf("quiet")
@@ -585,53 +528,6 @@ func (s *soak) quiesce() {
 		time.Sleep(3 * time.Second)
 	}
 	s.note("did not quiesce in 3 minutes")
-}
-
-type applied struct {
-	Members map[string]*struct {
-		Op     int `json:"op"`
-		Failed []struct {
-			N   int    `json:"n"`
-			Op  string `json:"op"`
-			Err string `json:"err"`
-		} `json:"failed"`
-	} `json:"members"`
-}
-
-func (s *soak) applied() applied {
-	var a struct {
-		Value applied `json:"value"`
-	}
-	raw, err := s.hub.API("doc.get", map[string]any{"name": "maestro-" + s.id + "-applied"})
-	if err == nil {
-		json.Unmarshal(raw, &a)
-	}
-	return a.Value
-}
-
-// undrained lists remote members whose last queued op the hub has not recorded.
-func (s *soak) undrained() []string {
-	last := map[string]int{}
-	s.mu.Lock()
-	for _, op := range s.ops {
-		if op.queued > 0 {
-			last[op.who] = max(last[op.who], op.queued)
-		}
-	}
-	s.mu.Unlock()
-	a := s.applied()
-	var out []string
-	for who, n := range last {
-		if m := a.Members[who]; m == nil || m.Op < n {
-			got := 0
-			if m != nil {
-				got = m.Op
-			}
-			out = append(out, fmt.Sprintf("%s %d/%d", who, got, n))
-		}
-	}
-	sort.Strings(out)
-	return out
 }
 
 type soakPost struct {
@@ -767,35 +663,6 @@ func (s *soak) check() {
 	if err != nil {
 		t.Fatalf("read the log: %v", err)
 	}
-	ap := s.applied()
-	failed := map[string]map[int]string{}
-	knownFrom := map[string]int{} // queued ops numbered below this may have failed without a record
-	for who, m := range ap.Members {
-		failed[who] = map[int]string{}
-		for _, f := range m.Failed {
-			failed[who][f.N] = f.Err
-		}
-		if len(m.Failed) >= 20 {
-			knownFrom[who] = m.Failed[0].N
-			for _, f := range m.Failed {
-				knownFrom[who] = min(knownFrom[who], f.N)
-			}
-			add("info", "%s has %d failed remote ops recorded, the most kept; ops before #%d are not checked", who, len(m.Failed), knownFrom[who])
-		}
-	}
-	unknown := func(op *soakOp) bool { return op.err == "" && op.queued > 0 && op.queued < knownFrom[op.who] }
-	// An op took effect if it succeeded here, or was queued and the hub did not record it as failed.
-	effective := func(op *soakOp) bool {
-		if op.err != "" {
-			return false
-		}
-		if op.queued > 0 {
-			_, bad := failed[op.who][op.queued]
-			return !bad
-		}
-		return true
-	}
-
 	// Posts: each issued post is in the log once, with the right sender.
 	byToken := map[string][]soakPost{}
 	tokenRe := regexp.MustCompile(`\bp\d+\b`)
@@ -822,7 +689,7 @@ func (s *soak) check() {
 		}
 	}
 	for _, op := range s.ops {
-		if op.token == "" || unknown(op) {
+		if op.token == "" {
 			continue
 		}
 		n := len(byToken[op.token])
@@ -830,7 +697,7 @@ func (s *soak) check() {
 			n = tasksByTitle[op.token]
 		}
 		want := 0
-		if effective(op) {
+		if op.err == "" {
 			want = 1
 		}
 		if n != want {
@@ -838,8 +705,7 @@ func (s *soak) check() {
 			if strings.HasPrefix(op.token, "t") {
 				kind = "task-count"
 			}
-			add(kind, "%s by %s at %.1fs (queued #%d, err %q, failed %q): %d in the hub, want %d",
-				op.token, op.who, op.at.Seconds(), op.queued, op.err, failed[op.who][op.queued], n, want)
+			add(kind, "%s by %s at %.1fs (err %q): %d in the crew, want %d", op.token, op.who, op.at.Seconds(), op.err, n, want)
 		}
 		if strings.HasPrefix(op.token, "p") && n > 0 && byToken[op.token][0].From != op.who {
 			add("post-sender", "%s is from %s, want %s", op.token, byToken[op.token][0].From, op.who)
@@ -849,7 +715,7 @@ func (s *soak) check() {
 	// Recipients: a post we issued goes to the members its text named, whatever the hub recorded as To.
 	issued := map[string][]string{}
 	for _, op := range s.ops {
-		if strings.HasPrefix(op.token, "p") && effective(op) && !unknown(op) {
+		if strings.HasPrefix(op.token, "p") && op.err == "" {
 			issued[op.token] = s.issuedTo(op)
 		}
 	}
@@ -944,12 +810,8 @@ func (s *soak) check() {
 	}
 	for _, n := range s.names {
 		want := map[string]bool{}
-		known := true
 		for _, op := range s.ops {
-			if op.who == n && unknown(op) && (op.args[0] == "lease" || op.args[0] == "unlease") {
-				known = false
-			}
-			if op.who != n || !effective(op) {
+			if op.who != n || op.err != "" {
 				continue
 			}
 			switch op.args[0] {
@@ -963,9 +825,7 @@ func (s *soak) check() {
 				}
 			}
 		}
-		if !known {
-			add("info", "%s's leases are not checked: some of its lease ops have outcomes the hub no longer records", n)
-		} else if !mapsEqual(want, held[n]) {
+		if !mapsEqual(want, held[n]) {
 			add("lease-model", "%s holds %v, its ops leave %v", n, setKeys(held[n]), setKeys(want))
 		}
 	}
@@ -975,9 +835,9 @@ func (s *soak) check() {
 	for _, n := range []string{"eng", "far1"} {
 		t, k := 0, 0
 		for _, op := range s.ops {
-			if op.who == n && op.args[0] == "lease" && !unknown(op) {
+			if op.who == n && op.args[0] == "lease" {
 				t++
-				if effective(op) {
+				if op.err == "" {
 					k++
 				}
 			}
@@ -987,10 +847,6 @@ func (s *soak) check() {
 	}
 	if tried >= 5 && took == 0 {
 		add("lease-coverage", "eng and far1 tried %d leases and took none", tried)
-	}
-
-	if u := s.undrained(); len(u) > 0 {
-		add("outbox-undrained", "%v", u)
 	}
 
 	s.mu.Lock()
@@ -1023,7 +879,6 @@ func (s *soak) dump(ps []soakPost, findings map[string][]string) {
 		os.WriteFile(filepath.Join(s.out, name), b, 0o644)
 	}
 	write("posts.json", ps)
-	write("applied.json", s.applied())
 	if snap, err := s.members["pm"].as.Try("", "snapshot", "--json", "--posts", "0"); err == nil {
 		os.WriteFile(filepath.Join(s.out, "snapshot.json"), []byte(snap), 0o644)
 	}

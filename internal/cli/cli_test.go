@@ -49,7 +49,7 @@ func (h *harness) with(stdout, stderr io.Writer) Env {
 		Getenv: func(k string) string { return h.env[k] },
 		Stdout: stdout, Stderr: stderr, Executable: "/opt/maestro/bin/baton",
 		Now: func() time.Time { return time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC) },
-		Dial: func(_ context.Context, on string) (hc.Full, func(), error) {
+		Dial: func(context.Context) (hc.Full, func(), error) {
 			if h.dialErr != nil {
 				if err := h.dialErr(); err != nil {
 					return nil, nil, err
@@ -59,7 +59,7 @@ func (h *harness) with(stdout, stderr io.Writer) Env {
 			if h.conn != nil {
 				f = h.conn(f)
 			}
-			return hubConn(f, on), func() {}, nil
+			return f, func() {}, nil
 		},
 		Confirm: func(q string) (bool, error) {
 			h.asked = append(h.asked, q)

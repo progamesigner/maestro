@@ -13,7 +13,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/progamesigner/maestro/internal/hc"
@@ -66,10 +65,8 @@ type Member struct {
 	Joined   time.Time `json:"joined"`
 	// Set when baton started the agent: where and how, so revive can start it again.
 	Cwd   string `json:"cwd,omitempty"`
-	On    string `json:"on,omitempty"`
 	Model string `json:"model,omitempty"`
-	Base  string `json:"base,omitempty"`  // the commit a worktree member branched from
-	Baton string `json:"baton,omitempty"` // baton's path on machine On, when it is not "baton"
+	Base  string `json:"base,omitempty"` // the commit a worktree member branched from
 }
 
 // MemberNames returns the member names in order.
@@ -113,13 +110,8 @@ type IndexEntry struct {
 type Store struct {
 	Core hc.Core
 	Now  func() time.Time
-	// RemoteBaton is baton's path on other machines, for `baton outbox wait`; "baton" when empty.
-	RemoteBaton string
-	// Poll makes waits and couriers also re-check this often, for a core whose events they cannot hear
-	// (MAESTRO_HUB: reads go to the hub, but events come only from the local core).
+	// Poll makes waits and couriers also re-check this often, for a core whose events they cannot hear.
 	Poll time.Duration
-
-	mirrorMu sync.Mutex // one Mirror at a time through this Store
 }
 
 func (s *Store) now() time.Time {
@@ -321,7 +313,7 @@ func checkMember(m *Member) error {
 	}
 	m.Role = strings.TrimSpace(Flat(m.Role))
 	return errors.Join(capped("agent", m.Agent, MaxMemberWord), capped("model", m.Model, MaxMemberWord),
-		capped("terminal", m.Terminal, MaxMemberWord), capped("machine", m.On, MaxMemberWord),
+		capped("terminal", m.Terminal, MaxMemberWord),
 		capped("role", m.Role, MaxRole), capped("folder", m.Cwd, MaxCwd))
 }
 

@@ -48,3 +48,48 @@ func (s *Store) backward(ctx context.Context, c *Crew, since int, more func(Post
 	}
 	return nil
 }
+
+// tail returns the posts after since, reading only the segments that hold them: it finds the newest
+// segment and walks back, where Posts reads the log from the start.
+func (s *Store) tail(ctx context.Context, c *Crew, since int) ([]Post, error) {
+	n, err := s.newest(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	var out []Post
+	for ; n >= 1; n-- {
+		g, ok, err := get[segment](ctx, s.Core, segmentDoc(c.ID, n))
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		var newer []Post
+		for _, p := range g.Posts {
+			if p.Seq > since {
+				newer = append(newer, p)
+			}
+		}
+		out = append(newer, out...)
+		if g.First <= since+1 {
+			break
+		}
+	}
+	return out, nil
+}
+
+// newest returns the number of the newest log segment, probing past the crew's hint.
+func (s *Store) newest(ctx context.Context, c *Crew) (int, error) {
+	n := max(c.Segments, 1)
+	for {
+		d, err := s.Core.DocGet(ctx, segmentDoc(c.ID, n+1))
+		if err != nil {
+			return 0, err
+		}
+		if !d.Exists() {
+			return n, nil
+		}
+		n++
+	}
+}

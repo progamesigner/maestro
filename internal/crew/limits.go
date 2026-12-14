@@ -20,13 +20,9 @@ const (
 	MaxMemberWord = 64
 	MaxRole       = 100
 	MaxCwd        = 4096
-	MaxFailure    = 200       // a remote refusal as stored and told
 	MaxPost       = 256 << 10 // a post's text, attachment included
 	MaxLeases     = 50        // live leases per member
 	MaxMembers    = 32
-	// MaxBatchOps and MaxBatchBytes bound what one drain of a remote outbox takes.
-	MaxBatchOps   = 100
-	MaxBatchBytes = 1 << 20
 )
 
 // The task caps are variables only so tests can shrink them; nothing else changes them.
@@ -119,17 +115,4 @@ func (c *Crew) leaseRoom(member, glob string, now time.Time) error {
 		return fmt.Errorf("%s holds %d leases, the most a member can; drop some with baton unlease", member, n)
 	}
 	return nil
-}
-
-// batch takes the first ops that fit one drain: at most MaxBatchOps, and at most MaxBatchBytes as JSON.
-func batch(ops []Op) []Op {
-	size := 2 // the brackets
-	for i, op := range ops {
-		b, _ := json.Marshal(op)
-		size += len(b) + 1
-		if i == MaxBatchOps || (i > 0 && size > MaxBatchBytes) {
-			return ops[:i]
-		}
-	}
-	return ops
 }

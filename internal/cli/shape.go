@@ -152,7 +152,7 @@ func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) (ini
 	r.st.Notify(r.ctx, c, p)
 	fmt.Fprintf(r.Stdout, "Posted the goal to %s (#%d).\n", lead, p.Seq)
 	fmt.Fprintf(r.Stdout, "Next: baton status to watch the crew, baton log to read the board, hc attach %s to see %s work.\n",
-		r.hcAddr(started[0].Terminal), lead)
+		started[0].Terminal, lead)
 	return done, nil
 }
 

@@ -65,8 +65,8 @@ type gitRun struct {
 }
 
 // git runs git in dir on the member's machine. err means git did not run or did not finish.
-func git(ctx context.Context, t hc.Terminals, on, dir string, timeout float64, args ...string) (gitRun, error) {
-	res, err := t.Exec(ctx, hc.ExecSpec{Argv: append([]string{"git", "-C", dir}, args...), On: on, Timeout: timeout})
+func git(ctx context.Context, t hc.Terminals, dir string, timeout float64, args ...string) (gitRun, error) {
+	res, err := t.Exec(ctx, hc.ExecSpec{Argv: append([]string{"git", "-C", dir}, args...), Timeout: timeout})
 	if err != nil {
 		return gitRun{}, fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
 	}
@@ -85,8 +85,8 @@ func gitFailed(dir string, r gitRun, args []string) error {
 }
 
 // gitOK is git that also fails unless git exits 0, and returns trimmed stdout.
-func gitOK(ctx context.Context, t hc.Terminals, on, dir string, timeout float64, args ...string) (string, error) {
-	r, err := git(ctx, t, on, dir, timeout, args...)
+func gitOK(ctx context.Context, t hc.Terminals, dir string, timeout float64, args ...string) (string, error) {
+	r, err := git(ctx, t, dir, timeout, args...)
 	if err == nil && r.code != 0 {
 		err = gitFailed(dir, r, args)
 	}
@@ -103,7 +103,7 @@ func Prepare(ctx context.Context, t hc.Terminals, crewID string, m *Member, cwd 
 	if cwd == "" {
 		return errors.New("worktree mode needs --cwd inside a git repository")
 	}
-	common, err := gitOK(ctx, t, m.On, cwd, gitTimeout, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common, err := gitOK(ctx, t, cwd, gitTimeout, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
 		return fmt.Errorf("%s is not in a git repository: %w", cwd, err)
 	}
@@ -111,12 +111,12 @@ func Prepare(ctx context.Context, t hc.Terminals, crewID string, m *Member, cwd 
 		return fmt.Errorf("%s has no main checkout (git dir %s)", cwd, common)
 	}
 	root := path.Dir(common)
-	head, err := gitOK(ctx, t, m.On, cwd, gitTimeout, "rev-parse", "HEAD")
+	head, err := gitOK(ctx, t, cwd, gitTimeout, "rev-parse", "HEAD")
 	if err != nil {
 		return fmt.Errorf("%s has no commit to branch from: %w", cwd, err)
 	}
 	rel := ".worktrees/maestro-" + crewID + "-" + m.Name
-	switch r, err := git(ctx, t, m.On, root, gitTimeout, "check-ignore", "-q", rel); {
+	switch r, err := git(ctx, t, root, gitTimeout, "check-ignore", "-q", rel); {
 	case err != nil:
 		return err
 	case r.code == 1:
@@ -125,21 +125,14 @@ func Prepare(ctx context.Context, t hc.Terminals, crewID string, m *Member, cwd 
 		return gitFailed(root, r, []string{"check-ignore", "-q", rel})
 	}
 	dir := root + "/" + rel
-	if _, err := gitOK(ctx, t, m.On, root, worktreeAddTimeout, "worktree", "add", "-b", Branch(crewID, m.Name), dir, head); err != nil {
+	if _, err := gitOK(ctx, t, root, worktreeAddTimeout, "worktree", "add", "-b", Branch(crewID, m.Name), dir, head); err != nil {
 		return err
 	}
 	m.Cwd, m.Base = dir, head
 	return nil
 }
 
-func machineOf(address string) string {
-	if i := strings.LastIndex(address, "/"); i >= 0 {
-		return address[:i]
-	}
-	return ""
-}
-
-// terminalName is the member's name if no live terminal on its machine has it, else name-crewID, then name-crewID-2…
+// terminalName is the member's name if no live terminal on this machine has it, else name-crewID, then name-crewID-2…
 func terminalName(ctx context.Context, t hc.Terminals, crewID string, m *Member) (string, error) {
 	live, err := t.List(ctx, nil)
 	if err != nil {
@@ -147,7 +140,7 @@ func terminalName(ctx context.Context, t hc.Terminals, crewID string, m *Member)
 	}
 	taken := map[string]bool{}
 	for _, l := range live {
-		if machineOf(l.Address) == m.On && l.Name != "" {
+		if !strings.Contains(l.Address, "/") && l.Name != "" {
 			taken[l.Name] = true
 		}
 	}
@@ -162,8 +155,6 @@ func terminalName(ctx context.Context, t hc.Terminals, crewID string, m *Member)
 }
 
 // Start runs a member's agent in a new terminal with brief as its first message, and sets m.Terminal.
-// The agent runs on the hub or, with m.On, on a machine the hub added, so it gets no MAESTRO_HUB; a member on
-// another machine gets MAESTRO_OUTBOX=1.
 func Start(ctx context.Context, t hc.Terminals, crewID string, m *Member, brief string) error {
 	argv, err := AgentArgv(m.Agent, m.Model, brief)
 	if err != nil {
@@ -174,14 +165,11 @@ func Start(ctx context.Context, t hc.Terminals, crewID string, m *Member, brief 
 		return err
 	}
 	env := map[string]string{"MAESTRO_CREW": crewID, "MAESTRO_MEMBER": m.Name}
-	if m.On != "" {
-		env["MAESTRO_OUTBOX"] = "1" // a remote member's writes go to an outbox that the hub drains
-	}
 	labels := map[string]string{LabelCrew: crewID, LabelMember: m.Name}
 	if m.Role != "" {
 		labels[LabelRole] = m.Role
 	}
-	term, err := t.Run(ctx, hc.RunSpec{Argv: argv, Cwd: m.Cwd, Env: env, Labels: labels, Name: name, On: m.On, OutliveParent: true})
+	term, err := t.Run(ctx, hc.RunSpec{Argv: argv, Cwd: m.Cwd, Env: env, Labels: labels, Name: name, OutliveParent: true})
 	if err != nil {
 		return fmt.Errorf("start %s: %w", m.Agent, err)
 	}
@@ -189,18 +177,13 @@ func Start(ctx context.Context, t hc.Terminals, crewID string, m *Member, brief 
 	return nil
 }
 
-// Running reports whether a member's terminal is still live. It fails when this connection cannot reach the
-// terminal, which says nothing about whether the agent there still runs.
-func Running(ctx context.Context, t hc.Terminals, m *Member) (bool, error) {
+// Running reports whether a member's terminal is still live.
+func Running(ctx context.Context, t hc.Terminals, m *Member) bool {
 	if m.Terminal == "" {
-		return false, nil
+		return false
 	}
 	term, err := t.Get(ctx, m.Terminal)
-	if errors.Is(err, hc.ErrUnreachable) {
-		return false, fmt.Errorf("%s runs on %s, which this machine reaches only through the hub (%w); run this on the hub",
-			m.Name, MachineOf(m.Terminal), hc.ErrUnreachable)
-	}
-	return err == nil && term.State == "live", nil
+	return err == nil && term.State == "live"
 }
 
 // Ours reports whether m's terminal is live and still the one baton started for m in crew id: m has a folder on
@@ -237,7 +220,7 @@ func Diff(ctx context.Context, t hc.Terminals, m *Member, stat bool) (string, er
 		return "", fmt.Errorf("%s's base %q is not a commit id", m.Name, clip(base, 40))
 	}
 	args = append(args, base)
-	r, err := git(ctx, t, m.On, m.Cwd, gitTimeout, args...)
+	r, err := git(ctx, t, m.Cwd, gitTimeout, args...)
 	if err != nil {
 		return "", err
 	}
@@ -245,7 +228,7 @@ func Diff(ctx context.Context, t hc.Terminals, m *Member, stat bool) (string, er
 		return "", gitFailed(m.Cwd, r, args)
 	}
 	// git diff leaves out files nobody added yet; ls-files lists them without touching a shared index.
-	others, err := gitOK(ctx, t, m.On, m.Cwd, gitTimeout, "ls-files", "--others", "--exclude-standard")
+	others, err := gitOK(ctx, t, m.Cwd, gitTimeout, "ls-files", "--others", "--exclude-standard")
 	if err != nil || others == "" {
 		return r.out, err
 	}
@@ -261,9 +244,8 @@ func Diff(ctx context.Context, t hc.Terminals, m *Member, stat bool) (string, er
 	return b.String(), nil
 }
 
-// SetTerminal moves a member from the terminal old to a new one, and records baton's path there unless it is
-// empty. It fails if the member's terminal is no longer old, so of two racing revives only one is recorded.
-func (s *Store) SetTerminal(ctx context.Context, id, name, old, terminal, baton string) (*Crew, error) {
+// SetTerminal moves a member from the terminal old to a new one. It fails if the member's terminal is no longer old, so of two racing revives only one is recorded.
+func (s *Store) SetTerminal(ctx context.Context, id, name, old, terminal string) (*Crew, error) {
 	c, err := update(ctx, s.Core, crewDoc(id), func(c *Crew, exists bool) error {
 		if !exists {
 			return fmt.Errorf("no crew %s on this core", id)
@@ -279,9 +261,6 @@ func (s *Store) SetTerminal(ctx context.Context, id, name, old, terminal, baton 
 			return fmt.Errorf("terminal %s already belongs to %s", terminal, other.Name)
 		}
 		m.Terminal = terminal
-		if baton != "" {
-			m.Baton = baton
-		}
 		return nil
 	})
 	return &c, err

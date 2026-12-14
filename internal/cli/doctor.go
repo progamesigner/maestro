@@ -206,35 +206,15 @@ func (r *runner) checkHC() check {
 	return c
 }
 
-// machineFix picks the hc machine command that repairs an error from reaching machine.
-func machineFix(machine string, err error) string {
-	he, _ := errors.AsType[*hc.Error](err)
-	msg := strings.ToLower(err.Error())
-	switch {
-	case strings.Contains(msg, "needs_login") || (he != nil && he.Kind == "needs_login"):
-		return "hc machine login " + machine
-	case (he != nil && he.Kind == "not_found") || strings.Contains(msg, "unknown machine") ||
-		strings.Contains(msg, "machine "+strings.ToLower(machine)+" is unknown") || strings.Contains(msg, "no machine"):
-		return "hc machine add " + machine
-	}
-	return "hc machine ls"
-}
-
 // restartFix is the fix for a core that runs but stopped answering; its programs stay alive across a restart.
-func (d *doctorRun) restartFix() string {
-	if hub := d.Getenv("MAESTRO_HUB"); hub != "" {
-		return "on " + hub + ": hc server restart"
-	}
-	return "hc server restart"
-}
+func (d *doctorRun) restartFix() string { return "hc server restart" }
 
 // checkCore dials the core and reads the crew index, giving up after probeTimeout. The returned close func also
 // ends hc connect when it hangs.
 func (d *doctorRun) checkCore() (hc.Full, func(), check) {
 	c := check{Name: "core"}
-	hub := d.Getenv("MAESTRO_HUB")
 	ctx, cancel := context.WithCancel(d.ctx)
-	core, closeCore, err := d.Dial(ctx, hub)
+	core, closeCore, err := d.Dial(ctx)
 	if err != nil {
 		cancel()
 		c.State, c.Detail, c.Fix = checkFail, err.Error(), "hc server start"
@@ -244,20 +224,13 @@ func (d *doctorRun) checkCore() (hc.Full, func(), check) {
 	stop := func() { closeCore(); cancel() }
 	if _, err := bounded(d, func() (hc.Doc, error) { return core.DocGet(d.ctx, "maestro-index") }); err != nil {
 		c.State, c.Detail = checkFail, "herdr-core does not answer: "+err.Error()
-		switch {
-		case d.dead:
+		c.Fix = "hc server start"
+		if d.dead {
 			c.Fix = d.restartFix()
-		case hub != "":
-			c.Fix = machineFix(hub, err)
-		default:
-			c.Fix = "hc server start"
 		}
 		return nil, stop, c
 	}
 	c.State, c.Detail = checkOK, "herdr-core answers"
-	if hub != "" {
-		c.Detail = "the hub " + hub + " answers"
-	}
 	return core, stop, c
 }
 
@@ -346,32 +319,11 @@ func (d *doctorRun) checkCrew(id string) []check {
 	for _, n := range names {
 		out = append(out, d.checkMember(cr.Members[n]))
 	}
-	var machines []string
-	for _, n := range names {
-		if m := cr.Members[n]; m.On != "" && !slices.Contains(machines, m.On) {
-			machines = append(machines, m.On)
-		}
-	}
-	if hub := d.Getenv("MAESTRO_HUB"); hub != "" {
-		// machine.exec runs from this core, but members' machines and folders are the hub's.
-		for _, m := range machines {
-			out = append(out, check{Name: "remote " + m, State: checkWarn, Detail: "not checked from here: the hub reaches " + m, Fix: "on " + hub + ": baton doctor"})
-		}
-		return append(out, check{Name: "hooks", State: checkWarn, Detail: "not checked from here: shared members work on " + hub, Fix: "on " + hub + ": baton doctor"})
-	}
-	for _, m := range machines {
-		out = append(out, d.checkRemote(m))
-	}
 	return append(out, d.checkHooks(cr)...)
 }
 
 func (d *doctorRun) checkCourier(id string) check {
 	c := check{Name: "courier"}
-	if hub := d.Getenv("MAESTRO_HUB"); hub != "" {
-		// terminal.list sends no machine, so the hub's courier cannot be seen from here.
-		c.State, c.Detail, c.Fix = checkWarn, "not checked: the courier runs on "+hub+", whose terminals this machine cannot list", "on "+hub+": baton doctor"
-		return c
-	}
 	live, err := bounded(d, func() ([]hc.Terminal, error) { return crew.Couriers(d.ctx, d.core, id) })
 	switch {
 	case d.dead:
@@ -400,10 +352,6 @@ func (d *doctorRun) checkMember(m *crew.Member) check {
 		return c
 	}
 	addr := m.Terminal
-	hub := d.Getenv("MAESTRO_HUB")
-	if hub != "" && crew.MachineOf(addr) == "" {
-		addr = hub + "/" + addr // shown as this machine names it; the hub connection routes the call
-	}
 	t, err := bounded(d, func() (hc.Terminal, error) { return d.core.Get(d.ctx, m.Terminal) })
 	he, _ := errors.AsType[*hc.Error](err)
 	switch {
@@ -412,13 +360,8 @@ func (d *doctorRun) checkMember(m *crew.Member) check {
 	case d.dead:
 		c.State, c.Detail, c.Fix = checkFail, "cannot check "+addr+": herdr-core stopped answering: "+err.Error(), d.restartFix()
 	case err != nil:
-		// An unreachable machine is not a gone terminal: reviving now could start a second copy later.
+		// An error is not a gone terminal: reviving now could start a second copy later.
 		c.State, c.Detail, c.Fix = checkWarn, "cannot check "+addr+": "+err.Error(), ""
-		if errors.Is(err, hc.ErrUnreachable) {
-			c.Fix = "on " + hub + ": baton doctor"
-		} else if mach := crew.MachineOf(addr); mach != "" {
-			c.Fix = "hc machine ls"
-		}
 	case t.State != "live":
 		c.State, c.Detail = checkFail, addr+" is "+t.State
 	default:
@@ -427,64 +370,17 @@ func (d *doctorRun) checkMember(m *crew.Member) check {
 	return c
 }
 
-// checkRemote runs baton on machine the way the hub's courier does for an outbox.
-func (d *doctorRun) checkRemote(machine string) check {
-	c := check{Name: "remote " + machine, Fix: "baton install-remote " + machine}
-	baton := d.st.RemoteBaton
-	if baton == "" {
-		baton = "baton"
-	}
-	run := func(argv ...string) (hc.ExecResult, error) {
-		return bounded(d, func() (hc.ExecResult, error) {
-			return d.core.Exec(d.ctx, hc.ExecSpec{Argv: argv, On: machine, Timeout: probeTimeout.Seconds()})
-		})
-	}
-	res, err := run(baton, "version")
-	if err != nil {
-		c.State, c.Detail, c.Fix = checkFail, "cannot run commands there: "+err.Error(), machineFix(machine, err)
-		if d.dead {
-			c.Fix = "hc machine ls"
-		}
-		return c
-	}
-	got := strings.TrimSpace(string(res.Stdout))
-	if res.Code != 0 || res.TimedOut || !strings.HasPrefix(got, "baton ") {
-		c.State, c.Detail = checkFail, fmt.Sprintf("%s version fails there (exit %d): %s", baton, res.Code, strings.TrimSpace(string(res.Stderr)))
-		if alt, err := run("sh", "-c", ".local/bin/baton version"); err == nil && alt.Code == 0 {
-			// hc server restart keeps the core's old environment; only --fresh from a login shell takes a new PATH.
-			c.Detail = "~/.local/bin/baton works there, but it is not on the PATH that herdr-core gives commands"
-			c.Fix = "on " + machine + ": add ~/.local/bin to PATH in the login profile, then run hc server restart --fresh in a login shell outside Herdr"
-		}
-		return c
-	}
-	if v := strings.Fields(got); len(v) < 2 || v[1] != buildVersion() {
-		c.State, c.Detail = checkWarn, fmt.Sprintf("runs %q; this baton is %s", got, buildVersion())
-		return c
-	}
-	c.State, c.Detail, c.Fix = checkOK, "runs "+got, ""
-	return c
-}
-
 // checkHooks looks for the lease hooks in the checkouts that shared members commit in: each local shared member's
-// folder, deduplicated by repository, or the current folder when no shared member has one on record. Shared
-// members on other machines commit there, so their hooks are not checked from here.
+// folder, deduplicated by repository, or the current folder when no shared member has one on record.
 func (d *doctorRun) checkHooks(cr *crew.Crew) []check {
-	var dirs, remote []string
+	var dirs []string
 	local := false
 	for _, n := range cr.MemberNames() {
 		m := cr.Members[n]
 		if m.Mode != crew.Shared {
 			continue
 		}
-		mach := m.On
-		if mach == "" {
-			mach = crew.MachineOf(m.Terminal)
-		}
 		switch {
-		case mach != "":
-			if !slices.Contains(remote, mach) {
-				remote = append(remote, mach)
-			}
 		case m.Cwd != "":
 			if !slices.Contains(dirs, m.Cwd) {
 				dirs = append(dirs, m.Cwd)
@@ -519,10 +415,6 @@ func (d *doctorRun) checkHooks(cr *crew.Crew) []check {
 			suffix = " (" + filepath.Dir(rp.common) + ")"
 		}
 		out = append(out, d.repoHooks(rp.dir, rp.common, suffix)...)
-	}
-	for _, mach := range remote {
-		out = append(out, check{Name: "hooks " + mach, State: checkWarn,
-			Detail: "shared mode works only on the hub; give members on " + mach + " worktree or readonly mode"})
 	}
 	return out
 }

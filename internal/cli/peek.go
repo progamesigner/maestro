@@ -27,11 +27,8 @@ func (r *runner) peek(args []string) error {
 	if m.Terminal == "" {
 		return fmt.Errorf("%s has no terminal", m.Name)
 	}
-	call, owner, err := r.reach(c, m)
-	if err != nil {
-		return err
-	}
-	addr := r.hcAddr(call)
+	call := m.Terminal
+	addr := call
 	t, err := r.core.Get(r.ctx, call)
 	var he *hc.Error
 	kind := ""
@@ -40,8 +37,6 @@ func (r *runner) peek(args []string) error {
 	}
 	notFound := kind == "not_found"
 	switch {
-	case kind == "machine_unknown" || kind == "unavailable" || notFound && !owner:
-		return fmt.Errorf("cannot reach %s at %s from this machine: %v; peek from the hub", m.Name, addr, err)
 	case notFound || (err == nil && t.State != "live"):
 		if m.Cwd == "" {
 			return fmt.Errorf("%s is gone (%s ended); restart its agent yourself", m.Name, m.Terminal)
@@ -94,22 +89,3 @@ func lastLines(text string, n int) []string {
 
 // maxPeekLines bounds how much history peek asks the core for.
 const maxPeekLines = 2000
-
-// reach turns a member's terminal address, which is relative to the hub, into one this connection can use, and
-// says whether this machine's core owns the terminal. Off the hub, only a member on this member's own machine (a
-// local tN) and a hub member with MAESTRO_HUB set (tN, which the connection routes to the hub) can be named surely.
-func (r *runner) reach(c *crew.Crew, m *crew.Member) (addr string, owner bool, err error) {
-	hub := r.Getenv("MAESTRO_HUB")
-	if hub == "" && r.Getenv("MAESTRO_OUTBOX") != "1" {
-		return m.Terminal, true, nil
-	}
-	machine := crew.MachineOf(m.Terminal)
-	if hub != "" {
-		if machine == "" {
-			return m.Terminal, false, nil
-		}
-	} else if me := c.Members[r.me(c)]; me != nil && machine != "" && crew.MachineOf(me.Terminal) == machine {
-		return strings.TrimPrefix(m.Terminal, machine+"/"), true, nil
-	}
-	return "", false, fmt.Errorf("cannot see %s's screen from this machine; peek from the hub, or set MAESTRO_HUB", m.Name)
-}

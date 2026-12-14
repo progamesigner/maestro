@@ -243,7 +243,7 @@ type leaseResult struct {
 
 // conflicts asks the core which paths another member holds. It writes nothing, so it can be abandoned on timeout.
 func (r *runner) conflicts(ctx context.Context, id string, paths []string) leaseResult {
-	core, closeCore, err := r.Dial(ctx, r.Getenv("MAESTRO_HUB"))
+	core, closeCore, err := r.Dial(ctx)
 	if err != nil {
 		return leaseResult{err: fmt.Errorf("cannot reach herdr-core: %w", err), dialErr: true}
 	}

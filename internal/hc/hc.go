@@ -60,7 +60,6 @@ func (e *Error) Is(target error) bool { return target == ErrConflict && e.Kind =
 
 // Client is one `hc connect` session. Its methods are safe for concurrent use.
 type Client struct {
-	on     string
 	cmd    *exec.Cmd
 	w      io.WriteCloser
 	r      *bufio.Reader
@@ -69,8 +68,8 @@ type Client struct {
 	id     uint64
 }
 
-// Dial starts `bin connect`. A non-empty on sends document calls to that machine (see `hc machine ls`).
-func Dial(ctx context.Context, bin, on string) (*Client, error) {
+// Dial starts `bin connect`.
+func Dial(ctx context.Context, bin string) (*Client, error) {
 	if bin == "" {
 		bin = "hc"
 	}
@@ -89,7 +88,7 @@ func Dial(ctx context.Context, bin, on string) (*Client, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("start %s connect: %w", bin, err)
 	}
-	return &Client{on: on, cmd: cmd, w: w, r: bufio.NewReader(r), stderr: stderr}, nil
+	return &Client{cmd: cmd, w: w, r: bufio.NewReader(r), stderr: stderr}, nil
 }
 
 // Close ends the session.
@@ -153,35 +152,22 @@ func (c *Client) ended(err error) error {
 	return fmt.Errorf("hc connect ended: %w", err)
 }
 
-func withOn(on string, p map[string]any) map[string]any {
-	if on != "" {
-		p["on"] = on
-	}
-	return p
-}
-
-func (c *Client) DocGet(_ context.Context, name string) (Doc, error) { return c.docGet(c.on, name) }
-
-func (c *Client) DocSet(_ context.Context, name string, value any, version uint64) (uint64, error) {
-	return c.docSet(c.on, name, value, version)
-}
-
-func (c *Client) docGet(on, name string) (Doc, error) {
+func (c *Client) DocGet(_ context.Context, name string) (Doc, error) {
 	var res struct {
 		Value   json.RawMessage `json:"value"`
 		Version uint64          `json:"version"`
 	}
-	if err := c.Call("doc.get", withOn(on, map[string]any{"name": name}), &res); err != nil {
+	if err := c.Call("doc.get", map[string]any{"name": name}, &res); err != nil {
 		return Doc{}, err
 	}
 	return Doc{Value: res.Value, Version: res.Version}, nil
 }
 
-func (c *Client) docSet(on, name string, value any, version uint64) (uint64, error) {
+func (c *Client) DocSet(_ context.Context, name string, value any, version uint64) (uint64, error) {
 	var res struct {
 		Version uint64 `json:"version"`
 	}
-	err := c.Call("doc.set", withOn(on, map[string]any{"name": name, "value": value, "version": version}), &res)
+	err := c.Call("doc.set", map[string]any{"name": name, "value": value, "version": version}, &res)
 	return res.Version, err
 }
 

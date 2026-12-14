@@ -25,7 +25,7 @@ type Env struct {
 	Getenv     func(string) string
 	Stdout     io.Writer
 	Stderr     io.Writer
-	Dial       func(ctx context.Context, on string) (hc.Full, func(), error)
+	Dial       func(ctx context.Context) (hc.Full, func(), error)
 	Git        func(ctx context.Context, args ...string) (string, error)
 	Getwd      func() (string, error)
 	Executable string
@@ -36,14 +36,6 @@ type Env struct {
 
 // errNoPrompt means baton cannot ask: standard input is not a terminal.
 var errNoPrompt = errors.New("no terminal to ask on")
-
-// hubConn is how a connection dialed with MAESTRO_HUB reaches the hub's terminals.
-func hubConn(f hc.Full, on string) hc.Full {
-	if on == "" {
-		return f
-	}
-	return hc.OnHub(f, on)
-}
 
 // System returns the Env of a real run.
 func System(getenv func(string) string, stdout, stderr io.Writer, executable string) Env {
@@ -60,14 +52,14 @@ func System(getenv func(string) string, stdout, stderr io.Writer, executable str
 			answer := strings.ToLower(strings.TrimSpace(line))
 			return answer == "y" || answer == "yes", nil
 		},
-		Dial: func(ctx context.Context, on string) (hc.Full, func(), error) {
+		Dial: func(ctx context.Context) (hc.Full, func(), error) {
 			bin := getenv("BATON_HC")
 			// hc connect outlives Ctrl-C, so a delivery can still commit and release its claim; close ends it.
-			c, err := hc.Dial(context.WithoutCancel(ctx), bin, on)
+			c, err := hc.Dial(context.WithoutCancel(ctx), bin)
 			if err != nil {
 				return nil, nil, err
 			}
-			return hubConn(hc.Conn{Client: c, Subscriber: hc.Subscriber{Bin: bin}}, on), func() { c.Close() }, nil
+			return hc.Conn{Client: c, Subscriber: hc.Subscriber{Bin: bin}}, func() { c.Close() }, nil
 		},
 		Git: func(ctx context.Context, args ...string) (string, error) {
 			out, err := exec.CommandContext(ctx, "git", args...).Output()
@@ -90,7 +82,7 @@ Start a crew and its members:
   baton init --title T [--goal G] [--lead-self --name N --agent A] [--no-courier] [--json]
   baton init --shape pair|trio --title T --goal G [--agent-lead A] [--agent-impl A] [--agent-review A] [--cwd DIR] [--no-hooks] [--json]
   baton add NAME --agent A [--role R] [--mode shared|worktree|readonly] [--terminal T]
-  baton add NAME --agent A --spawn [--cwd DIR] [--on MACHINE [--remote-baton PATH]] [--model M] [--no-hooks]   start a new agent
+  baton add NAME --agent A --spawn [--cwd DIR] [--model M] [--no-hooks]   start a new agent
   baton pass NAME              hand the lead to NAME (or you)
 
 Talk and read:
@@ -118,21 +110,18 @@ Work:
   baton close [--cleanup] [--stop [--yes]]   close the crew; --cleanup stops its courier,
                                --stop also ends the agents baton started (it asks first)
 
-Used by the panel, hooks and other machines:
+Used by the panel and hooks:
   baton snapshot [--json] [--posts 100]   what the panel shows
   baton wait --changed TOKEN [--timeout 25s]      block until the snapshot token moves
   baton lease check --staged|--push|--tool   used by the git and Claude Code hooks
-  baton courier [--remote-baton PATH]   delivers posts as members become idle; baton init starts one
-  baton outbox wait --crew ID --member NAME --after N [--timeout 25s]   the hub collects a remote outbox
+  baton courier                delivers posts as members become idle; baton init starts one
   baton mod install [--dir D] [--link] [--from MOD]  install the herdr-app mod
   baton mod uninstall [--dir D]
-  baton install-remote MACHINE [--from MOD]  copy baton to MACHINE's ~/.local/bin
   baton version
-  baton doctor [--json]        check hc, the core, the mod, the courier, members, remote batons and hooks
+  baton doctor [--json]        check hc, the core, the mod, the courier, members and hooks
 
 Every command takes --crew ID; otherwise MAESTRO_CREW, then the crew this terminal belongs to,
-then the only open crew. MAESTRO_HUB sends everything to the core on that machine.
-MAESTRO_OUTBOX=1 queues writes in this member's outbox for the hub to collect.
+then the only open crew.
 `
 
 type runner struct {
@@ -176,18 +165,11 @@ func Run(ctx context.Context, e Env, args []string) int {
 		return r.report(run(r, rest))
 	}
 	run, ok := commands[cmd]
-	if ok && e.Getenv("MAESTRO_OUTBOX") == "1" {
-		if q, write := queued[cmd]; write {
-			run = q
-		} else if !onCopy[cmd] {
-			return r.report(fmt.Errorf("baton %s changes the crew, and this machine has only a copy of it; run it on the hub", cmd))
-		}
-	}
 	if !ok {
 		fmt.Fprintf(e.Stderr, "baton: unknown command %q\n\n%s", cmd, usage)
 		return 2
 	}
-	core, closeCore, err := e.Dial(ctx, e.Getenv("MAESTRO_HUB"))
+	core, closeCore, err := e.Dial(ctx)
 	if err != nil {
 		return r.report(err)
 	}
@@ -238,14 +220,8 @@ func (r *runner) crew(id string) (*crew.Crew, error) {
 	return r.st.Resolve(r.ctx, id, r.terminalID())
 }
 
-// terminalID is this terminal's address as the crew's documents name it. Under MAESTRO_HUB or MAESTRO_OUTBOX
-// they name the hub's terminals, so a local HC_TERMINAL_ID means nothing there; MAESTRO_MEMBER says who calls.
-func (r *runner) terminalID() string {
-	if r.Getenv("MAESTRO_HUB") != "" || r.Getenv("MAESTRO_OUTBOX") == "1" {
-		return ""
-	}
-	return r.Getenv("HC_TERMINAL_ID")
-}
+// terminalID is this terminal's address as the crew's documents name it.
+func (r *runner) terminalID() string { return r.Getenv("HC_TERMINAL_ID") }
 
 // me is the member running baton: MAESTRO_MEMBER, else the member at this terminal, else you.
 func (r *runner) me(c *crew.Crew) string {
@@ -337,9 +313,6 @@ func (r *runner) init(args []string) error {
 	lead := crew.You
 	var first *crew.Member
 	if *self {
-		if r.Getenv("MAESTRO_HUB") != "" {
-			return errors.New("--lead-self records this terminal, which the hub cannot reach by that name; run it on the hub")
-		}
 		t := r.Getenv("HC_TERMINAL_ID")
 		if t == "" {
 			return errors.New("--lead-self needs a herdr terminal (HC_TERMINAL_ID is not set)")
@@ -405,24 +378,17 @@ func (r *runner) add(args []string) error {
 	agent := fs.String("agent", "", "claude, codex, agy, pi…")
 	role := fs.String("role", "", "what this member does")
 	mode := fs.String("mode", crew.Shared, "shared, worktree or readonly")
-	terminal := fs.String("terminal", "", "the herdr terminal the member runs in (t7 or machine/t7)")
+	terminal := fs.String("terminal", "", "the herdr terminal the member runs in, on this machine (t7)")
 	spawn := fs.Bool("spawn", false, "start the agent in a new terminal")
 	cwd := fs.String("cwd", "", "with --spawn: the folder to work in (default: this one)")
-	on := fs.String("on", "", "with --spawn: the machine to run on")
 	model := fs.String("model", "", "with --spawn: the agent's model")
 	noHooks := fs.Bool("no-hooks", false, "with --spawn: do not install the lease hooks for a shared member")
-	remote := fs.String("remote-baton", r.Getenv("MAESTRO_REMOTE_BATON"), "with --on: baton's path there (default: ~/.local/bin/baton if present, else baton)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New("usage: baton add NAME --agent A [--role R] [--mode M] [--terminal T | --spawn [--cwd DIR] [--on MACHINE [--remote-baton PATH]] [--model M] [--no-hooks]]")
-	}
-	remoteSet := false
-	fs.Visit(func(f *flag.Flag) { remoteSet = remoteSet || f.Name == "remote-baton" })
-	if remoteSet && (!*spawn || *on == "") {
-		return errors.New("--remote-baton needs --spawn --on")
+		return errors.New("usage: baton add NAME --agent A [--role R] [--mode M] [--terminal T | --spawn [--cwd DIR] [--model M] [--no-hooks]]")
 	}
 	c, err := r.crew(*id)
 	if err != nil {
@@ -435,21 +401,16 @@ func (r *runner) add(args []string) error {
 		if *terminal != "" {
 			return errors.New("use either --terminal or --spawn")
 		}
-		r.st.RemoteBaton = *remote
-		_, err := r.spawn(c, crew.Member{Name: pos[0], Agent: *agent, Role: *role, Mode: *mode, On: *on, Model: *model}, *cwd, !*noHooks)
+		_, err := r.spawn(c, crew.Member{Name: pos[0], Agent: *agent, Role: *role, Mode: *mode, Model: *model}, *cwd, !*noHooks)
 		return err
 	}
-	if *cwd != "" || *on != "" || *model != "" || *noHooks {
-		return errors.New("--cwd, --on, --model and --no-hooks need --spawn")
+	if *cwd != "" || *model != "" || *noHooks {
+		return errors.New("--cwd, --model and --no-hooks need --spawn")
 	}
 	addr := *terminal
-	if hub := r.Getenv("MAESTRO_HUB"); hub != "" && addr != "" {
-		// The crew names the hub's terminals; this machine names them hub/tN.
-		rest, ok := strings.CutPrefix(addr, hub+"/")
-		if !ok || rest == "" || strings.Contains(rest, "/") {
-			return fmt.Errorf("name the terminal as %s/tN, as this machine sees it, or run this on the hub", hub)
-		}
-		addr = rest
+	if strings.Contains(addr, "/") {
+		// A member there could not run baton: the crew lives only on this machine's core.
+		return fmt.Errorf("terminal %s is on another machine; every member runs on the machine that holds the crew", addr)
 	}
 	if addr != "" {
 		// Binding a terminal routes posts into it and lets kill end it, so never take one that is not free.
@@ -650,9 +611,7 @@ func (r *runner) status(args []string) error {
 		}
 		st := "-"
 		if m.Terminal != "" {
-			if s, err := r.core.Status(r.ctx, m.Terminal); errors.Is(err, hc.ErrUnreachable) {
-				st = "-" // two hops from this machine
-			} else if err != nil {
+			if s, err := r.core.Status(r.ctx, m.Terminal); err != nil {
 				st = "gone"
 			} else {
 				st = orDash(s)
@@ -688,14 +647,6 @@ func (r *runner) status(args []string) error {
 		fmt.Fprintln(r.Stdout, `Next: baton log to read the board, baton cue "@name text" to post.`)
 	}
 	return nil
-}
-
-// hcAddr is a terminal address for an hc command typed here: under MAESTRO_HUB the terminal is on the hub.
-func (r *runner) hcAddr(addr string) string {
-	if hub := r.Getenv("MAESTRO_HUB"); hub != "" && !strings.Contains(addr, "/") {
-		return hub + "/" + addr
-	}
-	return addr
 }
 
 // orDash flattens a stored field for a table cell, or gives "-" for an empty one.

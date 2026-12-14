@@ -55,19 +55,6 @@ func TestPostAndTaskMessagesSayWhatHappensNext(t *testing.T) {
 	}
 }
 
-func TestHintsNameHubTerminalsWithTheHub(t *testing.T) {
-	h := newHarness(t)
-	id := h.crew()
-	for _, a := range []string{"hub/t1", "hub/t2"} {
-		h.core.AddTerminal(a, map[string]string{"maestro.crew": id})
-	}
-	h.env["MAESTRO_HUB"] = "hub"
-	h.env["HC_TERMINAL_ID"] = ""
-	if out := h.ok("close"); !strings.Contains(out, "hc kill hub/t2; hc kill hub/t1\n") {
-		t.Fatalf("close under a hub said %q", out)
-	}
-}
-
 func TestLogFiltersARemovedMembersPosts(t *testing.T) {
 	h := newHarness(t)
 	h.crew()

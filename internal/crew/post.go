@@ -31,7 +31,6 @@ type Post struct {
 	Att  string    `json:"att,omitempty"`
 	Size int       `json:"size,omitempty"`
 	At   time.Time `json:"at"`
-	Op   string    `json:"op,omitempty"`  // member#n for a post that came from a remote outbox
 	Via  string    `json:"via,omitempty"` // the terminal the sender posted from, for auditing a self-declared sender
 	// Notice marks a post baton wrote for a command, such as a task notice, so it never answers a question.
 	Notice bool `json:"notice,omitempty"`
@@ -106,26 +105,26 @@ func (c *Crew) CheckPost(from, text string) ([]string, error) {
 
 // Post appends a message to the crew's log. Its leading @names are the recipients.
 func (s *Store) Post(ctx context.Context, c *Crew, from, text string) (Post, error) {
-	return s.post(ctx, c, from, "", text, "", false)
+	return s.post(ctx, c, from, "", text, false)
 }
 
 // PostVia is Post from the terminal via, which the log keeps so the person can see where a post came from.
 func (s *Store) PostVia(ctx context.Context, c *Crew, from, via, text string) (Post, error) {
-	return s.post(ctx, c, from, via, text, "", false)
+	return s.post(ctx, c, from, via, text, false)
 }
 
 // Notice posts text like PostVia, marked as a notice that answers no one.
 func (s *Store) Notice(ctx context.Context, c *Crew, from, via, text string) (Post, error) {
-	return s.post(ctx, c, from, via, text, "", true)
+	return s.post(ctx, c, from, via, text, true)
 }
 
-func (s *Store) post(ctx context.Context, c *Crew, from, via, text, op string, notice bool) (Post, error) {
+func (s *Store) post(ctx context.Context, c *Crew, from, via, text string, notice bool) (Post, error) {
 	text = strings.TrimSpace(Clean(text))
 	to, err := c.CheckPost(from, text)
 	if err != nil {
 		return Post{}, err
 	}
-	p := Post{From: from, To: to, Text: text, At: s.now(), Op: op, Via: via, Notice: notice}
+	p := Post{From: from, To: to, Text: text, At: s.now(), Via: via, Notice: notice}
 	if len(text) > InlineLimit {
 		// The body is written first, under a fresh key, so a reader never sees a post whose body is missing.
 		key := randomHex(8)
@@ -151,16 +150,6 @@ func summarize(text string) string {
 
 func (s *Store) appendPost(ctx context.Context, c *Crew, p Post) (Post, error) {
 	n := max(c.Segments, 1)
-	if p.Op != "" && n > 1 {
-		// The op's post may have filled the segment before; that one is final, so one read settles it.
-		g, _, err := get[segment](ctx, s.Core, segmentDoc(c.ID, n-1))
-		if err != nil {
-			return Post{}, err
-		}
-		if i := slices.IndexFunc(g.Posts, func(o Post) bool { return o.Op == p.Op }); i >= 0 {
-			return g.Posts[i], nil
-		}
-	}
 	for range 64 {
 		var lastSeq int
 		var full bool
@@ -170,10 +159,6 @@ func (s *Store) appendPost(ctx context.Context, c *Crew, p Post) (Post, error) {
 					return fmt.Errorf("log segment %d is missing", n)
 				}
 				g.First = 1
-			}
-			if i := slices.IndexFunc(g.Posts, func(o Post) bool { return p.Op != "" && o.Op == p.Op }); i >= 0 {
-				p = g.Posts[i] // a racing drainer applied this op already
-				return errStop
 			}
 			if g.full() {
 				full, lastSeq = true, g.First+len(g.Posts)-1

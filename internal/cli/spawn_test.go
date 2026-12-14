@@ -102,9 +102,8 @@ func TestSpawnRefusesBadRequests(t *testing.T) {
 	h.fails("need --spawn", "add", "x", "--agent", "claude", "--terminal", "t9", "--model", "m")
 	h.fails("engineer is already in the crew", "add", "engineer", "--agent", "claude", "--spawn")
 	h.fails("member name", "add", "Bad_Name", "--agent", "claude", "--spawn")
-	h.fails("cannot share this checkout", "add", "x", "--agent", "claude", "--spawn", "--on", "box")
-	h.fails("--on needs --cwd with an absolute folder", "add", "x", "--agent", "claude", "--spawn", "--on", "box", "--mode", "readonly")
-	h.fails("--on needs --cwd with an absolute folder", "add", "x", "--agent", "claude", "--spawn", "--on", "box", "--mode", "readonly", "--cwd", "src")
+	h.fails("flag provided but not defined: -on", "add", "x", "--agent", "claude", "--spawn", "--on", "box")
+	h.fails("every member runs on the machine that holds the crew", "add", "x", "--agent", "claude", "--terminal", "box/t1")
 	if len(h.core.Runs) != 0 {
 		t.Fatalf("started %+v", h.core.Runs)
 	}
@@ -127,39 +126,6 @@ func TestSpawnPicksAFreeTerminalName(t *testing.T) {
 	}
 	if want := []string{"qa-" + id, "pi-" + id + "-2", "dev"}; !slices.Equal(names, want) {
 		t.Fatalf("names = %q, want %q", names, want)
-	}
-}
-
-func TestSpawnRemote(t *testing.T) {
-	h := newHarness(t)
-	h.crew()
-	var ons []string
-	h.core.ExecFunc = func(ctx context.Context, s hc.ExecSpec) (hc.ExecResult, error) {
-		ons = append(ons, s.On)
-		return hc.ExecResult{Code: 1}, nil // the probe finds no installed baton on box
-	}
-	h.ok("add", "qa", "--agent", "codex", "--spawn", "--on", "box", "--mode", "readonly", "--cwd", "/srv/shop")
-	r := h.core.Runs[0]
-	if r.Spec.On != "box" || r.Spec.Cwd != "/srv/shop" || !strings.HasPrefix(r.Address, "box/") {
-		t.Fatalf("run = %+v", r)
-	}
-	if e := r.Spec.Env; e["MAESTRO_OUTBOX"] != "1" || e["MAESTRO_MEMBER"] != "qa" || e["MAESTRO_CREW"] == "" {
-		t.Errorf("remote env = %v", e)
-	}
-	if !slices.Equal(ons, []string{"box"}) {
-		t.Errorf("probed on %q", ons)
-	}
-	h.repo(true)
-	h.core.ExecFunc = func(ctx context.Context, s hc.ExecSpec) (hc.ExecResult, error) {
-		ons = append(ons, s.On)
-		if s.Argv[0] != "git" {
-			return hc.ExecResult{Code: 1}, nil
-		}
-		return hctest.LocalExec(ctx, s)
-	}
-	h.ok("add", "dev", "--agent", "codex", "--spawn", "--on", "box", "--mode", "worktree", "--cwd", h.dir)
-	if len(ons) == 0 || slices.ContainsFunc(ons, func(on string) bool { return on != "box" }) {
-		t.Fatalf("git ran on %q", ons)
 	}
 }
 
@@ -291,7 +257,7 @@ func TestReviveRaceKeepsOneTerminal(t *testing.T) {
 	h.core.BeforeSet = func(name string) {
 		if name == "maestro-"+id && !raced {
 			raced = true
-			st.SetTerminal(context.Background(), id, "dev", h.core.Runs[0].Address, "t999", "")
+			st.SetTerminal(context.Background(), id, "dev", h.core.Runs[0].Address, "t999")
 		}
 	}
 	h.fails("dev moved to t999 meanwhile", "revive", "dev")

@@ -371,3 +371,7 @@ func copyFile(from, to string) error {
 	}
 	return nil
 }
+func fileExists(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.Mode().IsRegular()
+}

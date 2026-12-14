@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestGiveTask(t *testing.T) {
@@ -77,41 +76,7 @@ func TestReopenTask(t *testing.T) {
 	}
 }
 
-func TestDrainAppliesGiveAndReopen(t *testing.T) {
-	s, hub, c, lap := remoteCrew(t)
-	ctx := context.Background()
-	c, _ = s.Pass(ctx, c.ID, "pm", "lap")
-	s.AddTask(ctx, c.ID, "lap", "Cart", "engineer")
-	s.FinishTask(ctx, c.ID, 1, "engineer", "")
-	s.AddTask(ctx, c.ID, "lap", "Docs", "")
-	rs := &Store{Core: lap}
-	rs.Queue(ctx, c.ID, "lap", OpTaskReopen, TaskArgs{N: 1, Note: "flaky"})
-	rs.Queue(ctx, c.ID, "lap", OpTaskGive, TaskArgs{N: 2, To: "qa"})
-	rs.Queue(ctx, c.ID, "lap", OpTaskGive, TaskArgs{N: 9, To: "qa"})
-	fakeRemoteWait(t, hub, lap, 20*time.Millisecond)
-	crashOnce(&hub.FailSet, c.ID)
-	s.Drain(ctx, c, "lap", "lap")
-	if n, err := s.Drain(ctx, c, "lap", "lap"); err != nil || n == 0 {
-		t.Fatalf("retry = %d, %v", n, err)
-	}
-	c, _ = s.Load(ctx, c.ID)
-	if t1, t2 := c.Task(1), c.Task(2); t1.State != Claimed || t1.Owner != "engineer" || t1.Note != "flaky" || t2.Owner != "qa" || t2.State != Claimed {
-		t.Fatalf("tasks = %+v %+v", t1, t2)
-	}
-	posts, _ := s.Posts(ctx, c, 0)
-	var texts []string
-	for _, p := range posts {
-		texts = append(texts, p.Text)
-	}
-	if strings.Join(texts, "|") != "@engineer task #1 reopened: flaky|@qa task #2 is qa's now: Docs" {
-		t.Fatalf("posts = %q", texts)
-	}
-	if got := hub.Doc(appliedDoc(c.ID)); !strings.Contains(got, "no task #9") {
-		t.Fatalf("applied = %s", got)
-	}
-}
-
-// A reopen note is cleaned and capped like a done note, locally and when it is queued from a remote member.
+// A reopen note is cleaned and capped like a done note.
 func TestReopenNoteIsCappedAndCleaned(t *testing.T) {
 	s, _, c := newCrew(t)
 	ctx := context.Background()
@@ -120,10 +85,6 @@ func TestReopenNoteIsCappedAndCleaned(t *testing.T) {
 	long := strings.Repeat("x", MaxNote+1)
 	if _, _, err := s.ReopenTask(ctx, c.ID, 1, "pm", long); err == nil || !strings.Contains(err.Error(), "the limit is") {
 		t.Errorf("reopen with a long note: %v", err)
-	}
-	c, _ = s.Load(ctx, c.ID)
-	if _, err := c.CheckTask("pm", OpTaskReopen, TaskArgs{N: 1, Note: long}); err == nil || !strings.Contains(err.Error(), "the limit is") {
-		t.Errorf("queued reopen with a long note: %v", err)
 	}
 	got, _, err := s.ReopenTask(ctx, c.ID, 1, "pm", " totals\x1b[31m are off ")
 	if err != nil || got.Note != "totals[31m are off" {
@@ -142,19 +103,12 @@ func TestReopenRespectsTheOpenTaskCap(t *testing.T) {
 		s.FinishTask(ctx, c.ID, task.ID, "engineer", "")
 	}
 	s.AddTask(ctx, c.ID, "pm", "three", "")
-	if _, _, err := s.reopenTask(ctx, c.ID, 1, "pm", "", "op-1"); err != nil {
+	if _, _, err := s.ReopenTask(ctx, c.ID, 1, "pm", ""); err != nil {
 		t.Fatalf("reopen below the cap: %v", err)
 	}
-	// At the cap: a retry of the applied op still succeeds, a new reopen does not, local or queued.
-	if got, _, err := s.reopenTask(ctx, c.ID, 1, "pm", "", "op-1"); err != nil || got.State != Claimed {
-		t.Errorf("replayed reopen at the cap = %+v, %v", got, err)
-	}
+	// At the cap a new reopen is refused.
 	if _, _, err := s.ReopenTask(ctx, c.ID, 2, "pm", ""); err == nil || !strings.Contains(err.Error(), "open tasks") {
 		t.Errorf("reopen at the cap: %v", err)
-	}
-	c, _ = s.Load(ctx, c.ID)
-	if _, err := c.CheckTask("pm", OpTaskReopen, TaskArgs{N: 2}); err == nil || !strings.Contains(err.Error(), "open tasks") {
-		t.Errorf("queued reopen at the cap: %v", err)
 	}
 	// A task added between the reopen's read and its write fills the cap; the retried write is refused.
 	s.FinishTask(ctx, c.ID, 1, "engineer", "")

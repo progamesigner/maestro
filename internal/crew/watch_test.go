@@ -246,10 +246,6 @@ type courier struct {
 }
 
 func startCourier(s *Store, core *hctest.Core, id string, sweep time.Duration) *courier {
-	return startCourierWith(s, core, id, sweep, Loops{})
-}
-
-func startCourierWith(s *Store, core *hctest.Core, id string, sweep time.Duration, loops Loops) *courier {
 	ctx, cancel := context.WithCancel(context.Background())
 	k := &courier{done: make(chan error, 1), stop: cancel}
 	go func() {
@@ -257,7 +253,7 @@ func startCourierWith(s *Store, core *hctest.Core, id string, sweep time.Duratio
 			k.mu.Lock()
 			k.log = append(k.log, d)
 			k.mu.Unlock()
-		}, loops)
+		})
 	}()
 	return k
 }
@@ -430,7 +426,7 @@ func TestPollWithoutEvents(t *testing.T) {
 	s, core, c := newCrew(t)
 	labeled(t, core, c)
 	s.Poll = 10 * time.Millisecond
-	core.Mute(true) // as under MAESTRO_HUB: reads reach the hub, its events never arrive
+	core.Mute(true) // a core whose events never arrive
 	ctx := context.Background()
 
 	done := waitPosts(s, core, c, -1, nil, 5*time.Second)

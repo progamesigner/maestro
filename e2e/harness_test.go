@@ -164,12 +164,6 @@ type Agent struct {
 // and checked for leftovers, in t.Cleanup.
 func Start(t *testing.T) *Core {
 	t.Helper()
-	return start(t, "")
-}
-
-// start is Start with a suffix on the session name, such as "a" and "b" for the cores of a Pair.
-func start(t *testing.T, suffix string) *Core {
-	t.Helper()
 	if bins == "" {
 		t.Skip("hc is not on PATH")
 	}
@@ -181,7 +175,7 @@ func start(t *testing.T, suffix string) *Core {
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	c := &Core{
 		t:       t,
-		Session: fmt.Sprintf("%s%d-%d%s", prefix, os.Getpid(), sessions.Add(1), suffix),
+		Session: fmt.Sprintf("%s%d-%d", prefix, os.Getpid(), sessions.Add(1)),
 		Dir:     dir,
 		Baton:   filepath.Join(bins, "baton"),
 		home:    filepath.Join(dir, "home"),
@@ -620,4 +614,22 @@ func poll(ok func() bool) bool {
 		}
 		time.Sleep(pollEvery)
 	}
+}
+
+// isolated is all a program needs to reach this core and nothing else: PATH and the core's own variables.
+func (c *Core) isolated() []string { return append([]string{"PATH=" + os.Getenv("PATH")}, c.own...) }
+
+func quoted(env []string) []string {
+	out := make([]string, len(env))
+	for i, kv := range env {
+		out[i] = shellQuote(kv)
+	}
+	return out
+}
+
+// WithEnv returns a copy of the core whose calls also carry env, such as MAESTRO_MEMBER=x.
+func (c *Core) WithEnv(env ...string) *Core {
+	d := c.With(c.t)
+	d.Env = append(append([]string{}, c.Env...), env...)
+	return d
 }

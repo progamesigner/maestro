@@ -36,21 +36,14 @@ func installedBaton(t *testing.T, mod, says string) {
 	write(t, filepath.Join(mod, "bin", "baton"), "#!/bin/sh\necho '"+says+"'\n", 0o755)
 }
 
-// healthy adds to the crew a courier, a member on another machine with a working baton, and the hooks
-// that baton hook install writes.
+// healthy adds to the crew a courier, a worktree member, and the hooks that baton hook install writes.
 func healthy(t *testing.T, h *harness, id string) {
-	h.repo(false) // first: it sets ExecFunc to run locally
+	h.repo(false)
 	h.core.AddTerminal("t50", map[string]string{crew.LabelCrew: id, crew.LabelKind: "courier"})
 	st := &crew.Store{Core: h.core, Now: time.Now}
-	h.core.AddTerminal("lap/t9", nil)
-	if _, err := st.Add(context.Background(), id, crew.Member{Name: "tester", Agent: "codex", Mode: crew.Worktree, Terminal: "lap/t9", On: "lap", Cwd: "/w"}); err != nil {
+	h.core.AddTerminal("t9", nil)
+	if _, err := st.Add(context.Background(), id, crew.Member{Name: "tester", Agent: "codex", Mode: crew.Worktree, Terminal: "t9", Cwd: "/w"}); err != nil {
 		t.Fatal(err)
-	}
-	h.core.ExecFunc = func(_ context.Context, spec hc.ExecSpec) (hc.ExecResult, error) {
-		if spec.On == "lap" && strings.Join(spec.Argv, " ") == "baton version" {
-			return hc.ExecResult{Stdout: []byte("baton " + buildVersion() + " linux/arm64\n")}, nil
-		}
-		return hc.ExecResult{Code: 127, Stderr: []byte("not found")}, nil
 	}
 	h.ok("hook", "install")
 }
@@ -86,7 +79,7 @@ func TestDoctorHealthy(t *testing.T) {
 			t.Errorf("%s: %s %q, fix %q", c.Name, c.State, c.Detail, c.Fix)
 		}
 	}
-	want := "hc,core,mod baton,mod,crew,courier,member engineer,member pm,member tester,remote lap,hook pre-commit,hook pre-push"
+	want := "hc,core,mod baton,mod,crew,courier,member engineer,member pm,member tester,hook pre-commit,hook pre-push"
 	if strings.Join(names, ",") != want {
 		t.Fatalf("checks %s\nwant   %s", strings.Join(names, ","), want)
 	}
@@ -112,12 +105,6 @@ func TestDoctorFailures(t *testing.T) {
 	h.core.Kill(context.Background(), "t50")
 	h.core.Kill(context.Background(), "t2")
 	os.Remove(filepath.Join(h.dir, ".git", "hooks", "pre-push"))
-	h.core.ExecFunc = func(_ context.Context, spec hc.ExecSpec) (hc.ExecResult, error) {
-		if strings.Join(spec.Argv, " ") == "sh -c .local/bin/baton version" {
-			return hc.ExecResult{Stdout: []byte("baton v1 linux/arm64\n")}, nil
-		}
-		return hc.ExecResult{Code: 127, Stderr: []byte("baton: not found")}, nil
-	}
 	_, by, code := doctor(t, h)
 	if code != 1 {
 		t.Fatalf("exit %d, want 1", code)
@@ -127,7 +114,6 @@ func TestDoctorFailures(t *testing.T) {
 		"courier":         {State: checkFail, Fix: h.runner().courierCommand(id, "/opt/maestro/bin/baton")},
 		"member engineer": {State: checkFail, Fix: "start engineer's agent, then baton remove engineer and baton add engineer --agent codex --terminal T"},
 		"member tester":   {State: checkOK},
-		"remote lap":      {State: checkFail, Fix: "on lap: add ~/.local/bin to PATH in the login profile, then run hc server restart --fresh in a login shell outside Herdr"},
 		"hook pre-commit": {State: checkOK},
 		"hook pre-push":   {State: checkWarn, Fix: "baton hook install"},
 	} {
@@ -140,31 +126,6 @@ func TestDoctorFailures(t *testing.T) {
 		t.Errorf("member engineer: %q", by["member engineer"].Detail)
 	}
 
-	// Without ~/.local/bin/baton either, the fix is to install it.
-	h.core.ExecFunc = func(context.Context, hc.ExecSpec) (hc.ExecResult, error) {
-		return hc.ExecResult{Code: 127, Stderr: []byte("not found")}, nil
-	}
-	if _, by, _ := doctor(t, h); by["remote lap"].Fix != "baton install-remote lap" {
-		t.Errorf("remote lap: %+v", by["remote lap"])
-	}
-	for err, fix := range map[error]string{
-		errors.New("machine lap is unknown"):                        "hc machine add lap",
-		errors.New("unknown method machine.exec"):                   "hc machine ls",
-		&hc.Error{Message: "no such machine", Kind: "not_found"}:    "hc machine add lap",
-		&hc.Error{Message: "lap: needs_login", Kind: "unavailable"}: "hc machine login lap",
-		&hc.Error{Message: "connection reset", Kind: "unavailable"}: "hc machine ls",
-	} {
-		h.core.ExecFunc = func(context.Context, hc.ExecSpec) (hc.ExecResult, error) { return hc.ExecResult{}, err }
-		if _, by, _ := doctor(t, h); by["remote lap"].Fix != fix {
-			t.Errorf("%v: remote lap: %+v, want fix %q", err, by["remote lap"], fix)
-		}
-	}
-	h.core.ExecFunc = func(context.Context, hc.ExecSpec) (hc.ExecResult, error) {
-		return hc.ExecResult{Stdout: []byte("baton v0.0.1 linux/arm64\n")}, nil
-	}
-	if _, by, _ := doctor(t, h); by["remote lap"].State != checkWarn {
-		t.Errorf("remote lap with an older baton: %+v", by["remote lap"])
-	}
 }
 
 // runner returns a runner on the harness core, for the commands doctor suggests.
@@ -175,7 +136,7 @@ func (h *harness) runner() *runner {
 func TestDoctorWithoutCore(t *testing.T) {
 	h := doctorEnv(t)
 	checks, by, code := doctor(t, h, func(e *Env) {
-		e.Dial = func(context.Context, string) (hc.Full, func(), error) {
+		e.Dial = func(context.Context) (hc.Full, func(), error) {
 			return nil, nil, errors.New("start hc connect: no such file")
 		}
 	})
@@ -185,38 +146,14 @@ func TestDoctorWithoutCore(t *testing.T) {
 	if last := checks[len(checks)-1].Name; last != "mod" {
 		t.Fatalf("crew checks ran without a core; last check %s", last)
 	}
-
-	// hc connect is local even with a hub, so a failed dial still means this machine's core.
-	h.env["MAESTRO_HUB"] = "hub"
-	if _, by, _ := doctor(t, h, func(e *Env) {
-		e.Dial = func(context.Context, string) (hc.Full, func(), error) { return nil, nil, errors.New("down") }
-	}); by["core"].Fix != "hc server start" {
-		t.Fatalf("core %+v", by["core"])
-	}
-	// A hub that the core cannot reach gets the machine fix.
-	if _, by, _ := doctor(t, h, func(e *Env) {
-		e.Dial = func(context.Context, string) (hc.Full, func(), error) {
-			return failingDocs{h.core, &hc.Error{Message: "hub: needs_login"}}, func() {}, nil
-		}
-	}); by["core"].Fix != "hc machine login hub" {
-		t.Fatalf("core %+v", by["core"])
-	}
 }
-
-// failingDocs answers every DocGet with err.
-type failingDocs struct {
-	*hctest.Core
-	err error
-}
-
-func (f failingDocs) DocGet(context.Context, string) (hc.Doc, error) { return hc.Doc{}, f.err }
 
 // hangingCore stands for a wedged hc connect: the calls chosen hang, and so does closing it, until the context
 // it was dialed with ends (hc.Dial kills hc connect then).
 type hangingCore struct {
 	*hctest.Core
-	dial                   context.Context
-	docs, get, execs, list bool
+	dial            context.Context
+	docs, get, list bool
 }
 
 func (c hangingCore) List(ctx context.Context, labels map[string]string) ([]hc.Terminal, error) {
@@ -243,14 +180,6 @@ func (c hangingCore) Get(ctx context.Context, t string) (hc.Terminal, error) {
 	return c.Core.Get(ctx, t)
 }
 
-func (c hangingCore) Exec(ctx context.Context, s hc.ExecSpec) (hc.ExecResult, error) {
-	if c.execs {
-		<-c.dial.Done()
-		return hc.ExecResult{}, c.dial.Err()
-	}
-	return c.Core.Exec(ctx, s)
-}
-
 // hangDoctor runs doctor --json on a hanging core and fails if it takes much longer than the probe timeout.
 func hangDoctor(t *testing.T, h *harness, hang hangingCore) (map[string]check, int) {
 	t.Helper()
@@ -259,7 +188,7 @@ func hangDoctor(t *testing.T, h *harness, hang hangingCore) (map[string]check, i
 	defer func() { probeTimeout = old }()
 	start := time.Now()
 	_, by, code := doctor(t, h, func(e *Env) {
-		e.Dial = func(ctx context.Context, _ string) (hc.Full, func(), error) {
+		e.Dial = func(ctx context.Context) (hc.Full, func(), error) {
 			c := hang
 			c.Core, c.dial = h.core, ctx
 			return c, func() { <-ctx.Done() }, nil
@@ -277,39 +206,23 @@ func TestDoctorCoreThatHangs(t *testing.T) {
 	if c := by["core"]; c.State != checkFail || !strings.Contains(c.Detail, "no answer within 300ms") || c.Fix != "hc server restart" {
 		t.Fatalf("core %+v", c)
 	}
-	h.env["MAESTRO_HUB"] = "hub"
-	if by, _ := hangDoctor(t, h, hangingCore{docs: true}); by["core"].Fix != "on hub: hc server restart" {
-		t.Fatalf("core under a hub %+v", by["core"])
-	}
 }
 
 func TestDoctorCallsThatHang(t *testing.T) {
 	h := doctorEnv(t)
 	id := h.crew()
 	healthy(t, h, id)
-	// The remote's exec hangs: that check fails, the run still ends, and the crew checks before it stand.
-	by, _ := hangDoctor(t, h, hangingCore{execs: true})
-	if c := by["remote lap"]; c.State != checkFail || !strings.Contains(c.Detail, "no answer within 300ms") || c.Fix != "hc machine ls" {
-		t.Errorf("remote lap: %+v", c)
-	}
-	if by["member pm"].State != checkOK {
-		t.Errorf("member pm: %+v", by["member pm"])
-	}
 	// The first terminal.get hangs: every later core call fails at once instead of waiting, and each says so.
-	by, _ = hangDoctor(t, h, hangingCore{get: true})
+	by, _ := hangDoctor(t, h, hangingCore{get: true})
 	if c := by["member engineer"]; c.State != checkFail || !strings.Contains(c.Detail, "no answer within 300ms") || c.Fix != "hc server restart" {
 		t.Errorf("member engineer: %+v", c)
 	}
-	for _, n := range []string{"member pm", "member tester", "remote lap"} {
+	for _, n := range []string{"member pm", "member tester"} {
 		if c := by[n]; c.State != checkFail || !strings.Contains(c.Detail, "stopped answering") {
 			t.Errorf("%s: %+v", n, c)
 		}
 	}
-	// With every member local, the failed member checks alone make the run fail.
-	st := &crew.Store{Core: h.core, Now: time.Now}
-	if _, err := st.Remove(context.Background(), id, "tester"); err != nil {
-		t.Fatal(err)
-	}
+	// The failed member checks alone make the run fail.
 	by, code := hangDoctor(t, h, hangingCore{get: true})
 	if code != 1 || by["member pm"].Fix != "hc server restart" {
 		t.Errorf("exit %d, member pm %+v", code, by["member pm"])
@@ -318,38 +231,6 @@ func TestDoctorCallsThatHang(t *testing.T) {
 	by, code = hangDoctor(t, h, hangingCore{list: true})
 	if c := by["courier"]; code != 1 || c.State != checkFail || c.Fix != "hc server restart" {
 		t.Errorf("exit %d, courier %+v", code, c)
-	}
-}
-
-func TestDoctorUnderAHub(t *testing.T) {
-	h := doctorEnv(t)
-	id := h.crew()
-	h.core.AddTerminal("hub/t1", map[string]string{crew.LabelCrew: id})
-	h.core.AddTerminal("hub/t2", map[string]string{crew.LabelCrew: id})
-	h.core.AddTerminal("lap/t9", nil)
-	st := &crew.Store{Core: h.core, Now: time.Now}
-	if _, err := st.Add(context.Background(), id, crew.Member{Name: "tester", Agent: "codex", Mode: crew.Worktree, Terminal: "lap/t9", On: "lap", Cwd: "/w"}); err != nil {
-		t.Fatal(err)
-	}
-	h.core.ExecFunc = func(context.Context, hc.ExecSpec) (hc.ExecResult, error) {
-		t.Error("doctor ran a command from this machine for the hub's members")
-		return hc.ExecResult{}, errors.New("unknown machine lap")
-	}
-	h.env["MAESTRO_HUB"] = "hub"
-	_, by, code := doctor(t, h)
-	for _, n := range []string{"remote lap", "hooks"} {
-		if c := by[n]; c.State != checkWarn || c.Fix != "on hub: baton doctor" {
-			t.Errorf("%s: %+v", n, c)
-		}
-	}
-	if c := by["courier"]; c.State != checkWarn || c.Fix != "on hub: baton doctor" {
-		t.Errorf("courier: %+v", c)
-	}
-	if c := by["member engineer"]; c.State != checkOK || !strings.Contains(c.Detail, "hub/t2 is live") {
-		t.Errorf("member engineer: %+v", c)
-	}
-	if code != 0 {
-		t.Errorf("exit %d", code)
 	}
 }
 
@@ -379,13 +260,6 @@ func TestDoctorHooksInTheMembersCheckout(t *testing.T) {
 	if n != 2 {
 		t.Errorf("%d hook checks, want 2 (one repository)", n)
 	}
-
-	// A shared member on another machine commits there.
-	h.core.AddTerminal("box/t1", nil)
-	st.Add(context.Background(), id, crew.Member{Name: "far", Agent: "pi", Terminal: "box/t1"})
-	if _, by, _ := doctor(t, h); by["hooks box"].State != checkWarn || by["hooks box"].Fix != "" || !strings.Contains(by["hooks box"].Detail, "worktree") {
-		t.Errorf("hooks box: %+v", by["hooks box"])
-	}
 }
 
 func TestDoctorMemberNits(t *testing.T) {
@@ -393,29 +267,10 @@ func TestDoctorMemberNits(t *testing.T) {
 	id := h.crew()
 	st := &crew.Store{Core: h.core, Now: time.Now}
 	st.Add(context.Background(), id, crew.Member{Name: "anon", Terminal: "t9"})
-	st.Add(context.Background(), id, crew.Member{Name: "far", Agent: "pi", Terminal: "box/t3", Cwd: "/w", On: "box"})
-	h.core.ExecFunc = func(context.Context, hc.ExecSpec) (hc.ExecResult, error) {
-		return hc.ExecResult{Stdout: []byte("baton " + buildVersion() + " linux/arm64\n")}, nil
-	}
-	_, by, _ := doctor(t, h, func(e *Env) {
-		e.Dial = func(context.Context, string) (hc.Full, func(), error) { return unreachableBox{h.core}, func() {}, nil }
-	})
+	_, by, _ := doctor(t, h)
 	if c := by["member anon"]; c.State != checkFail || strings.Contains(c.Fix, "--agent") {
 		t.Errorf("member anon: %+v", c)
 	}
-	if c := by["member far"]; c.State != checkWarn || c.Fix != "hc machine ls" || strings.Contains(c.Fix, "revive") {
-		t.Errorf("member far: %+v", c)
-	}
-}
-
-// unreachableBox fails terminal calls to box the way a machine that dropped off does.
-type unreachableBox struct{ *hctest.Core }
-
-func (u unreachableBox) Get(ctx context.Context, t string) (hc.Terminal, error) {
-	if strings.HasPrefix(t, "box/") {
-		return hc.Terminal{}, &hc.Error{Message: "box is not connected", Kind: "unavailable"}
-	}
-	return u.Core.Get(ctx, t)
 }
 
 func TestDoctorHCThatHangs(t *testing.T) {
@@ -439,10 +294,8 @@ func TestDoctorUnstampedBatonMatchesByModuleVersion(t *testing.T) {
 	h := doctorEnv(t)
 	healthy(t, h, h.crew())
 	_, by, _ := doctor(t, h)
-	for _, name := range []string{"mod baton", "remote lap"} {
-		if c := by[name]; c.State != checkOK || !strings.Contains(c.Detail, "v1.4.0") {
-			t.Errorf("%s: %+v", name, c)
-		}
+	if c := by["mod baton"]; c.State != checkOK || !strings.Contains(c.Detail, "v1.4.0") {
+		t.Errorf("mod baton: %+v", c)
 	}
 }
 

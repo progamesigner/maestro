@@ -43,7 +43,7 @@ func dialWith(bin string) Env {
 // TestDialOutlivesCancel: after Ctrl-C, baton still writes through its hc connect to release a claim.
 func TestDialOutlivesCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	core, closeCore, err := dialWith(fakeHC(t)).Dial(ctx, "")
+	core, closeCore, err := dialWith(fakeHC(t)).Dial(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestDialOutlivesCtrlC(t *testing.T) {
 func dialChild() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	core, closeCore, err := dialWith(os.Getenv("BATON_DIAL_CHILD")).Dial(ctx, "")
+	core, closeCore, err := dialWith(os.Getenv("BATON_DIAL_CHILD")).Dial(ctx)
 	if err != nil {
 		fmt.Println("dial:", err)
 		return

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -89,21 +88,6 @@ func TestLogPrintsTheBoardCompactly(t *testing.T) {
 	}
 	if _, errs, code := h.run("log", "-n", "-3"); code != 1 || !strings.Contains(errs, "-n -3") {
 		t.Fatalf("log -n -3: exit %d, %s", code, errs)
-	}
-}
-
-func TestLogReadsTheMirrorUnderTheOutbox(t *testing.T) {
-	h, s, _, c := remoteHarness(t)
-	ctx := context.Background()
-	if _, err := s.Post(ctx, c, "pm", "@lap rebase on main"); err != nil {
-		t.Fatal(err)
-	}
-	if out := h.ok("log"); out != "" {
-		t.Fatalf("log before the mirror = %q", out)
-	}
-	s.Mirror(ctx, c, "lap")
-	if out := h.ok("log"); !strings.Contains(out, "#1 ") || !strings.Contains(out, "pm -> lap: @lap rebase on main") {
-		t.Fatalf("log on lap = %q", out)
 	}
 }
 

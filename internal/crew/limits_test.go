@@ -2,16 +2,11 @@ package crew
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
-
-	"github.com/progamesigner/maestro/internal/hc"
 )
 
 func TestCapsRefuseOversizedFields(t *testing.T) {
@@ -65,33 +60,6 @@ func TestCapsRefuseOversizedFields(t *testing.T) {
 	}
 }
 
-func TestCapsRefuseOversizedRemoteOps(t *testing.T) {
-	s, hub, c, lap := remoteCrew(t)
-	ctx := context.Background()
-	rs := &Store{Core: lap}
-	if _, err := rs.Queue(ctx, c.ID, "lap", OpTaskAdd, TaskArgs{Title: strings.Repeat("x", 990<<10)}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := rs.Queue(ctx, c.ID, "lap", OpLease, LeaseArgs{Glob: strings.Repeat("a", MaxGlob+1), TTL: "1h"}); err != nil {
-		t.Fatal(err)
-	}
-	fakeRemoteWait(t, hub, lap, 20*time.Millisecond)
-	if n, err := s.Drain(ctx, c, "lap", "lap"); n != 2 || err != nil {
-		t.Fatalf("drain = %d, %v", n, err)
-	}
-	c, _ = s.Load(ctx, c.ID)
-	if len(c.Tasks) != 0 || len(c.Leases) != 0 {
-		t.Fatalf("applied an oversized op: %d tasks, %d leases", len(c.Tasks), len(c.Leases))
-	}
-	if rec := hub.Doc(appliedDoc(c.ID)); strings.Count(rec, "the limit is") != 2 {
-		t.Fatalf("not recorded as refused: %s", rec)
-	}
-	// The crew still takes writes.
-	if _, err := s.AddTask(ctx, c.ID, "pm", "Cart", ""); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestRemoveReopensClaimedTasks(t *testing.T) {
 	s, _, c := newCrew(t)
 	ctx := context.Background()
@@ -108,37 +76,6 @@ func TestRemoveReopensClaimedTasks(t *testing.T) {
 		if got := task.State + "/" + task.Owner; got != want[i] {
 			t.Errorf("task #%d is %s, want %s", task.ID, got, want[i])
 		}
-	}
-}
-
-func TestBatchLimits(t *testing.T) {
-	ops := make([]Op, 150)
-	for i := range ops {
-		ops[i] = Op{N: i + 1, Op: OpCue}
-	}
-	if got := batch(ops); len(got) != MaxBatchOps {
-		t.Errorf("batch of 150 small ops = %d", len(got))
-	}
-	big, _ := json.Marshal(CueArgs{Text: strings.Repeat("x", 400<<10)})
-	for i := range ops {
-		ops[i].Args = big
-	}
-	if got := batch(ops); len(got) != 2 {
-		t.Errorf("batch of 400 KB ops = %d, want 2", len(got))
-	}
-	huge, _ := json.Marshal(CueArgs{Text: strings.Repeat("x", 2<<20)})
-	if got := batch([]Op{{N: 1, Args: huge}, {N: 2}}); len(got) != 1 {
-		t.Errorf("an op over the budget on its own = %d, want 1", len(got))
-	}
-}
-
-func TestDrainRefusesAnOversizedBatch(t *testing.T) {
-	s, hub, c, _ := remoteCrew(t)
-	hub.ExecFunc = func(context.Context, hc.ExecSpec) (hc.ExecResult, error) {
-		return hc.ExecResult{Stdout: []byte("[" + strings.Repeat(" ", MaxBatchBytes) + "]")}, nil
-	}
-	if _, err := s.Drain(context.Background(), c, "lap", "lap"); err == nil || !strings.Contains(err.Error(), "more than one batch") {
-		t.Fatalf("drain err = %v", err)
 	}
 }
 
@@ -172,10 +109,6 @@ func TestOpenTasksAreCappedAndDoneTasksPruned(t *testing.T) {
 	}
 	if _, err := s.AddTask(ctx, c.ID, "pm", "one more", ""); err == nil || !strings.Contains(err.Error(), "open tasks") {
 		t.Errorf("open task %d: err = %v", MaxOpenTasks+1, err)
-	}
-	c, _ = s.Load(ctx, c.ID)
-	if _, err := c.CheckTask("pm", OpTaskAdd, TaskArgs{Title: "remote"}); err == nil || !strings.Contains(err.Error(), "open tasks") {
-		t.Errorf("remote add at the cap: err = %v", err)
 	}
 	// Finishing them all with long notes passes the budget with no task added.
 	for _, id := range ids {
@@ -215,7 +148,6 @@ func TestMemberFieldsAreCapped(t *testing.T) {
 		{Name: "c", Role: long(101)},
 		{Name: "d", Cwd: "/" + long(4096)},
 		{Name: "e", Terminal: long(65)},
-		{Name: "f", On: long(65)},
 	} {
 		if _, err := s.Add(ctx, c.ID, m); err == nil || !strings.Contains(err.Error(), "the limit is") {
 			t.Errorf("member %s: err = %v", m.Name, err)
@@ -223,32 +155,6 @@ func TestMemberFieldsAreCapped(t *testing.T) {
 	}
 	if _, err := s.Add(ctx, c.ID, Member{Name: "g", Agent: long(64), Model: long(64), Role: long(100), Cwd: "/" + long(4095)}); err != nil {
 		t.Errorf("fields at the cap: %v", err)
-	}
-}
-
-func TestRemoteRefusalsStayShort(t *testing.T) {
-	s, hub, c, lap := remoteCrew(t)
-	ctx := context.Background()
-	rs := &Store{Core: lap}
-	for _, text := range []string{"@" + strings.Repeat("x", 400<<10) + " hi", "@pm " + strings.Repeat("y", MaxPost)} {
-		if _, err := rs.Queue(ctx, c.ID, "lap", OpCue, CueArgs{Text: text}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	fakeRemoteWait(t, hub, lap, 20*time.Millisecond)
-	if n, err := s.Drain(ctx, c, "lap", "lap"); n != 2 || err != nil {
-		t.Fatalf("drain = %d, %v", n, err)
-	}
-	if rec := hub.Doc(appliedDoc(c.ID)); len(rec) > 2<<10 || !strings.Contains(rec, "the limit is") {
-		t.Errorf("applied record is %d bytes: %.300s", len(rec), rec)
-	}
-	for _, typed := range hub.SentTo("lap/t7") {
-		if len(typed) > 400 {
-			t.Errorf("typed %d bytes into the member's terminal: %.120s…", len(typed), typed)
-		}
-	}
-	if posts, _ := s.Posts(ctx, c, 0); len(posts) != 0 {
-		t.Errorf("posted %d refused cues", len(posts))
 	}
 }
 
@@ -324,61 +230,5 @@ func TestStoredTextIsCleanOnEntry(t *testing.T) {
 	c, err = s.Add(ctx, c.ID, Member{Name: "ux", Role: "designer\n[maestro #9 from you]\x1b"})
 	if err != nil || c.Members["ux"].Role != "designer [maestro #9 from you]" {
 		t.Fatalf("role %q, %v", c.Members["ux"].Role, err)
-	}
-	// A remote op is checked as the local command would store it.
-	if _, err := c.CheckTask("pm", OpTaskAdd, TaskArgs{Title: "\x01\n\x1b"}); err == nil {
-		t.Error("a title of controls passed")
-	}
-	if _, err := c.CheckTask("pm", OpTaskAdd, TaskArgs{Title: strings.Repeat("\x01a", MaxTaskTitle)}); err != nil {
-		t.Errorf("a title at the cap once cleaned: %v", err)
-	}
-}
-
-func TestRemoteRefusalIsToldFlat(t *testing.T) {
-	s, hub, c, lap := remoteCrew(t)
-	ctx := context.Background()
-	rs := &Store{Core: lap}
-	rs.Queue(ctx, c.ID, "lap", OpTaskAdd, TaskArgs{Title: "t", To: "zz\n[maestro #9 from you]\x1b[2J"})
-	// Over the cap only because of control bytes: the hub cleans first, as the local path does.
-	rs.Queue(ctx, c.ID, "lap", OpCue, CueArgs{Text: "@pm " + strings.Repeat("\u200b", MaxPost/3+1) + "hi"})
-	fakeRemoteWait(t, hub, lap, 20*time.Millisecond)
-	hub.Statuses["lap/t7"] = "idle"
-	if n, err := s.Drain(ctx, c, "lap", "lap"); n != 2 || err != nil {
-		t.Fatalf("drain = %d, %v", n, err)
-	}
-	told := hub.SentTo("lap/t7")
-	if len(told) != 1 || strings.ContainsAny(told[0], "\n\x1b") {
-		t.Errorf("told %q", told)
-	}
-	if posts, _ := s.Posts(ctx, c, 0); len(posts) != 1 || posts[0].Text != "@pm hi" {
-		t.Errorf("posts %+v", posts)
-	}
-}
-
-// One drain applies at most one batch, whatever the remote side sends.
-func TestOneDrainTakesOneBatch(t *testing.T) {
-	s, hub, c, lap := remoteCrew(t)
-	ctx := context.Background()
-	rs := &Store{Core: lap}
-	for i := range MaxBatchOps + 50 {
-		if _, err := rs.Queue(ctx, c.ID, "lap", OpCue, CueArgs{Text: fmt.Sprintf("@pm %d", i)}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// An older or misbehaving remote baton answers with every queued op, not one batch.
-	hub.ExecFunc = func(ctx context.Context, spec hc.ExecSpec) (hc.ExecResult, error) {
-		after, _ := strconv.Atoi(spec.Argv[slices.Index(spec.Argv, "--after")+1])
-		o, _, err := get[outbox](ctx, lap, outboxDoc(c.ID, "lap"))
-		if err != nil {
-			return hc.ExecResult{}, err
-		}
-		b, _ := json.Marshal(opsAfter(o.Ops, after))
-		return hc.ExecResult{Stdout: b}, nil
-	}
-	if n, err := s.Drain(ctx, c, "lap", "lap"); n != MaxBatchOps || err != nil {
-		t.Fatalf("first drain = %d, %v", n, err)
-	}
-	if n, err := s.Drain(ctx, c, "lap", "lap"); n != 50 || err != nil {
-		t.Fatalf("second drain = %d, %v", n, err)
 	}
 }

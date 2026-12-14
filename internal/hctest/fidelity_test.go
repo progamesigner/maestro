@@ -24,7 +24,6 @@ func TestFakeAnswersAsTheRealCore(t *testing.T) {
 	ctx := t.Context()
 	c := New()
 	c.AddTerminal("t1", nil) // live, never reported
-	c.AddMachine("b")
 	c.Statuses["t2"] = "blocked"
 	c.Run(ctx, hc.RunSpec{Name: "dev"})
 
@@ -37,16 +36,12 @@ func TestFakeAnswersAsTheRealCore(t *testing.T) {
 	}
 	for name, err := range map[string]error{
 		"status t999":         second(c.Status(ctx, "t999")),
-		"status b/t999":       second(c.Status(ctx, "b/t999")),
-		"get b/t999":          second(c.Get(ctx, "b/t999")),
-		"send b/t999":         c.Send(ctx, "b/t999", "x", "idle"),
 		"get nosuch/t1":       second(c.Get(ctx, "nosuch/t1")),
 		"status nosuch/t1":    second(c.Status(ctx, "nosuch/t1")),
 		"send nosuch/t1":      c.Send(ctx, "nosuch/t1", "x", "idle"),
 		"kill nosuch/t1":      c.Kill(ctx, "nosuch/t1"),
 		"label nosuch/t1":     c.Label(ctx, "nosuch/t1", map[string]string{"k": "v"}),
 		"read nosuch/t1":      second(c.Read(ctx, "nosuch/t1", 5)),
-		"doc.get on nosuch":   second(c.On("nosuch").DocGet(ctx, "d")),
 		"send to blocked":     c.Send(ctx, "t2", "x", ""),
 		"run with taken name": second(c.Run(ctx, hc.RunSpec{Name: "dev"})),
 		"doc name 33 chars":   second(c.DocSet(ctx, strings.Repeat("a", 33), 1, 0)),
@@ -55,7 +50,7 @@ func TestFakeAnswersAsTheRealCore(t *testing.T) {
 		"doc over 1 MiB":      second(c.DocSet(ctx, "big", strings.Repeat("x", 1<<20), 0)),
 	} {
 		want := map[string]string{
-			"status t999": "not_found", "status b/t999": "not_found", "get b/t999": "not_found", "send b/t999": "not_found",
+			"status t999":     "not_found",
 			"send to blocked": "blocked", "run with taken name": "name_taken",
 			"doc name 33 chars": "invalid_params", "doc name upper case": "invalid_params",
 			"doc get 33 chars": "invalid_params", "doc over 1 MiB": "invalid_params",

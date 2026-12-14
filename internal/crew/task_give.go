@@ -7,12 +7,6 @@ import (
 	"strings"
 )
 
-// Remote ops for giving and reopening a task.
-const (
-	OpTaskGive   = "task-give"
-	OpTaskReopen = "task-reopen"
-)
-
 // mayGive reports whether who may give task t to to.
 func mayGive(c *Crew, t *Task, who, to string) error {
 	if who != c.Lead && who != You {
@@ -41,12 +35,8 @@ func mayReopen(c *Crew, t *Task, who string) error {
 // GiveTask claims task n for to, open or claimed by someone else. Only the lead or You may give a task.
 // It returns the task as written, its previous owner ("" if it was open) and the crew as written.
 func (s *Store) GiveTask(ctx context.Context, id string, n int, by, to string) (Task, string, *Crew, error) {
-	return s.giveTask(ctx, id, n, by, to, "")
-}
-
-func (s *Store) giveTask(ctx context.Context, id string, n int, by, to, op string) (Task, string, *Crew, error) {
 	var prev string
-	t, c, err := s.changeTask(ctx, id, n, op, func(c *Crew, t *Task) error {
+	t, c, err := s.changeTask(ctx, id, n, func(c *Crew, t *Task) error {
 		if err := mayGive(c, t, by, to); err != nil {
 			return err
 		}
@@ -62,15 +52,11 @@ func (s *Store) giveTask(ctx context.Context, id string, n int, by, to, op strin
 
 // ReopenTask moves a done task back to its owner, with note as the reason.
 func (s *Store) ReopenTask(ctx context.Context, id string, n int, by, note string) (Task, *Crew, error) {
-	return s.reopenTask(ctx, id, n, by, note, "")
-}
-
-func (s *Store) reopenTask(ctx context.Context, id string, n int, by, note, op string) (Task, *Crew, error) {
 	note = strings.TrimSpace(Clean(note))
 	if err := capped("the note", note, MaxNote); err != nil {
 		return Task{}, nil, err
 	}
-	return s.changeTask(ctx, id, n, op, func(c *Crew, t *Task) error {
+	return s.changeTask(ctx, id, n, func(c *Crew, t *Task) error {
 		if err := mayReopen(c, t, by); err != nil {
 			return err
 		}

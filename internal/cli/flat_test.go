@@ -30,7 +30,7 @@ func TestLaterPrintPathsStayFlat(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Title = forged
-	c.Members[name] = &crew.Member{Name: name, Agent: "codex", Mode: crew.Shared, Terminal: "t5", On: forged}
+	c.Members[name] = &crew.Member{Name: name, Agent: "codex", Mode: crew.Shared, Terminal: "t5"}
 	c.Leases[0].Member = name
 	if _, err := h.core.DocSet(ctx, "maestro-"+id, c, doc.Version); err != nil {
 		t.Fatal(err)

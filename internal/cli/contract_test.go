@@ -112,45 +112,6 @@ func TestOtherJSONOutputsFollowTheSchema(t *testing.T) {
 	}
 }
 
-// Writes from a remote outbox carry op and last_op, which no local command writes.
-func TestRemoteJSONOutputsFollowTheSchema(t *testing.T) {
-	sc := loadSchema(t)
-	h, s, hub, c := remoteHarness(t)
-	if _, err := s.AddTask(t.Context(), c.ID, "pm", "write the API", ""); err != nil {
-		t.Fatal(err)
-	}
-	s.Mirror(t.Context(), c, "lap")
-	h.ok("cue", "@pm the API is ready")
-	h.ok("task", "claim", "1")
-	h.ok("task", "done", "1", "--note", "shipped")
-	h.ok("task", "add", "review", "it", "--to", "pm")
-	if n, err := s.Drain(t.Context(), c, "lap", "lap"); err != nil || n != 4 {
-		t.Fatalf("drain = %d, %v", n, err)
-	}
-	for _, want := range []struct{ ref, re string }{
-		{"#/$defs/log", `"op":"lap#\d+"`},
-		{"#/$defs/tasks", `"op":"lap#\d+"`},
-		{"#/$defs/tasks", `"last_op":"lap#\d+"`},
-	} {
-		args := []string{"log", "--json"}
-		if want.ref == "#/$defs/tasks" {
-			args = []string{"task", "list", "--json"}
-		}
-		if out := h.conforms(sc, want.ref, args...); !regexp.MustCompile(want.re).MatchString(out) {
-			t.Errorf("baton %s never shows %s:\n%s", strings.Join(args, " "), want.re, out)
-		}
-	}
-	h.conforms(sc, "#/$defs/log", "read", "--json")
-
-	// The panel takes its snapshot on the hub, where the drained tasks keep their ops.
-	at := newHarness(t)
-	at.core = hub
-	at.env["HC_TERMINAL_ID"] = "t1"
-	if out := at.conforms(sc, "#", "snapshot", "--json"); !strings.Contains(out, `"last_op":"lap#`) {
-		t.Errorf("the hub's snapshot never shows a remote op:\n%s", out)
-	}
-}
-
 func TestDoctorFollowsTheSchema(t *testing.T) {
 	s := loadSchema(t)
 	h := doctorEnv(t)

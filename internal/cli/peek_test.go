@@ -50,66 +50,6 @@ func TestPeekRefusesAGoneMember(t *testing.T) {
 	h.fails("restart its agent yourself", "peek", "engineer")
 }
 
-func TestPeekOffTheHub(t *testing.T) {
-	h := newHarness(t)
-	id := h.crew()
-	// qa and dev run on box, vpsdev on vps; the crew's addresses are relative to the hub.
-	for _, a := range []string{"box/t7", "box/t8", "vps/t2"} {
-		h.core.AddTerminal(a, nil) // add labels each terminal, so the hub must see it
-	}
-	h.ok("add", "qa", "--agent", "codex", "--terminal", "box/t7")
-	h.ok("add", "dev", "--agent", "codex", "--terminal", "box/t8")
-	h.ok("add", "vpsdev", "--agent", "codex", "--terminal", "vps/t2")
-	labels := func(member string) map[string]string {
-		return map[string]string{"maestro.crew": id, "maestro.member": member}
-	}
-	// The cores of box as seen from box: its own t2 is not the hub's engineer.
-	h.core.AddTerminal("t8", labels("dev"))
-	h.core.Screens["t8"] = "dev here"
-	h.core.AddTerminal("hub/t2", labels("engineer"))
-	h.core.Screens["hub/t2"] = "engineer here"
-	h.env["MAESTRO_OUTBOX"] = "1"
-	h.env["MAESTRO_MEMBER"] = "qa"
-
-	if out := h.ok("peek", "dev"); out != "  | dev here\n" {
-		t.Errorf("same machine = %q", out)
-	}
-	// Without MAESTRO_HUB a hub member cannot be named from box, so peek refuses instead of reading box's t2.
-	h.core.Screens["t2"] = "$ export SECRET=hunter2"
-	out, errs, code := h.run("peek", "engineer")
-	if code == 0 || strings.Contains(out, "hunter2") || !strings.Contains(errs, "peek from the hub, or set MAESTRO_HUB") {
-		t.Errorf("hub member without hub: exit %d, %q, %q", code, out, errs)
-	}
-	h.fails("cannot see vpsdev's screen", "peek", "vpsdev")
-
-	h.env["MAESTRO_HUB"] = "hub"
-	if out := h.ok("peek", "engineer"); out != "  | engineer here\n" {
-		t.Errorf("hub member = %q", out)
-	}
-	h.fails("cannot see vpsdev's screen", "peek", "vpsdev")
-	// A person on box who is not a member cannot name dev surely either.
-	delete(h.env, "MAESTRO_MEMBER")
-	delete(h.env, "MAESTRO_OUTBOX")
-	h.fails("cannot see dev's screen", "peek", "dev")
-
-	// On the hub nothing is rewritten.
-	delete(h.env, "MAESTRO_HUB")
-	h.core.Screens["t2"] = "local engineer"
-	if out := h.ok("peek", "engineer"); out != "  | local engineer\n" {
-		t.Errorf("on the hub = %q", out)
-	}
-}
-
-func TestPeekUnreachableIsNotGone(t *testing.T) {
-	h := newHarness(t)
-	h.crew()
-	h.env["MAESTRO_HUB"] = "hub"
-	_, errs, code := h.run("peek", "engineer") // hub/t2 is unknown to this core
-	if code == 0 || !strings.Contains(errs, "cannot reach engineer at hub/t2") || strings.Contains(errs, "gone") {
-		t.Errorf("exit %d, %q", code, errs)
-	}
-}
-
 func TestPeekChecksLabels(t *testing.T) {
 	h := newHarness(t)
 	id := h.crew()

@@ -1,11 +1,9 @@
 package cli
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 
@@ -36,43 +34,24 @@ func (r *runner) spawnMember(c *crew.Crew, m *crew.Member, cwd string, hooks boo
 	if c.Members[m.Name] != nil {
 		return fmt.Errorf("%s is already in the crew", m.Name)
 	}
-	if m.On != "" {
-		if m.Mode == crew.Shared {
-			return errors.New("a member on another machine cannot share this checkout; use --mode worktree or readonly")
-		}
-		if !path.IsAbs(cwd) {
-			return errors.New("--on needs --cwd with an absolute folder on that machine")
-		}
-	} else if hub := r.Getenv("MAESTRO_HUB"); hub != "" {
-		if !path.IsAbs(cwd) {
-			return fmt.Errorf("under MAESTRO_HUB the agent runs on %s: give --cwd with an absolute folder on %s", hub, hub)
-		}
-	} else {
-		abs, err := r.abs(cwd)
-		if err != nil {
-			return err
-		}
-		cwd = abs
+	abs, err := r.abs(cwd)
+	if err != nil {
+		return err
 	}
+	cwd = abs
 	if err := crew.Prepare(r.ctx, r.core, c.ID, m, cwd); err != nil {
 		return err
 	}
-	if hooks && m.Mode == crew.Shared && m.On == "" {
+	if hooks && m.Mode == crew.Shared {
 		r.ensureHooks(m.Cwd, m.Agent == "claude", r.Stdout)
 	}
-	brief := crew.Brief(c, m)
-	if m.On != "" {
-		m.Baton = r.batonOn(m.On, r.st.RemoteBaton)
-		brief += crew.BatonNote(m.Baton)
-	}
-	if err := crew.Start(r.ctx, r.core, c.ID, m, brief); err != nil {
+	if err := crew.Start(r.ctx, r.core, c.ID, m, crew.Brief(c, m)); err != nil {
 		if m.Mode == crew.Worktree {
 			return fmt.Errorf("%w (its worktree stays at %s)", err, m.Cwd)
 		}
 		return err
 	}
-	joined, err := r.st.Add(r.ctx, c.ID, *m)
-	if err != nil {
+	if _, err := r.st.Add(r.ctx, c.ID, *m); err != nil {
 		if kerr := r.core.Kill(r.ctx, m.Terminal); kerr != nil {
 			err = fmt.Errorf("%w; also could not end %s: %v", err, m.Terminal, kerr)
 		}
@@ -82,27 +61,7 @@ func (r *runner) spawnMember(c *crew.Crew, m *crew.Member, cwd string, hooks boo
 		return err
 	}
 	fmt.Fprintf(r.Stdout, "%s joined crew %s: %s runs in %s, %s mode in %s.\n", m.Name, c.ID, crew.Flat(m.Agent), m.Terminal, m.Mode, crew.Flat(m.Cwd))
-	if m.On != "" {
-		// Its first baton read uses its own core: copy the crew there now, not when the courier gets to it.
-		// The courier may copy at the same time; Mirror's versioned writes keep the newer copy either way.
-		if _, err := r.st.Mirror(r.ctx, joined, m.On); err != nil {
-			fmt.Fprintf(r.Stderr, "baton: could not copy the crew to %s yet: %s; the courier retries\n", crew.Flat(m.On), crew.Flat(err.Error()))
-		}
-	}
 	return nil
-}
-
-// batonOn is baton's path on machine to record on a member: want, else the copy installed there. It is
-// empty for plain "baton" and when the machine does not answer, which leaves the courier to look again.
-func (r *runner) batonOn(machine, want string) string {
-	p, err := crew.BatonOn(r.ctx, r.core, machine, want)
-	if err != nil {
-		fmt.Fprintf(r.Stderr, "baton: %v; the agent there is told to run baton\n", err)
-	}
-	if p == "baton" {
-		return ""
-	}
-	return p
 }
 
 // abs resolves dir against the current folder; an empty dir is the current folder.
@@ -151,9 +110,7 @@ func (r *runner) kill(args []string) error {
 	if err := r.admin(c, "end members"); err != nil {
 		return err
 	}
-	if running, err := crew.Running(r.ctx, r.core, m); err != nil {
-		return err
-	} else if !running {
+	if !crew.Running(r.ctx, r.core, m) {
 		return fmt.Errorf("%s is not running", m.Name)
 	}
 	if m.Cwd == "" && !*force {
@@ -179,9 +136,7 @@ func (r *runner) revive(args []string) error {
 	if err := r.admin(c, "revive members"); err != nil {
 		return err
 	}
-	if running, err := crew.Running(r.ctx, r.core, m); err != nil {
-		return err
-	} else if running {
+	if crew.Running(r.ctx, r.core, m) {
 		return fmt.Errorf("%s is still running in %s", m.Name, m.Terminal)
 	}
 	if m.Cwd == "" {
@@ -192,15 +147,10 @@ func (r *runner) revive(args []string) error {
 	if err != nil {
 		return err
 	}
-	brief := crew.RestartBrief(c, m, typed)
-	if m.On != "" {
-		m.Baton = r.batonOn(m.On, m.Baton)
-		brief += crew.BatonNote(m.Baton)
-	}
-	if err := crew.Start(r.ctx, r.core, c.ID, m, brief); err != nil {
+	if err := crew.Start(r.ctx, r.core, c.ID, m, crew.RestartBrief(c, m, typed)); err != nil {
 		return err
 	}
-	if _, err := r.st.SetTerminal(r.ctx, c.ID, m.Name, old, m.Terminal, m.Baton); err != nil {
+	if _, err := r.st.SetTerminal(r.ctx, c.ID, m.Name, old, m.Terminal); err != nil {
 		if kerr := r.core.Kill(r.ctx, m.Terminal); kerr != nil {
 			return fmt.Errorf("%w; also could not end %s: %v", err, m.Terminal, kerr)
 		}
@@ -219,19 +169,13 @@ func (r *runner) remove(args []string) error {
 	if err := r.admin(c, "remove members"); err != nil {
 		return err
 	}
-	if _, err := crew.Running(r.ctx, r.core, m); err != nil {
-		return err // removing it unseen would release its leases while its agent may still edit
-	}
 	// Remove first, then act on the member as the write found it, so a concurrent pass or revive is seen.
 	if m, err = r.st.Remove(r.ctx, c.ID, m.Name); err != nil {
 		return err
 	}
 	fmt.Fprintf(r.Stdout, "Removed %s from crew %s and released its leases.\n", crew.Flat(m.Name), c.ID)
 	// An agent baton did not start is the person's own: it is unbound and keeps running.
-	running, err := crew.Running(r.ctx, r.core, m)
-	if err != nil {
-		return fmt.Errorf("%s is out of the crew, but %w", m.Name, err)
-	}
+	running := crew.Running(r.ctx, r.core, m)
 	ours, owner := crew.Ours(r.ctx, r.core, c.ID, m)
 	if ours {
 		if err := r.core.Kill(r.ctx, m.Terminal); err != nil {
@@ -244,7 +188,7 @@ func (r *runner) remove(args []string) error {
 		if err := r.core.Label(r.ctx, m.Terminal, map[string]string{crew.LabelCrew: "", crew.LabelMember: "", crew.LabelRole: ""}); err != nil {
 			fmt.Fprintf(r.Stderr, "baton: could not unlabel %s: %s\n", crew.Flat(m.Terminal), crew.Flat(err.Error()))
 		}
-		fmt.Fprintf(r.Stdout, "Its terminal %s keeps running: baton did not start it, so baton does not end it. End it yourself with hc kill %s.\n", crew.Flat(m.Terminal), crew.Flat(r.hcAddr(m.Terminal)))
+		fmt.Fprintf(r.Stdout, "Its terminal %s keeps running: baton did not start it, so baton does not end it. End it yourself with hc kill %s.\n", crew.Flat(m.Terminal), crew.Flat(m.Terminal))
 	}
 	if m.Mode == crew.Worktree && m.Cwd != "" {
 		fmt.Fprintf(r.Stdout, "Its worktree stays at %s on branch %s.\n", crew.Flat(m.Cwd), crew.Branch(c.ID, m.Name))

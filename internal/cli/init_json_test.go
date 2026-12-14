@@ -80,13 +80,6 @@ func TestInitJSONPlainAndLeadSelf(t *testing.T) {
 	if got.Lead != "pm" || len(got.Members) != 1 || got.Members[0].Terminal != "t1" || got.Members[0].Role != "lead" || *got.Courier == "" {
 		t.Errorf("lead-self init = %+v", got)
 	}
-	// Under a hub the courier starts there; when it cannot, the how-to note stays off stdout.
-	h.env["MAESTRO_HUB"] = "hub"
-	delete(h.env, "HC_TERMINAL_ID")
-	out, errs, code := h.run("init", "--json", "--title", "Remote")
-	if code != 0 || !strings.Contains(out, `"courier":""`) || !strings.Contains(errs, "could not start the courier on hub") || !strings.Contains(errs, "courier --crew") {
-		t.Errorf("hub init: exit %d, stdout %q, stderr %q", code, out, errs)
-	}
 }
 
 func TestInitJSONFailures(t *testing.T) {

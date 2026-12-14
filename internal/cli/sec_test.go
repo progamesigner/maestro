@@ -102,19 +102,6 @@ func TestPostsArriveWithoutControlCharacters(t *testing.T) {
 	}
 }
 
-func TestRemotePostsArriveWithoutControlCharacters(t *testing.T) {
-	h, s, hub, c := remoteHarness(t)
-	h.ok("cue", controls)
-	hub.SetStatus("t1", "idle")
-	if _, err := s.Drain(context.Background(), c, "lap", "lap"); err != nil {
-		t.Fatal(err)
-	}
-	want := "[maestro #1 from lap] @pm stop[A here\n" + crew.Continuation + "next 2Jend\tok"
-	if sent := hub.SentTo("t1"); len(sent) != 1 || sent[0] != want {
-		t.Fatalf("typed %q, want %q", sent, want)
-	}
-}
-
 func TestOnlyTheLeadOrYouChangeMembers(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir

@@ -58,24 +58,6 @@ func TestTaskGiveAndReopen(t *testing.T) {
 	}
 }
 
-func TestTaskGiveQueuedFromARemoteMember(t *testing.T) {
-	h := newHarness(t)
-	h.crew()
-	h.ok("task", "add", "Docs")
-	h.env["MAESTRO_OUTBOX"] = "1"
-	h.env["MAESTRO_MEMBER"] = "engineer"
-	if _, errs, code := h.run("task", "give", "1", "pm"); code != 1 || !strings.Contains(errs, "only the lead") {
-		t.Fatalf("engineer queued a give: %d %s", code, errs)
-	}
-	h.env["MAESTRO_MEMBER"] = "pm"
-	if out := h.ok("task", "give", "1", "engineer"); !strings.HasPrefix(out, "Queued #") {
-		t.Fatalf("give said %q", out)
-	}
-	if _, errs, code := h.run("task", "reopen", "1"); code != 1 || !strings.Contains(errs, "not done") {
-		t.Fatalf("reopen of a claimed task: %d %s", code, errs)
-	}
-}
-
 // A task notice posted for you is not a reply: the lead's question stays under Needs you.
 func TestTaskNoticeDoesNotAnswerTheLead(t *testing.T) {
 	h := newHarness(t)

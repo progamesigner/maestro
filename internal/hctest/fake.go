@@ -51,8 +51,6 @@ type Core struct {
 	// FailLabel, when it returns an error for a terminal, makes Label fail before changing anything.
 	FailLabel func(terminal string) error
 
-	machines map[string]*Core
-
 	terms    map[string]*hc.Terminal
 	reports  map[string]hc.AgentStatus
 	statusMS map[string]int64
@@ -173,7 +171,7 @@ func (c *Core) knownLocked(address string) bool {
 
 // missingLocked is the real core's answer for an address with no terminal behind it.
 func (c *Core) missingLocked(address string) error {
-	if m := machineOf(address); m != "" && c.machines[m] == nil {
+	if m := machineOf(address); m != "" {
 		return &hc.Error{Message: "no machine named " + m, Kind: "machine_unknown"}
 	}
 	return &hc.Error{Message: "no such terminal " + address, Kind: "not_found"}

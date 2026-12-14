@@ -216,8 +216,6 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 			t, err := terms.Get(ctx, m.Terminal)
 			var he *hc.Error
 			switch {
-			case errors.Is(err, hc.ErrUnreachable):
-				// Two hops from this machine: its status is unknown here, which is not a reason to call you.
 			case errors.As(err, &he) && he.Kind == "not_found":
 				v.Status = "gone"
 			case err != nil:

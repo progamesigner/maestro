@@ -9,7 +9,7 @@ Maestro has two parts:
 
 The name comes from an orchestra: the maestro cues each player, and `baton pass` hands the lead on like a relay baton.
 
-> Status: early, nothing is released yet. Built: crews, members started in new terminals or bound to running ones, posts and delivery, the courier, leases with git and Claude Code hooks, tasks, `wait`, `snapshot`, `log`, `peek`, `diff`, `kill`, `revive`, `close`, `doctor`, members on other machines with outboxes, and the panel mod.
+> Status: early, nothing is released yet. Built: crews, members started in new terminals or bound to running ones, posts and delivery, the courier, leases with git and Claude Code hooks, tasks, `wait`, `snapshot`, `log`, `peek`, `diff`, `kill`, `revive`, `close`, `doctor`, and the panel mod.
 
 ## Prerequisites
 
@@ -32,14 +32,6 @@ Make sure `~/.local/bin` is on your PATH, also in the login shell that herdr-cor
 `make` stamps each build with `git describe`, which `baton version` prints.
 
 `make install` runs `baton mod install`. That copies the `mod/` folder to `~/.config/herdr-app/mods/maestro/` (under `$XDG_CONFIG_HOME` when that is set) and puts the build for this machine at `bin/baton`. `make link` does the same with `--link`, so a new `make` takes effect without reinstalling. `baton mod uninstall` removes the folder, or only the link. Both commands touch only what `mod install` made.
-
-To put `baton` on another machine that this core has added with `hc machine add`:
-
-```sh
-baton install-remote laptop
-```
-
-It runs `uname -sm` there and picks the matching build. It writes the build to `~/.local/bin/baton`, makes it executable and runs `baton version` there to check it. When `~/.local/bin/baton` already exists and is some other program, it stops without writing anything.
 
 ## Your first crew
 
@@ -83,7 +75,7 @@ The crew's state lives in herdr-core shared documents named `maestro-*`, not in 
 2. `baton` types the post into each recipient that is idle or done right now: `hc send --if idle` for an idle one, and for a done one a plain send right after reading its status again, since the core cannot check done.
 3. The courier delivers everything else. It is a terminal that `baton init` starts and herdr shows like any other. When a recipient becomes idle or done, the courier types what it has not received yet. It never types into a member that is blocked on a prompt; `baton status` shows that member as blocked, and you answer it in its terminal. It reads the status just before typing, so an agent that turns blocked in that instant, well under a second, can still get the post.
 
-A post is delivered in order, and once unless a deliverer dies mid-send, even when the writer and the courier race. Delivery is at most once: a post typed into a terminal that ends before the agent reads it, as when its machine's herdr-core stops, is not typed again, because the cursor has already moved past it. `baton revive` lists the last five posts typed into the old terminal in the new agent's first message, so it can check whether each is done, and `baton read --me` shows them all. A `baton` older than the delivery claims cannot read the cursor document, so its delivery, `status` and `snapshot` fail. After upgrading, run `make install` again (unless you used `make link`), restart couriers and update remote `baton`s.
+A post is delivered in order, and once unless a deliverer dies mid-send, even when the writer and the courier race. Delivery is at most once: a post typed into a terminal that ends before the agent reads it, as when its machine's herdr-core stops, is not typed again, because the cursor has already moved past it. `baton revive` lists the last five posts typed into the old terminal in the new agent's first message, so it can check whether each is done, and `baton read --me` shows them all. A `baton` older than the delivery claims cannot read the cursor document, so its delivery, `status` and `snapshot` fail. After upgrading, run `make install` again (unless you used `make link`) and restart couriers.
 
 ### Long posts
 
@@ -117,7 +109,7 @@ Each member works in one of three modes:
 - `worktree`: a member started with `--spawn` gets its own `git worktree` at `<repo>/.worktrees/maestro-<crew>-<member>`, on branch `maestro/<crew>/<member>`. `baton` refuses unless git ignores `.worktrees/` in that repository. For an agent you bind with `--terminal`, `--mode worktree` only records the mode; `baton` does not create a worktree or move the agent.
 - `readonly`: for review and QA; the member is told not to edit, and `baton lease` refuses it.
 
-The lead or you can free a path someone else holds: `baton lease break 'src/ui/**'` releases that lease, and `baton lease break engineer` releases every lease engineer holds. Each holder gets a post on the board saying which leases were broken. If a member and a leased pattern share a name, add `--member` or `--glob`. A remote member cannot queue `lease break`; run it on the hub. As everywhere in baton, a terminal that is not a member of the crew acts as you, so it can break leases too.
+The lead or you can free a path someone else holds: `baton lease break 'src/ui/**'` releases that lease, and `baton lease break engineer` releases every lease engineer holds. Each holder gets a post on the board saying which leases were broken. If a member and a leased pattern share a name, add `--member` or `--glob`. As everywhere in baton, a terminal that is not a member of the crew acts as you, so it can break leases too.
 
 ### Enforcing leases with hooks
 
@@ -125,7 +117,7 @@ Leases are advisory while an agent edits. They are enforced when it commits and 
 
 `baton hook install` adds a `pre-commit` and a `pre-push` hook to the repository. They reject a commit or push that touches a path another live member holds. An existing hook is kept and still runs.
 
-`baton init --shape` and `baton add --spawn` for a `shared` member install these git hooks in the member's repository when they are missing, and the Claude Code hook too when a shared member runs Claude Code, and say so. `--no-hooks` skips this. Outside a git repository they say that leases stay advisory. Under `core.hooksPath` they install no git hooks and say so in one line, unless that folder's hooks already run `lease check`. Under `MAESTRO_HUB` the folder is on the hub, so they install nothing and say what to run there. With `--json`, `init` says it on standard error.
+`baton init --shape` and `baton add --spawn` for a `shared` member install these git hooks in the member's repository when they are missing, and the Claude Code hook too when a shared member runs Claude Code, and say so. `--no-hooks` skips this. Outside a git repository they say that leases stay advisory. Under `core.hooksPath` they install no git hooks and say so in one line, unless that folder's hooks already run `lease check`. With `--json`, `init` says it on standard error.
 
 The hooks know who is committing from the terminal they run in (`HC_TERMINAL_ID`), or from `MAESTRO_MEMBER`. A commit from a terminal outside the crew, or from outside herdr, goes through unchecked.
 
@@ -135,20 +127,9 @@ These checks catch an agent's mistakes; they cannot stop an agent that means to 
 
 `baton hook install --claude` adds the Claude Code hook to `.claude/settings.local.json`, which stops an edit to a leased file before it happens. It does not install the git hooks, so run it as well as `baton hook install`. Other agents get only the git hooks. `baton hook uninstall` and `baton hook uninstall --claude` remove what each install added. [docs/design.md](docs/design.md) covers the details.
 
-## Several machines
+## One machine per crew
 
-A crew lives on one core, its hub: the machine where it was created. Members can run on any machine that the hub has added with `hc machine add`.
-
-- Put `baton` on that machine first: `baton install-remote laptop`.
-- Start a member there from the hub: `baton add tester --agent codex --spawn --on laptop --mode worktree --cwd /home/me/shop`. Remote members cannot share the hub's checkout, so they use `worktree` or `readonly` mode, and `--cwd` must be an absolute folder on that machine.
-- Such a member gets `MAESTRO_OUTBOX=1`. Its writes (`cue`, `tutti`, `lease`, `unlease`, `pass`, `task add|claim|done|drop|give|reopen`) print "Queued #n for the hub", and `baton` writes them to an outbox document on that machine.
-- Commands that would change the copy in other ways (`init`, `close`, `kill`, `revive`, `remove`, `courier`, and `diff`, whose folders are the hub's) refuse to run there.
-- The hub's courier collects the outbox and applies each op once, in order.
-- An op the hub refuses, such as a lease someone else took first, is typed into the member's terminal.
-- If the hub crashes after giving a task but before posting the notice, the notice it posts on the retry cannot name the previous owner, so only the new owner and the lead hear of it.
-- The hub copies the crew, the posts and the cursors to the member's core, so `baton read` and `baton status` there read a local copy.
-- A machine that has the hub added can instead work on the hub directly: set `MAESTRO_HUB` to the hub's machine name.
-- A `worktree` member's lease still holds its paths against commits in a shared checkout; a `readonly` member cannot lease. The hooks run on each machine.
+A crew lives on the herdr-core of the machine where it was created, and every member runs on that machine. `baton add --terminal` refuses a terminal on another machine (`laptop/t3`), because an agent there could not reach the crew to post or lease. To work with agents on another machine, start a separate crew there.
 
 ## Command line
 
@@ -158,7 +139,7 @@ A crew lives on one core, its hub: the machine where it was created. Members can
 baton init --title T [--goal G] [--lead-self --name N --agent A] [--no-courier] [--json]
 baton init --shape pair|trio --title T --goal G [--agent-lead A] [--agent-impl A] [--agent-review A] [--cwd DIR] [--no-hooks] [--json]
 baton add NAME --agent A [--role R] [--mode shared|worktree|readonly] [--terminal T]
-baton add NAME --agent A --spawn [--cwd DIR] [--on MACHINE [--remote-baton PATH]] [--model M] [--no-hooks]
+baton add NAME --agent A --spawn [--cwd DIR] [--model M] [--no-hooks]
 baton cue "@a @b text"        baton tutti "text"
 baton read [N] [--me] [--since N] [--json]
 baton log [--from NAME] [--to NAME] [--since N] [--grep TEXT] [-n 50] [--json]
@@ -168,12 +149,11 @@ baton lease break GLOB|NAME [--member|--glob]
 baton hook install|uninstall [--claude]
 baton lease check --staged|--push|--tool
 baton wait [--since N] [--me] baton wait --changed TOKEN
-baton courier [--remote-baton PATH]    baton outbox wait
+baton courier
 baton task add|claim|done|drop|give|reopen|list    baton snapshot [--json]
 baton diff NAME [--stat]      baton kill NAME [--force]
 baton revive NAME             baton remove NAME
 baton peek NAME [--lines N] [--json]
-baton install-remote MACHINE [--from MOD]
 baton close [--cleanup] [--stop [--yes]]
 baton doctor [--json]
 ```
@@ -200,7 +180,7 @@ Agents started with `--spawn` get a first message that tells them how to work in
 | 0 | Done |
 | 1 | An error, including a core that cannot be reached, a usage error, a commit or push refused over a lease, and a failed `baton doctor` check |
 | 2 | An unknown command, a `baton lease check` usage error, or a Claude Code tool call blocked over a lease (Claude Code blocks only on exit 2) |
-| 3 | `wait`, `wait --changed` or `outbox wait` timed out |
+| 3 | `wait` or `wait --changed` timed out |
 
 ### Environment variables
 
@@ -208,15 +188,12 @@ Agents started with `--spawn` get a first message that tells them how to work in
 | --- | --- |
 | `MAESTRO_CREW` | The crew to use when `--crew` is not given. `--spawn` sets it for its agents. |
 | `MAESTRO_MEMBER` | Who `baton` acts as, and who the hooks check. `--spawn` sets it for its agents. |
-| `MAESTRO_HUB` | The machine name of the crew's hub. Document and terminal calls go to that core. Agents started with `--spawn` run on the hub or, with `--on`, on a machine the hub added, so they do not need it. |
-| `MAESTRO_OUTBOX` | `1` queues writes in this member's outbox for the hub to collect. It needs `MAESTRO_MEMBER`. `--spawn --on` sets it. |
-| `MAESTRO_REMOTE_BATON` | `baton`'s path on other machines, for the courier and `--spawn --on`. The default is `~/.local/bin/baton` there if it exists, else `baton`. |
 | `BATON_HC` | The `hc` to run, when it is not `hc` on your PATH. The courier inherits it. |
-| `HC_TERMINAL_ID` | Set by herdr in each terminal. `baton` uses it to find the member at this terminal, and `--lead-self` needs it. Under `MAESTRO_HUB` it is ignored; set `MAESTRO_MEMBER`. |
+| `HC_TERMINAL_ID` | Set by herdr in each terminal. `baton` uses it to find the member at this terminal, and `--lead-self` needs it. |
 
 ## Troubleshooting
 
-Start with `baton doctor`. It checks `hc`, the core, the mod, the crew, the courier, each member, other machines and the hooks, and prints one line per check with the command that fixes it. `--json` prints the same checks for scripts and the panel: `{"checks":[{"name","state","detail","fix"}]}`. It exits 1 when a check fails. Until you run `make install`, it warns that the panel is not installed.
+Start with `baton doctor`. It checks `hc`, the core, the mod, the crew, the courier, each member and the hooks, and prints one line per check with the command that fixes it. `--json` prints the same checks for scripts and the panel: `{"checks":[{"name","state","detail","fix"}]}`. It exits 1 when a check fails. Until you run `make install`, it warns that the panel is not installed.
 
 - **A post was not delivered.** Run `baton status`. A member gets posts only when it is idle or done. A blocked member gets nothing until you answer it in its terminal. If no courier runs, `status` prints the command that starts one.
 - **The courier is gone, or the crew was started with `--no-courier`.** Run the `hc run … baton courier --crew ID` command that `baton status` or `baton doctor` prints.
@@ -241,7 +218,6 @@ It puts what needs you first: blocked agents, posts to you, idle members and end
 - With `add --terminal`, the labels `maestro.crew` and `maestro.member` on your terminal. `remove` clears them.
 - With `--spawn --mode worktree`, a worktree under `.worktrees/` and a branch `maestro/<crew>/<member>`.
 - With `baton hook install`, `.git/hooks/pre-commit` and `pre-push`, renaming yours to `*.maestro-prev`. With `--claude`, an entry in `.claude/settings.local.json`, and that file in `.git/info/exclude` when `baton` created it.
-- With `baton install-remote`, `~/.local/bin/baton` on that machine.
 - With `baton mod install`, the mod folder.
 
 ### Removing it
@@ -254,7 +230,6 @@ It puts what needs you first: blocked agents, posts to you, idle members and end
 2. If you closed the crew already, `baton close --cleanup` still works as described above; to end an agent with `baton kill NAME`, pass `--crew ID`, because `baton` no longer picks a closed crew by itself.
 3. Run the `git worktree remove` commands it printed, then `git branch -D` each `maestro/<crew>/<member>` branch you no longer need.
 4. Run `baton hook uninstall` in each repository where you installed hooks, and `baton hook uninstall --claude` if you installed that too.
-5. Remove `~/.local/bin/baton` on other machines.
 
 The `maestro-*` documents stay in herdr-core; a closed crew is only marked closed.
 

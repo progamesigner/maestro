@@ -50,13 +50,6 @@ func TestLeaseBreak(t *testing.T) {
 	}
 }
 
-func TestLeaseBreakIsNotQueued(t *testing.T) {
-	h := newHarness(t)
-	h.crew()
-	h.env["MAESTRO_OUTBOX"] = "1"
-	h.fails("lease break is not queued", "lease", "break", "src/**")
-}
-
 func TestCueSuggestsTheNearestName(t *testing.T) {
 	h := newHarness(t)
 	h.crew()

@@ -359,9 +359,6 @@ func TestCoreMatchesFake(t *testing.T) {
 		{"terminal.get on an unknown machine",
 			func() error { return call("terminal.get", map[string]any{"terminal": "nosuch/t1"}) },
 			func() error { _, err := f.Get(ctx, "nosuch/t1"); return err }},
-		{"doc.get on an unknown machine",
-			func() error { return call("doc.get", map[string]any{"name": "maestro-e2e", "on": "nosuch"}) },
-			func() error { _, err := f.On("nosuch").DocGet(ctx, "maestro-e2e"); return err }},
 		{"send --if idle to a working agent",
 			func() error {
 				return call("terminal.send", map[string]any{"terminal": a.Addr, "text": "x", "if": "idle"})
@@ -410,7 +407,7 @@ func TestCoreMatchesFake(t *testing.T) {
 				t.Setenv(k, v)
 			}
 		}
-		cl, err := hc.Dial(ctx, "hc", "")
+		cl, err := hc.Dial(ctx, "hc")
 		if err != nil {
 			t.Fatal(err)
 		}
