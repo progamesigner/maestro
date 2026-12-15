@@ -860,3 +860,16 @@ export function historySeats(members, posts) {
   }
   return names;
 }
+
+// Who joined and who left between two looks at the stage; a first look changes nothing.
+export function rosterChange(prev, names) {
+  if (!prev) return { joined: [], left: [] };
+  const was = new Set(prev), now = new Set(names);
+  return { joined: names.filter((n) => !was.has(n)), left: prev.filter((n) => !now.has(n)) };
+}
+
+// The counts that changed value; a count that just appeared shows without a pop.
+export function countChanges(prev, next) {
+  if (!prev) return [];
+  return [...next].filter(([k, v]) => prev.has(k) && prev.get(k) !== v).map(([k]) => k);
+}

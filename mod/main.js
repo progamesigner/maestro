@@ -88,6 +88,13 @@ export default class MaestroPanel extends View {
     this.motion = L.motionOf(localStorage.getItem("maestro.motion"));
     this.flights = []; // cue dots in the air: {id, from, to, phase}
     this.flightSeen = null; // the last cue the stage saw while shown; null flies nothing
+    this.stageNames = null; // players at the stage's last look, for seats fading in and out
+    this.entering = new Set();
+    this.leaving = new Map(); // name -> its last seat centre, kept while it fades out
+    this.seatAt = {};
+    this.countsSeen = null; // arrow and queued counts at the last look, for the pops
+    this.pops = new Map(); // count key -> {phase, run}
+    this.popRun = 0;
     this.confirmBreak = null; // the lease glob a Break waits to confirm
     this.batonIn = this.input("Path to baton", (cx) => this.saveSettings(cx));
 
@@ -331,6 +338,7 @@ export default class MaestroPanel extends View {
     if (ask !== null) cx.spawn(async (cx) => this.runDoctor(cx, ask, crew));
     if (!err) this.apply(next);
     if (!err) this.launchFlights(cx);
+    if (!err) this.animateStage(cx);
     if (!err && this.gap != null) this.readLog(["--since", String(this.gap), "-n", "0"], cx);
     cx.notify();
     return !err;
@@ -1509,6 +1517,56 @@ export default class MaestroPanel extends View {
     this.fly(fresh, cx);
   }
 
+  // What the stage counts: cues per pair in its window, and cues queued per player (live only).
+  stageCounts() {
+    const s = this.snap, h = this.hist;
+    const src = h ? { needs_you: [], posts: L.postsUpTo(this.posts, h.at) } : s;
+    const counts = new Map(L.stageEdges(src, { now: h ? h.at : Date.now(), cap: Infinity }).filter((e) => !e.blocked)
+      .map((e) => [`e:${e.from}>${e.to}`, e.count]));
+    if (!h) for (const m of s.members) if (m.undelivered > 0) counts.set(`q:${m.name}`, m.undelivered);
+    return counts;
+  }
+
+  // Seats fade in and out and counts pop, on a shown Stage with motion; Reduced keeps these, Off drops them.
+  animateStage(cx) {
+    const live = this.full && this.tab === "stage" && this.motion !== "off" && !!this.snap?.crew && this.shown();
+    if (!live) {
+      this.stageNames = null;
+      this.countsSeen = null;
+      return;
+    }
+    if (!this.hist) {
+      const names = this.snap.members.map((m) => m.name);
+      const { joined, left } = L.rosterChange(this.stageNames, names);
+      this.stageNames = names;
+      for (const n of joined) this.entering.add(n);
+      for (const n of left) if (this.seatAt[n]) this.leaving.set(n, this.seatAt[n]);
+      // Drawn hidden for a few frames, then shown: the native transition and spring carry it in.
+      if (joined.length) cx.timer.after(120, (cx) => { for (const n of joined) this.entering.delete(n); cx.notify(); });
+      if (left.length) cx.timer.after(450, (cx) => { for (const n of left) this.leaving.delete(n); cx.notify(); });
+    }
+    const counts = this.stageCounts();
+    const changed = L.countChanges(this.countsSeen, counts);
+    this.countsSeen = counts;
+    if (!changed.length) return;
+    const run = ++this.popRun;
+    for (const k of changed) this.pops.set(k, { phase: 0, run });
+    const mine = (k) => this.pops.get(k)?.run === run;
+    cx.timer.after(40, (cx) => { for (const k of changed) if (mine(k)) this.pops.get(k).phase = 1; cx.notify(); });
+    cx.timer.after(520, (cx) => { for (const k of changed) if (mine(k)) this.pops.delete(k); cx.notify(); });
+  }
+
+  // A ring that grows out of a count and fades: drawn small, then the transitions open it.
+  pop(t, key, x, y) {
+    const p = this.pops.get(key);
+    if (!p) return null;
+    const r = p.phase ? 22 : 9;
+    const ms = { duration: 450, easing: "ease-out" };
+    return div().id(`pop-${key}`).absolute().left(x - r).top(y - r).w(r * 2).h(r * 2).rounded(r).border(2).border_color(t.accent)
+      .opacity(p.phase ? 0 : 0.9)
+      .transition("left", ms).transition("top", ms).transition("width", ms).transition("height", ms).transition("opacity", ms);
+  }
+
   fly(fresh, cx, ms = 600) {
     if (!fresh.length) return;
     const born = fresh.map((f) => ({ ...f, id: `fl-${f.seq}-${f.from}-${f.to}`, phase: 0, ms }));
@@ -1563,6 +1621,7 @@ export default class MaestroPanel extends View {
       if (!next) { h.playing = false; return cx.notify(); }
       h.at = Date.parse(next.at);
       if (this.motion === "full") this.fly(L.flightsFor(next.seq - 1, [next]), cx, Math.max(250, Math.min(600, 1000 / h.speed)));
+      this.animateStage(cx);
       cx.notify();
       cx.timer.after(1000 / h.speed, step);
     };
@@ -1629,6 +1688,11 @@ export default class MaestroPanel extends View {
     const s = this.snap;
     // Drawn means shown: cues after this one fly, even if they arrive with the next refresh.
     if (this.flightSeen == null && this.motion === "full") this.flightSeen = s.posts.length ? s.posts[s.posts.length - 1].seq : 0;
+    // The same for fades and pops: what is drawn now is the look the next change compares with.
+    if (this.motion !== "off") {
+      if (this.stageNames == null && !this.hist) this.stageNames = s.members.map((m) => m.name);
+      if (this.countsSeen == null) this.countsSeen = this.stageCounts();
+    }
     const hist = this.hist;
     const rows = hist
       ? L.historySeats(s.members, this.posts).map((key) => ({ key, item: null, past: true, member: this.member(key) }))
@@ -1658,8 +1722,13 @@ export default class MaestroPanel extends View {
       const head = [[ex, ey], [ex - ux * 9 - uy * 4.5, ey - uy * 9 + ux * 4.5], [ex - ux * 9 + uy * 4.5, ey - uy * 9 - ux * 4.5]];
       kids.push(window.paint_path(PathBuilder.fill().add_polygon(head.map(([x, y]) => [x * z, y * z]), true).build(), color).absolute().top(0).left(0).size_full());
       const label = e.blocked ? "needs you" : String(e.count);
-      kids.push(div().absolute().left(0.25 * sx + 0.5 * qx + 0.25 * ex - 30).top(0.25 * sy + 0.5 * qy + 0.25 * ey - 9).w(60).flex().justify_center()
-        .child(div().px(5).rounded(8).bg(t.surface ?? t.background).border(1).border_color(color).text_size(10.5).text_color(color).child(label)));
+      const lx = 0.25 * sx + 0.5 * qx + 0.25 * ex, ly = 0.25 * sy + 0.5 * qy + 0.25 * ey;
+      const popped = this.pops.has(`e:${e.from}>${e.to}`);
+      kids.push(div().absolute().left(lx - 30).top(ly - 9).w(60).flex().justify_center()
+        .child(div().px(5).rounded(8).bg(t.surface ?? t.background).border(1).border_color(popped ? t.accent : color)
+          .text_size(10.5).text_color(popped ? t.accent : color).child(label)));
+      const ring = this.pop(t, `e:${e.from}>${e.to}`, lx, ly);
+      if (ring) kids.push(ring);
     }
     // Halos sit on their own layer that takes no clicks, so a pulse never moves a hit area.
     for (const r of rows) {
@@ -1673,9 +1742,12 @@ export default class MaestroPanel extends View {
       if (!still) halo = halo.spring("left").spring("top");
       kids.push(halo);
     }
+    this.seatAt = at;
     const seat = (name, p, body, extra) => {
-      let el = div().id(`seat-${name}`).absolute().left(p.x - L.SEAT.w / 2).top(p.y - L.SEAT.h / 2).w(L.SEAT.w).h(L.SEAT.h);
-      if (!still) el = el.spring("left", { response: 450, damping: 0.85 }).spring("top", { response: 450, damping: 0.85 });
+      const coming = this.entering.has(name); // first drawn low and clear, then sprung into place
+      let el = div().id(`seat-${name}`).absolute().left(p.x - L.SEAT.w / 2).top(p.y - L.SEAT.h / 2 + (coming ? 16 : 0)).w(L.SEAT.w).h(L.SEAT.h)
+        .opacity(coming ? 0 : 1);
+      if (!still) el = el.spring("left", { response: 450, damping: 0.85 }).spring("top", { response: 450, damping: 0.7 }).transition("opacity", 350);
       return extra(el.child(body));
     };
     for (const r of rows) {
@@ -1711,8 +1783,18 @@ export default class MaestroPanel extends View {
       kids.push(seat(m.name, p, body, (el) => el
         .on_hover((h) => this.rowHover("crew", r.key, h))
         .on_click((_e, cx) => { this.select({ kind: "member", key: m.name }); this.handle.focus(); cx.notify(); })
-        .when(m.undelivered > 0, (x) => x.child(div().absolute().top(-7).right(-7).px(5).rounded(8).bg(t.surface ?? t.background).border(1).border_color(t.border)
-          .text_size(10.5).text_color(t.muted).tooltip(`${m.undelivered} cue${m.undelivered > 1 ? "s" : ""} queued`).child(`${m.undelivered} queued`)))));
+        .when(m.undelivered > 0, (x) => x.child(div().absolute().top(-7).right(-7).px(5).rounded(8).bg(t.surface ?? t.background)
+          .border(1).border_color(this.pops.has(`q:${m.name}`) ? t.accent : t.border)
+          .text_size(10.5).text_color(this.pops.has(`q:${m.name}`) ? t.accent : t.muted).tooltip(`${m.undelivered} cue${m.undelivered > 1 ? "s" : ""} queued`).child(`${m.undelivered} queued`)))));
+      const ring = this.pop(t, `q:${m.name}`, p.x + L.SEAT.w / 2 - 28, p.y - L.SEAT.h / 2);
+      if (ring) kids.push(ring);
+    }
+    // A player just removed keeps its seat while it fades; the others spring to their new places.
+    if (!hist) for (const [name, p] of this.leaving) {
+      if (at[name]) continue;
+      kids.push(seat(name, p, v_flex().size_full().px(8).py(6).rounded(10).bg(t.raised).border(1).border_color(t.border)
+        .child(div().text_size(12.5).font_semibold().text_color(t.dim).child(name)).child(div().text_size(11.5).text_color(t.dim).child("left")),
+      (el) => el.opacity(0)));
     }
     const asks = hist ? 0 : s.needs_you.length;
     kids.push(seat("you", at.you, v_flex().size_full().items_center().justify_center().rounded(10).border(1).border_color(asks ? t.blocked : t.border)

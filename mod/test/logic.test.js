@@ -705,3 +705,17 @@ test("history seats everyone who cued, players who left included, but never you 
   const posts = [{ from: "old", to: ["pm"] }, { from: "you", to: ["all"] }, { from: "pm", to: ["gone", "api"] }];
   assert.deepEqual(L.historySeats(members, posts), ["pm", "api", "old", "gone"]);
 });
+
+test("the stage knows who joined and who left since it last looked, and nothing on a first look", () => {
+  assert.deepEqual(L.rosterChange(null, ["pm", "api"]), { joined: [], left: [] });
+  assert.deepEqual(L.rosterChange(["pm", "api", "qa"], ["pm", "qa", "design"]), { joined: ["design"], left: ["api"] });
+  assert.deepEqual(L.rosterChange(["pm"], ["pm"]), { joined: [], left: [] });
+});
+
+test("a count pops when it changes, not when it first shows or stays the same", () => {
+  const prev = new Map([["e:pm>api", 2], ["q:api", 4], ["e:qa>pm", 1]]);
+  const next = new Map([["e:pm>api", 3], ["q:api", 4], ["e:api>pm", 1], ["q:qa", 2]]);
+  assert.deepEqual(L.countChanges(prev, next), ["e:pm>api"]);
+  assert.deepEqual(L.countChanges(null, next), []);
+  assert.deepEqual(L.countChanges(new Map([["q:api", 4]]), new Map([["q:api", 1]])), ["q:api"], "a count going down pops too");
+});
