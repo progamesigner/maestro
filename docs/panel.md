@@ -63,6 +63,25 @@ The mod places itself as a sidebar. It works at two widths.
 
 **Wide (640 px and up)**, three columns: needs you and the players on the left, the cues in the middle, and the inspector for the selected player on the right (terminal preview, current task, leases, `git diff --stat`, and actions: open terminal, pass the baton, kill, revive).
 
+### Full view
+
+⤢ in the header, or ⋯ → Open full view, opens the same mod in a herdr tab with props `{view: "full", hub, ensemble}`. There is one full view: opening it again brings that tab forward and points it at the sidebar's machine and ensemble, through the shared value `maestro.target`.
+
+```text
+┌ Checkout revamp · pm conducts ──────────────── on vps  ⋯ ┐
+│ Overview · Cues 6 · Players 7 · Tasks 1/3 · Leases 1 · Stage │
+│ NEEDS YOU (4) ! qa wants permission: run npm test  Open ⏎  3 more ▾ │
+├──────────────────────────────────────────────────────────┤
+│ the selected tab                                          │
+└──────────────────────────────────────────────────────────┘
+```
+
+- Keys `1` to `6` pick a tab; `maestro.tab-overview` … `maestro.tab-stage` do the same from keys.json. Tasks counts done of all.
+- The Needs you strip shows the oldest item of the most urgent kind and its one action, which Enter runs when nothing is selected. It holds its item while the pointer is on it. "N more" opens the whole list.
+- Overview: the Needs you list, "Since your last view", the goal and task progress, and the cues since that view (the latest ones on a first visit). "Since your last view" compares the snapshot saved the last time this tab was shown, per machine and ensemble, with the current one: tasks done, leases held or let go, players who joined, exited or left. Anything that came and went in between is not listed.
+- Cues, Players (with the inspector) and Tasks reuse the sidebar's parts; Leases lists each lock, its holder and when it ends.
+- The full view polls only while its tab is the shown tab of the shown space, and it raises no notifications or badge: the sidebar does. With the full view in front, the sidebar leaves `maestro.compose` and `maestro.help` to it.
+
 ### Status at a glance
 
 Each player shows a symbol, a color and a word, so color is never the only signal:
@@ -156,7 +175,7 @@ Without `--ensemble`, `snapshot` and `wait --changed` pick this terminal's ensem
     { "type": "blocked", "member": "qa", "kind": "permission", "msg": "run npm test", "since_ms": 1797158460000 },
     { "type": "post", "seq": 12, "from": "pm", "text": "@you ship the cart behind a flag?", "since_ms": 1797158640000 },
     { "type": "idle", "member": "design", "since": "2026-12-13T10:30:00Z", "since_ms": 1797157800000 },
-    { "type": "error", "member": "engineer", "msg": "terminal ended", "since_ms": 0 }
+    { "type": "error", "member": "engineer", "msg": "exited", "since_ms": 0 }
   ],
   "posts": [
     { "seq": 12, "from": "pm", "to": ["you"], "text": "@you ship the cart behind a flag?", "att": "", "size": 0, "at": "2026-12-13T10:44:00Z" }

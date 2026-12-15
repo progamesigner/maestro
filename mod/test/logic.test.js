@@ -397,3 +397,72 @@ test("a blocked player needs you, in the status's own words", () => {
   assert.equal(L.needText({ type: "blocked", member: "qa", kind: "question", msg: "which flag?" }), "qa needs you: question: which flag?");
   assert.equal(L.needText({ type: "blocked", member: "qa", kind: "permission", msg: "run npm test" }), "qa wants permission: run npm test");
 });
+
+test("the full view's tabs carry their counts and number keys", () => {
+  const snap = { members: [{}, {}, {}], last_seq: 12, tasks: [{ state: "done" }, { state: "open" }, { state: "claimed" }], leases: [{}] };
+  assert.deepEqual(L.TABS.map((k) => L.tabLabel(k, snap)), ["Overview", "Cues 12", "Players 3", "Tasks 1/3", "Leases 1", "Stage"]);
+  assert.equal(L.tabLabel("cues", null), "Cues");
+  assert.equal(L.tabForKey("3"), "players");
+  assert.equal(L.tabForKey("7"), null);
+});
+
+test("the strip shows the oldest item of the most urgent kind", () => {
+  const needs = [
+    { type: "blocked", member: "a", since_ms: 300 },
+    { type: "blocked", member: "b", since_ms: 100 },
+    { type: "blocked", member: "c", since_ms: 0 },
+    { type: "post", seq: 4, from: "pm", since_ms: 50 },
+  ];
+  assert.equal(L.needsHead(needs).member, "b");
+  assert.equal(L.needsHead(needs, "post:4").seq, 4, "a held item keeps its place");
+  assert.equal(L.needsHead(needs, "post:9").member, "b", "a resolved held item lets go");
+  assert.equal(L.needsHead([]), null);
+  assert.equal(L.needsHead([{ type: "error", member: "x", since_ms: 0 }]).member, "x");
+});
+
+test("a view remembers cues, tasks, leases and players to compare with the next visit", () => {
+  const snap = {
+    last_seq: 6,
+    tasks: [{ id: 1, state: "claimed", title: "Cart" }, { id: 2, state: "open", title: "Docs" }],
+    leases: [{ glob: "src/**", member: "eng" }],
+    members: [{ name: "eng", status: "working" }, { name: "qa", status: "idle" }],
+  };
+  const seen = L.viewOf(snap);
+  assert.deepEqual(seen, { seq: 6, tasks: { 1: "claimed", 2: "open" }, leases: ["eng src/**"], players: { eng: "working", qa: "idle" } });
+  const now = {
+    last_seq: 9,
+    tasks: [{ id: 1, state: "done", title: "Cart" }, { id: 2, state: "open", title: "Docs" }, { id: 3, state: "done", title: "New" }],
+    leases: [{ glob: "docs/**", member: "qa" }],
+    members: [{ name: "eng", status: "gone" }, { name: "qa", status: "idle" }, { name: "rev", status: "starting" }],
+  };
+  assert.deepEqual(L.changesSince(seen, now), {
+    cues: 3,
+    done: ["#1 Cart", "#3 New"],
+    held: ["qa holds docs/**"],
+    freed: ["eng let go of src/**"],
+    exited: ["eng"],
+    joined: ["rev"],
+    left: [],
+  });
+  assert.equal(L.changesSince(null, now), null, "a first visit has nothing to compare");
+  assert.equal(L.changesSince(L.viewOf(now), now).cues, 0);
+  assert.equal(L.changeCount(L.changesSince(seen, now)), 9);
+  assert.deepEqual(L.changesSince({ seq: 9, tasks: {}, leases: [], players: { old: "idle" } }, { ...now, members: [] }).left, ["old"]);
+});
+
+test("each machine and ensemble keeps its own last view", () => {
+  assert.equal(L.viewKey(null, "abc"), "maestro.view@/abc");
+  assert.equal(L.viewKey("vps", "abc"), "maestro.view@vps/abc");
+});
+
+test("the full view is shown only when its tab is the shown tab of the shown space", () => {
+  const panes = [{ pane: "p1", mod: "maestro", tab: "tb2" }, { pane: "p2", terminal: "t1", tab: "tb1" }];
+  const spaces = (activeTab, activeSpace = true) => [{ active: activeSpace, tabs: [{ id: "tb1", active: activeTab === "tb1" }, { id: "tb2", active: activeTab === "tb2" }] }];
+  assert.equal(L.fullTab(panes, "maestro"), "tb2");
+  assert.equal(L.fullTab(panes, "other"), null);
+  assert.equal(L.tabShown("tb2", spaces("tb2"), true), true);
+  assert.equal(L.tabShown("tb2", spaces("tb1"), true), false);
+  assert.equal(L.tabShown("tb2", spaces("tb2", false), true), false);
+  assert.equal(L.tabShown("tb2", spaces("tb2"), false), false);
+  assert.equal(L.tabShown(null, spaces("tb2"), true), false);
+});

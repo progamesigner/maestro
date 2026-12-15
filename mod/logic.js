@@ -505,3 +505,80 @@ export function validateSnapshot(s) {
   }
   return bad;
 }
+
+// ---- full view ----
+
+export const TABS = ["overview", "cues", "players", "tasks", "leases", "stage"];
+
+export function tabLabel(key, snap) {
+  const word = key[0].toUpperCase() + key.slice(1);
+  if (!snap) return word;
+  const tasks = snap.tasks ?? [];
+  const n = {
+    cues: snap.last_seq,
+    players: snap.members?.length,
+    tasks: tasks.length ? `${tasks.filter((t) => t.state === "done").length}/${tasks.length}` : null, // done of all
+    leases: snap.leases?.length,
+  }[key];
+  return n ? `${word} ${n}` : word;
+}
+
+// Keys 1 to 6 pick a tab.
+export function tabForKey(key) {
+  return TABS[Number(key) - 1] ?? null;
+}
+
+// The strip's item: the one held (hovered or selected) while it still needs you, else the
+// oldest of the most urgent kind. needs_you comes sorted by kind; unknown times count as newest.
+export function needsHead(needs, held = null) {
+  if (!needs?.length) return null;
+  const keep = held && needs.find((n) => needKey(n) === held);
+  if (keep) return keep;
+  const first = needs.filter((n) => n.type === needs[0].type);
+  const at = (n) => needSince(n) ?? Infinity;
+  return first.reduce((a, b) => (at(b) < at(a) ? b : a));
+}
+
+export function viewKey(hub, crew) {
+  return `maestro.view@${hub ?? ""}/${crew}`;
+}
+
+// What a later visit compares against: two views, not the events between them.
+export function viewOf(snap) {
+  return {
+    seq: snap.last_seq ?? 0,
+    tasks: Object.fromEntries((snap.tasks ?? []).map((t) => [t.id, t.state])),
+    leases: (snap.leases ?? []).map((l) => `${l.member} ${l.glob}`),
+    players: Object.fromEntries((snap.members ?? []).map((m) => [m.name, m.status])),
+  };
+}
+
+export function changesSince(seen, snap) {
+  if (!seen) return null;
+  const now = viewOf(snap);
+  const lease = (k, verb) => { const i = k.indexOf(" "); return `${k.slice(0, i)} ${verb} ${k.slice(i + 1)}`; };
+  const was = seen.players ?? {};
+  return {
+    cues: Math.max(0, now.seq - (seen.seq ?? 0)),
+    done: (snap.tasks ?? []).filter((t) => t.state === "done" && seen.tasks?.[t.id] !== "done").map((t) => `#${t.id} ${t.title}`),
+    held: now.leases.filter((k) => !(seen.leases ?? []).includes(k)).map((k) => lease(k, "holds")),
+    freed: (seen.leases ?? []).filter((k) => !now.leases.includes(k)).map((k) => lease(k, "let go of")),
+    exited: Object.keys(now.players).filter((n) => now.players[n] === "gone" && n in was && was[n] !== "gone"),
+    joined: Object.keys(now.players).filter((n) => !(n in was)),
+    left: Object.keys(was).filter((n) => !(n in now.players)),
+  };
+}
+
+export function changeCount(c) {
+  return c ? c.cues + c.done.length + c.held.length + c.freed.length + c.exited.length + c.joined.length + c.left.length : 0;
+}
+
+// The tab that holds the full view: layout blocks and overlays are not panes, so a pane is a tab.
+export function fullTab(panes, mod) {
+  return (panes ?? []).find((p) => p.mod === mod)?.tab ?? null;
+}
+
+export function tabShown(tab, spaces, windowVisible) {
+  if (!tab || windowVisible === false) return false;
+  return (spaces ?? []).some((s) => s.active && s.tabs.some((t) => t.id === tab && t.active));
+}
