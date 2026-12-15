@@ -674,3 +674,34 @@ test("an edge bends around the seats between its ends and leaves each seat at it
   const back = L.edgeCurve(at.you, at.engineer, others);
   assert.ok((c.cx - (c.sx + c.ex) / 2) * (back.cx - (back.sx + back.ex) / 2) <= 0 || c.cx !== back.cx, "the two directions bend apart");
 });
+
+test("cue history splits the log into equal time buckets and counts each one", () => {
+  const t0 = Date.parse("2026-12-15T10:00:00Z");
+  const at = (min) => new Date(t0 + min * 60000).toISOString();
+  const posts = [0, 1, 2, 30, 59, 60].map((m, i) => ({ seq: i + 1, at: at(m) }));
+  const h = L.historyBuckets(posts, 6);
+  assert.equal(h.start, t0);
+  assert.equal(h.end, t0 + 60 * 60000);
+  assert.deepEqual(h.buckets.map((b) => b.count), [3, 0, 0, 1, 0, 2], "the last cue falls in the last bucket");
+  assert.deepEqual(h.buckets.map((b) => b.seqs), [[1, 2, 3], [], [], [4], [], [5, 6]]);
+  assert.equal(h.buckets[0].from, t0);
+  assert.equal(h.buckets[5].to, t0 + 60 * 60000);
+  assert.equal(L.historyBuckets([], 6), null);
+  const one = L.historyBuckets([{ seq: 1, at: at(5) }], 4);
+  assert.deepEqual(one.buckets.map((b) => b.count), [1, 0, 0, 0], "a single cue still gets a span");
+});
+
+test("history shows the cues up to a moment, and the next cue after it", () => {
+  const t0 = Date.parse("2026-12-15T10:00:00Z");
+  const posts = [0, 5, 10].map((m, i) => ({ seq: i + 1, at: new Date(t0 + m * 60000).toISOString() }));
+  assert.deepEqual(L.postsUpTo(posts, t0 + 5 * 60000).map((p) => p.seq), [1, 2]);
+  assert.equal(L.nextCueAfter(posts, t0 + 5 * 60000)?.seq, 3);
+  assert.equal(L.nextCueAfter(posts, t0 + 10 * 60000), null);
+  assert.equal(L.nextCueAfter(posts, t0 - 1)?.seq, 1);
+});
+
+test("history seats everyone who cued, players who left included, but never you or @all", () => {
+  const members = [{ name: "pm" }, { name: "api" }];
+  const posts = [{ from: "old", to: ["pm"] }, { from: "you", to: ["all"] }, { from: "pm", to: ["gone", "api"] }];
+  assert.deepEqual(L.historySeats(members, posts), ["pm", "api", "old", "gone"]);
+});

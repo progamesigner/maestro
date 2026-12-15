@@ -362,6 +362,8 @@ export default class MaestroPanel extends View {
       this.order = { needs: null, crew: null };
       this.hovered = { needs: new Set(), crew: new Set() };
       this.leftAt = { needs: 0, crew: 0 };
+      this.hist = null;
+      this.histFor = null;
       if (this.composer.value()) this.composer.set_value(L.draftForNewCrew(this.composer.value()));
     }
     const known = new Set(this.posts.map((p) => p.seq));
@@ -709,6 +711,7 @@ export default class MaestroPanel extends View {
     } else if (k === "r") this.reply(cx);
     else if (k === "escape") {
       if (this.drawer) this.drawer = null;
+      else if (this.hist && this.tab === "stage") this.closeHistory(cx);
       else this.sel = null;
     } else return;
     cx.stop_propagation();
@@ -1500,29 +1503,145 @@ export default class MaestroPanel extends View {
   launchFlights(cx) {
     const posts = this.snap?.posts ?? [];
     const last = posts.length ? posts[posts.length - 1].seq : 0;
-    const live = this.full && this.tab === "stage" && this.motion === "full" && this.shown();
+    const live = this.full && this.tab === "stage" && !this.hist && this.motion === "full" && this.shown();
     const fresh = live ? L.flightsFor(this.flightSeen, posts) : [];
     this.flightSeen = live ? last : null;
+    this.fly(fresh, cx);
+  }
+
+  fly(fresh, cx, ms = 600) {
     if (!fresh.length) return;
-    const born = fresh.map((f) => ({ ...f, id: `fl-${f.seq}-${f.from}-${f.to}`, phase: 0 }));
+    const born = fresh.map((f) => ({ ...f, id: `fl-${f.seq}-${f.from}-${f.to}`, phase: 0, ms }));
     this.flights.push(...born);
     // Drawn once at the sender, then sent: the native transition carries the dot to the recipient.
     cx.timer.after(40, (cx) => { for (const f of born) f.phase = 1; cx.notify(); });
-    cx.timer.after(900, (cx) => { this.flights = this.flights.filter((f) => !born.includes(f)); cx.notify(); });
+    cx.timer.after(ms + 300, (cx) => { this.flights = this.flights.filter((f) => !born.includes(f)); cx.notify(); });
+  }
+
+  // Cue history replays cues and arrows only: the snapshot keeps no past statuses.
+  openHistory(cx) {
+    const last = this.posts.length ? Date.parse(this.posts[this.posts.length - 1].at) : Date.now();
+    this.hist = { at: last, playing: false, speed: 1, bucket: null, run: 0 };
+    this.flights = [];
+    if (this.histFor !== this.shownCrew) {
+      // The whole log once; the snapshot and its --since gap fill keep it current after that.
+      this.histFor = this.shownCrew;
+      this.histLoading = true;
+      this.readLog(["-n", "0"], cx, () => { this.histLoading = false; });
+    }
+    cx.notify();
+  }
+
+  closeHistory(cx) {
+    this.hist = null;
+    this.flights = [];
+    this.flightSeen = null; // back to live without flying what the replay skipped
+    cx.notify();
+  }
+
+  // Moves the replay to a moment: stops playback unless `keep`.
+  seek(at, cx, { bucket = null, keep = false } = {}) {
+    if (!this.hist) return;
+    this.hist.at = at;
+    this.hist.bucket = bucket;
+    if (!keep) this.hist.playing = false;
+    cx.notify();
+  }
+
+  play(cx) {
+    const h = this.hist;
+    if (!h) return;
+    if (h.playing) { h.playing = false; return cx.notify(); }
+    if (!L.nextCueAfter(this.posts, h.at)) h.at = Date.parse(this.posts[0]?.at) - 1; // from the start again
+    h.playing = true;
+    h.bucket = null;
+    const run = ++h.run;
+    const step = (cx) => {
+      if (this.hist !== h || !h.playing || h.run !== run) return;
+      if (!this.shown() || this.tab !== "stage") { h.playing = false; return cx.notify(); }
+      const next = L.nextCueAfter(this.posts, h.at);
+      if (!next) { h.playing = false; return cx.notify(); }
+      h.at = Date.parse(next.at);
+      if (this.motion === "full") this.fly(L.flightsFor(next.seq - 1, [next]), cx, Math.max(250, Math.min(600, 1000 / h.speed)));
+      cx.notify();
+      cx.timer.after(1000 / h.speed, step);
+    };
+    step(cx);
+  }
+
+  historyBar(t) {
+    const h = this.hist;
+    const posts = this.posts;
+    const b = L.historyBuckets(posts, 60);
+    const clock = (ms) => new Date(ms).toTimeString().slice(0, 5);
+    const prev = [...posts].reverse().find((p) => Date.parse(p.at) < h.at);
+    const next = L.nextCueAfter(posts, h.at);
+    const controls = h_flex().gap(6).items_center()
+      .child(this.btn(t, "hist-play", h.playing ? "Pause" : "Play", (cx) => this.play(cx), { solid: true, h: 24 }))
+      .child(this.btn(t, "hist-prev", "◀ Cue", (cx) => prev && this.seek(Date.parse(prev.at), cx), { always: true, h: 24, tip: "Previous cue" }))
+      .child(this.btn(t, "hist-next", "Cue ▶", (cx) => next && this.seek(Date.parse(next.at), cx), { always: true, h: 24, tip: "Next cue" }))
+      .child(this.chips(t, "hist-speed", ["1", "4", "16"], String(h.speed), (v) => { h.speed = Number(v); }, (v) => `${v}×`))
+      .child(div().flex_1())
+      .child(div().text_size(12).text_color(t.muted).child(this.histLoading ? "Reading the whole log…" : `${L.postsUpTo(posts, h.at).length} of ${posts.length} cues · ${clock(h.at)}`))
+      .child(this.btn(t, "hist-live", "Back to live", (cx) => this.closeHistory(cx), { always: true, h: 24 }));
+    if (!b) return v_flex().flex_none().p(10).gap(8).border_t(1).border_color(t.border).child(controls)
+      .child(div().text_size(12).text_color(t.dim).child("No cues yet."));
+    const top = Math.max(...b.buckets.map((x) => x.count), 1);
+    const pos = Math.max(0, Math.min(1, (h.at - b.start) / (b.end - b.start)));
+    const bars = h_flex().relative().h(44).items_end().gap(1)
+      .children(b.buckets.map((x, i) => div().id(`hb-${i}`).flex_1().h_full().flex().items_end().cursor_pointer()
+        .tooltip(`${clock(x.from)}–${clock(x.to)} · ${x.count} cue${x.count === 1 ? "" : "s"}`)
+        .on_click((_e, cx) => this.seek(x.to, cx, { bucket: i }))
+        .child(div().w_full().h(x.count ? Math.max(3, Math.round((40 * x.count) / top)) : 1).rounded(1)
+          .bg(h.bucket === i ? t.accent : x.to <= h.at ? t.muted : t.border))))
+      .child(div().absolute().top(0).bottom(0).left(`${pos * 100}%`).w(2).bg(t.accent));
+    return v_flex().flex_none().px(12).py(8).gap(6).border_t(1).border_color(t.border)
+      .child(controls)
+      .child(bars)
+      .child(h_flex().text_size(11).text_color(t.dim).child(div().child(clock(b.start))).child(div().flex_1()).child(div().child(clock(b.end))));
+  }
+
+  // The cues of the bucket picked on the timeline; a click moves the replay to that cue.
+  bucketView(t) {
+    const h = this.hist;
+    const b = L.historyBuckets(this.posts, 60)?.buckets[h.bucket];
+    if (!b) return null;
+    const bySeq = new Map(this.posts.map((p) => [p.seq, p]));
+    const clock = (ms) => new Date(ms).toTimeString().slice(0, 5);
+    return v_flex().w(380).h_full().flex_none().border_l(1).border_color(t.border)
+      .child(div().flex_none().px(12).pt(10).pb(6).text_size(10.5).font_semibold().text_color(t.dim)
+        .child(`${clock(b.from)}–${clock(b.to)} · ${b.count} CUE${b.count === 1 ? "" : "S"}`))
+      .child(v_flex().id("bucket-cues").flex_1().min_h(0).overflow_y_scrollbar()
+        .children(b.count ? b.seqs.map((q) => bySeq.get(q)).filter(Boolean).map((p) => v_flex().id(`hc-${p.seq}`).px(12).py(5).gap(1).cursor_pointer()
+          .hover((st) => st.bg(t.hover)).on_click((_e, cx) => this.seek(Date.parse(p.at), cx, { bucket: h.bucket }))
+          .child(h_flex().gap(5).text_size(11.5)
+            .child(div().text_color(t.dim).child(clock(Date.parse(p.at))))
+            .child(div().font_semibold().text_color(t.foreground).child(p.from))
+            .child(div().text_color(t.dim).child("→"))
+            .child(div().min_w(0).truncate().text_color(t.muted).child((p.to ?? []).join(", ")))
+            .child(div().flex_1())
+            .child(div().text_color(t.dim).child(`#${p.seq}`)))
+          .child(div().min_w(0).truncate().text_size(12).text_color(Date.parse(p.at) <= h.at ? t.foreground : t.dim).child(L.clean(p.text ?? "").replace(/\s+/g, " "))))
+          : [div().px(12).text_size(12).text_color(t.dim).child("No cues in this span.")]));
   }
 
   stageView(t) {
     const s = this.snap;
     // Drawn means shown: cues after this one fly, even if they arrive with the next refresh.
     if (this.flightSeen == null && this.motion === "full") this.flightSeen = s.posts.length ? s.posts[s.posts.length - 1].seq : 0;
-    const rows = this.stable("crew", s.members, (m) => m.name); // seats keep their places while hovered
+    const hist = this.hist;
+    const rows = hist
+      ? L.historySeats(s.members, this.posts).map((key) => ({ key, item: null, past: true, member: this.member(key) }))
+      : this.stable("crew", s.members, (m) => m.name); // seats keep their places while hovered
     const lead = s.crew.lead;
     const W = this.stageW || 900, H = this.stageH || 560;
     const at = L.seatLayout(rows.map((r) => r.key), lead, W, H);
     const players = rows.filter((r) => r.key !== lead).length;
     const selName = this.sel?.kind === "member" ? this.sel.key : null;
-    const all = L.stageEdges(s);
-    const edges = players < 8 ? all : selName ? L.stageEdges(s, { only: selName }) : all.filter((e) => e.blocked);
+    const src = hist ? { needs_you: [], posts: L.postsUpTo(this.posts, hist.at) } : s;
+    const now = hist ? hist.at : Date.now();
+    const all = L.stageEdges(src, { now });
+    const edges = players < 8 ? all : selName ? L.stageEdges(src, { now, only: selName }) : all.filter((e) => e.blocked);
     const z = herdr.settings?.()?.zoom ?? 1; // elements scale with zoom, paint_path takes raw pixels
     const full = this.motion === "full", still = this.motion === "off";
     const kids = [];
@@ -1562,6 +1681,18 @@ export default class MaestroPanel extends View {
     for (const r of rows) {
       const m = r.item, p = at[r.key];
       if (!p) continue;
+      if (r.past) {
+        const sel = selName === r.key;
+        kids.push(seat(r.key, p, v_flex().size_full().px(8).py(6).gap(1).rounded(10).cursor_pointer()
+          .bg(sel ? t.selected : t.raised).border(1).border_color(sel ? t.accent : t.border)
+          .when(!r.member, (el) => el.border_dashed())
+          .child(h_flex().gap(5).items_center()
+            .child(div().min_w(0).truncate().text_size(12.5).font_semibold().text_color(r.member ? t.foreground : t.dim).child(r.key))
+            .when(r.key === lead, (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).child("♪"))))
+          .child(div().text_size(11.5).text_color(t.dim).child(r.member ? (r.key === lead ? "conductor" : "player") : "no longer here")),
+          (el) => el.on_click((_e, cx) => { this.select(sel ? null : { kind: "member", key: r.key }); cx.notify(); })));
+        continue;
+      }
       if (!m) {
         kids.push(seat(r.key, p, v_flex().size_full().items_center().justify_center().rounded(10).border(1).border_color(t.border).border_dashed()
           .text_size(11.5).text_color(t.dim).child(`${r.key} left`), (el) => el.on_hover((h) => this.rowHover("crew", r.key, h))));
@@ -1583,7 +1714,7 @@ export default class MaestroPanel extends View {
         .when(m.undelivered > 0, (x) => x.child(div().absolute().top(-7).right(-7).px(5).rounded(8).bg(t.surface ?? t.background).border(1).border_color(t.border)
           .text_size(10.5).text_color(t.muted).tooltip(`${m.undelivered} cue${m.undelivered > 1 ? "s" : ""} queued`).child(`${m.undelivered} queued`)))));
     }
-    const asks = s.needs_you.length;
+    const asks = hist ? 0 : s.needs_you.length;
     kids.push(seat("you", at.you, v_flex().size_full().items_center().justify_center().rounded(10).border(1).border_color(asks ? t.blocked : t.border)
       .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child("You"))
       .child(div().text_size(11).text_color(asks ? t.blocked : t.dim).child(asks ? `${asks} need${asks > 1 ? "" : "s"} you` : "nothing waiting")), (el) => el));
@@ -1592,8 +1723,8 @@ export default class MaestroPanel extends View {
       if (!a || !b) continue;
       const p = f.phase ? b : a;
       kids.push(div().id(f.id).absolute().left(p.x - 4).top(p.y - 4).size(8).rounded(4).bg(t.accent).opacity(f.phase ? 0 : 1)
-        .transition("left", { duration: 600, easing: "ease-out" }).transition("top", { duration: 600, easing: "ease-out" })
-        .transition("opacity", { duration: 200, delay: 500 }));
+        .transition("left", { duration: f.ms, easing: "ease-out" }).transition("top", { duration: f.ms, easing: "ease-out" })
+        .transition("opacity", { duration: 200, delay: f.ms - 100 }));
     }
     const stage = div().id("stage").relative().flex_1().min_w(0).h_full().overflow_hidden()
       .on_size_change((size, cx) => {
@@ -1604,10 +1735,14 @@ export default class MaestroPanel extends View {
       })
       .children(s.members.length ? kids : [div().p(14).text_size(12.5).text_color(t.dim).child("No players yet. Add one from Players.")])
       .child(div().absolute().left(12).top(10).text_size(11).text_color(t.dim)
-        .child(players >= 8 ? (selName ? `Cues to and from ${selName}, last 30 minutes` : "Select a seat to see its cues") : "Cues in the last 30 minutes"));
-    return h_flex().flex_1().min_h(0)
-      .child(stage)
-      .when(!!selName && !!this.member(selName), (el) => el.child(v_flex().w(440).h_full().flex_none().border_l(1).border_color(t.border).child(this.inspectorView(t))));
+        .child(`${hist ? `History at ${new Date(hist.at).toTimeString().slice(0, 5)}, statuses hidden · ` : ""}${players >= 8 ? (selName ? `cues to and from ${selName}, 30 minutes before` : "select a seat to see its cues") : hist ? "cues in the 30 minutes before" : "Cues in the last 30 minutes"}`))
+      .when(!hist, (el) => el.child(div().absolute().right(12).top(8)
+        .child(this.btn(t, "stage-history", "History", (cx) => this.openHistory(cx), { always: true, h: 22, tip: "Replay the cues" }))));
+    const side = hist ? (hist.bucket != null ? this.bucketView(t) : null)
+      : selName && this.member(selName) ? v_flex().w(440).h_full().flex_none().border_l(1).border_color(t.border).child(this.inspectorView(t)) : null;
+    return v_flex().flex_1().min_h(0)
+      .child(h_flex().flex_1().min_h(0).child(stage).when(!!side, (el) => el.child(side)))
+      .when(!!hist, (el) => el.child(this.historyBar(t)));
   }
 
   // One card per player; the selected card's terminal, task, leases and diff show in the inspector.

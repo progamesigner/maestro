@@ -818,3 +818,45 @@ export function edgeCurve(a, b, others) {
   const w0 = (1 - t0) * (1 - t1), w1 = (1 - t0) * t1 + t0 * (1 - t1), w2 = t0 * t1;
   return { sx: s.x, sy: s.y, cx: w0 * a.x + w1 * c.x + w2 * b.x, cy: w0 * a.y + w1 * c.y + w2 * b.y, ex: e.x, ey: e.y };
 }
+
+// ---- cue history ----
+
+// The log cut into n equal spans of time, each with its cues; the last cue lands in the last span.
+export function historyBuckets(posts, n = 48) {
+  const times = posts.map((p) => Date.parse(p.at)).filter(Number.isFinite);
+  if (!times.length) return null;
+  const start = Math.min(...times);
+  const end = Math.max(Math.max(...times), start + 60000); // a lone cue still spans a minute
+  const size = (end - start) / n;
+  const buckets = Array.from({ length: n }, (_, i) => ({ from: start + i * size, to: i === n - 1 ? end : start + (i + 1) * size, count: 0, seqs: [] }));
+  for (const p of posts) {
+    const t = Date.parse(p.at);
+    if (!Number.isFinite(t)) continue;
+    const b = buckets[Math.min(n - 1, Math.floor((t - start) / size))];
+    b.count++;
+    b.seqs.push(p.seq);
+  }
+  return { start, end, size, buckets };
+}
+
+export function postsUpTo(posts, t) {
+  return posts.filter((p) => Date.parse(p.at) <= t);
+}
+
+export function nextCueAfter(posts, t) {
+  return posts.find((p) => Date.parse(p.at) > t) ?? null;
+}
+
+// Seats for a replay: today's players first, then anyone else who sent or got a cue.
+export function historySeats(members, posts) {
+  const names = members.map((m) => m.name);
+  const seen = new Set(names);
+  for (const p of posts) {
+    for (const n of [p.from, ...(p.to ?? [])]) {
+      if (!n || n === "you" || n === "all" || seen.has(n)) continue;
+      seen.add(n);
+      names.push(n);
+    }
+  }
+  return names;
+}
