@@ -44,7 +44,7 @@ export default class MaestroPanel extends View {
     this.notice = null;
     this.busy = false;
     this.gen = 0;
-    this.ensembleId = hostProps()?.ensemble ?? hostProps()?.ensemble ?? null;
+    this.ensembleId = hostProps()?.ensemble ?? null;
     this.batonPath = null;
     this.hubChoice = hostProps()?.hub ?? localStorage.getItem("maestro.hub"); // null: follow the shown space
     this.hub = L.pickHub(this.hubChoice, herdr.spaces?.()); // null: this computer
@@ -75,6 +75,9 @@ export default class MaestroPanel extends View {
     this.needsScroll = ScrollHandle.new();
     this.cueScroll = VirtualListScrollHandle.new();
 
+    this.peeks = new Map();
+    this.peekWant = new Set();
+    this.replyIn = this.input("Reply", cx => this.sendReply(cx));
     this.composer = this.input("@name cue, Enter to send", (cx) => this.send(cx));
     this.titleIn = this.input("Title, e.g. Checkout revamp", (cx) => this.startEnsemble(cx));
     this.goalIn = this.input("Goal: what the ensemble should get done", (cx) => this.startEnsemble(cx));
@@ -369,7 +372,9 @@ export default class MaestroPanel extends View {
       this.unseen = 0;
       this.scrollToEnd = true;
       this.diff = null;
-      this.peeked = null;
+      this.peeks.clear();
+      this.replyTo = null;
+      this.focusMode = false;
       this.order = { needs: null, ensemble: null };
       this.hovered = { needs: new Set(), ensemble: new Set() };
       this.leftAt = { needs: 0, ensemble: 0 };
@@ -521,10 +526,25 @@ export default class MaestroPanel extends View {
     });
   }
 
+  sendReply(cx) {
+    const n = this.replyTo;
+    if (!n) return;
+    const args = L.replyArgs(this.shownEnsemble, n.from, this.replyIn.value());
+    if (!args) return;
+    this.act([args], cx, () => {
+      if (this.replyTo !== n) return;
+      this.replyTo = this.sel = null;
+      this.handle.focus();
+    });
+  }
+
   doNeed(n, cx) {
     const a = L.needAction(n, this.snap.players, this.snap.tasks);
     if (a.act === "open") this.openTerminal(n.player);
-    else if (a.act === "reply") this.compose(n.from, cx);
+    else if (a.act === "reply") {
+      if (this.selectedNeed()?.seq === n.seq) this.replyIn.focus();
+      else this.compose(n.from, cx);
+    }
     else if (a.act === "give") {
       this.act([this.ensembleArgs(["task", "give"], ["--", String(a.task.id), n.player])], cx, null, (r) => {
         if (!L.lacksTaskGive(r)) return false;
@@ -554,6 +574,11 @@ export default class MaestroPanel extends View {
   select(sel) {
     const was = this.selectedWho();
     this.sel = sel;
+    const n = this.selectedNeed();
+    if (n?.type === "post" && this.replyTo?.seq !== n.seq) {
+      this.replyTo = n;
+      this.replyIn.set_value(`@${n.from} `);
+    }
     const now = this.selectedWho(sel);
     if (now !== was) {
       this.confirmKill = null;
@@ -693,7 +718,7 @@ export default class MaestroPanel extends View {
     // Keys typed into a field reach this handler too; only Escape is ours then.
     if (!this.handle.is_focused()) {
       if (e.key === "escape") {
-        for (const s of [this.composer, this.titleIn, this.goalIn, this.roleIn, this.nameIn, this.taskIn, this.batonIn]) s.blur();
+        for (const s of [this.replyIn, this.composer, this.titleIn, this.goalIn, this.roleIn, this.nameIn, this.taskIn, this.batonIn]) s.blur();
         this.handle.focus();
         cx.stop_propagation();
         cx.notify();
@@ -702,7 +727,9 @@ export default class MaestroPanel extends View {
     }
     if (e.modifiers?.control || e.modifiers?.platform || e.modifiers?.alt) return;
     const k = e.key;
-    if (e.key_char === "?") this.drawer = this.drawer === "help" ? null : "help";
+    if (k === "f" && this.snap?.needs_you.length) this.openFocus(cx);
+    else if (k === "escape" && this.focusMode) this.focusMode = false;
+    else if (e.key_char === "?") this.drawer = this.drawer === "help" ? null : "help";
     else if (this.full && L.tabForKey(k)) this.showTab(L.tabForKey(k));
     else if (k === "/") { if (this.full && this.tab !== "cues") this.showTab("cues"); this.composer.focus(); }
     else if (k === "j" || k === "down" || (k === "right" && this.full && this.tab === "stage")) this.move(1);
@@ -725,7 +752,7 @@ export default class MaestroPanel extends View {
 
   reply(cx) {
     const n = this.selectedNeed();
-    if (n?.type === "post") return this.compose(n.from, cx);
+    if (n?.type === "post") return this.doNeed(n, cx);
     if (this.sel?.kind === "post") {
       const p = this.posts.find((x) => x.seq === this.sel.key);
       if (p) return this.compose(p.from === this.snap.me ? (p.to[0] ?? "all") : p.from, cx);
@@ -965,34 +992,68 @@ export default class MaestroPanel extends View {
     return rows;
   }
 
+  openFocus(cx) {
+    this.focusMode = true;
+    this.handle.focus();
+    cx.notify();
+  }
+
+  focusView(t) {
+    return v_flex().flex_1().child(this.needsView(t, false));
+  }
+
   needsView(t, narrow) {
-    const s = this.snap;
-    const rows = this.stable("needs", s.needs_you, L.needKey);
-    const count = s.needs_you.length;
+    const needs = this.snap.needs_you;
+    const rows = this.stable("needs", needs, L.needKey);
+    const count = needs.length;
     const list = v_flex().id("needs-list").track_scroll(this.needsScroll).overflow_y_scrollbar()
-      .when(narrow, (el) => el.max_h(ROW * 5 + 2))
-      .children(rows.map((r) => this.needRow(t, r)));
+      .max_h(narrow ? 302 : 390).children(rows.map(r => this.needRow(t, r)));
+    const focus = count ? this.btn(t, "focus-needs", this.focusMode ? "Exit Esc" : "Focus ▸ F", cx => {
+      if (!this.focusMode) return this.openFocus(cx);
+      this.focusMode = false;
+      cx.notify();
+    }, { h: 20 }) : null;
     return v_flex().flex_none()
-      .child(this.section(t, "sec-needs", count ? `NEEDS YOU (${count})` : "NEEDS YOU"))
+      .child(this.section(t, "sec-needs", count ? `NEEDS YOU (${count})` : "NEEDS YOU", focus))
       .child(count || rows.length ? list : div().px(10).pb(6).text_size(12).text_color(t.dim).child("Nothing needs you right now."));
+  }
+
+  promptBox(t, m, fallback) {
+    const lines = L.promptRows(this.terminalLines(m));
+    return v_flex().rounded(6).p(8).bg("#171c25").text_color("#e3e9f2")
+      .font_family("JetBrains Mono").text_size(11.5)
+      .children((lines.length ? lines : [fallback || "Reading screen…"]).map(line => div().truncate().child(line || " ")));
   }
 
   needRow(t, r) {
     const n = r.item;
-    if (!n) return h_flex().id(`need-${r.key}`).on_hover((h) => this.rowHover("needs", r.key, h)).h(ROW).px(10).items_center().text_size(12).text_color(t.dim).child("✓ resolved");
+    const row = v_flex().flex_none().id(`need-${r.key}`).px(10).py(6).gap(4)
+      .on_hover(h => this.rowHover("needs", r.key, h));
+    if (!n) return row.text_size(12).text_color(t.dim).child("✓ resolved");
     const sel = this.sel?.kind === "need" && this.sel.key === r.key;
+    const m = this.player(n.player);
     const a = L.needAction(n, this.snap.players, this.snap.tasks);
     const wait = L.needWait(n);
-    const sym = this.needMark(t, n);
-    return h_flex().id(`need-${r.key}`).on_hover((h) => this.rowHover("needs", r.key, h)).h(ROW).px(10).gap(6).items_center().cursor_pointer()
-      .bg(sel ? t.selected : t.surface ?? t.background).hover((st) => st.bg(sel ? t.selected : t.hover))
-      .on_click((_e, cx) => { this.select({ kind: "need", key: r.key }); this.handle.focus(); this.doNeed(n, cx); })
-      .child(sym)
-      .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(L.needText(n, Date.now(), this.snap.tasks)))
-      .child(h_flex().flex_none().gap(4).items_center()
-        .when(!!wait, (el) => el.child(div().mr(4).text_size(11).text_color(n.type === "blocked" ? t.blocked : t.dim).child(wait)))
-        .child(div().text_size(11.5).text_color(t.muted).child(a.label))
-        .child(div().px(4).rounded(3).border(1).border_color(t.border).text_size(10.5).text_color(t.dim).child(a.hint)));
+    const blocked = n.type === "blocked";
+    const task = L.needTask(m, this.snap.tasks);
+    const title = n.type === "idle" ? `${n.player} is resting` : L.needText(n);
+    const run = cx => {
+      this.select({ kind: "need", key: r.key });
+      this.handle.focus();
+      this.doNeed(n, cx);
+    };
+    const action = this.btn(t, `act-${r.key}`, `${a.label} ${a.hint}`, run, { size: 11, h: 21, solid: blocked });
+    return row.bg(sel ? t.selected : t.surface ?? t.background).border_b(1).border_color(t.border)
+      .child(h_flex().gap(5).items_center().cursor_pointer().on_click((_e, cx) => run(cx))
+        .child(this.needMark(t, n))
+        .child(div().flex_1().min_w(0).truncate().text_size(12.5).tooltip(title).child(title))
+        .when(!!wait, el => el.child(div().text_size(11).text_color(t.muted).child(wait))))
+      .when(blocked, el => el.child(this.promptBox(t, m, n.msg)))
+      .child(h_flex().gap(5).items_center()
+        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.muted)
+          .child(blocked ? task : a.task?.title ?? ""))
+        .child(action))
+      .when(sel && n.type === "post", el => el.child(this.field(t, this.replyIn, true)));
   }
 
   ensembleView(t, narrow) {
@@ -1192,8 +1253,9 @@ export default class MaestroPanel extends View {
   }
 
   refreshPeek(cx) {
-    const name = this.peekWant;
-    if (!L.shouldPeek({ want: name, visible: this.full ? this.shown() : appWindow()?.visible, peeking: this.peeking, peeked: this.peeked })) return;
+    const name = [...this.peekWant].sort((a, b) => (this.peeks.get(a)?.at ?? 0) - (this.peeks.get(b)?.at ?? 0))[0];
+    if (!L.shouldPeek({ want: name, visible: this.full ? this.shown() : appWindow()?.visible, peeking: this.peeking, peeked: this.peeks.get(name) })) return;
+    const id = this.shownEnsemble, terminal = this.player(name)?.terminal;
     this.peeking = true;
     cx.spawn(async (cx) => {
       let lines = null;
@@ -1202,9 +1264,20 @@ export default class MaestroPanel extends View {
         if (r.code === 0) lines = L.peekLines(r.stdout);
       } catch {}
       this.peeking = false;
-      this.peeked = { name, lines, at: Date.now() };
+      if (id === this.shownEnsemble && terminal === this.player(name)?.terminal)
+        this.peeks.set(name, { name, terminal, lines, at: Date.now() });
       cx.notify();
     });
+  }
+
+  terminalLines(m) {
+    if (!m?.terminal || m.status === "gone") return null;
+    this.previewing = true;
+    const rows = this.preview(this.addr(m.terminal));
+    if (rows) return rows;
+    this.peekWant.add(m.name);
+    const hit = this.peeks.get(m.name);
+    return hit?.terminal === m.terminal ? hit.lines : null;
   }
 
   preview(terminal) {
@@ -1233,11 +1306,7 @@ export default class MaestroPanel extends View {
     const leases = s.leases.filter((l) => l.player === m.name);
     const head = (label) => div().pt(4).text_size(10.5).font_semibold().text_color(t.dim).child(label);
     const live = m.terminal && m.status !== "gone";
-    const shown = live ? this.preview(this.addr(m.terminal)) : null;
-    // Not on screen here: baton peek reads the player's last lines instead, refreshed by the timer.
-    this.peekWant = live && !shown ? m.name : null;
-    const lines = shown ?? (this.peekWant && this.peeked?.name === m.name ? this.peeked.lines : null);
-    this.previewing = live;
+    const lines = this.terminalLines(m);
     // Long lines scroll sideways in the box; the box itself keeps the column's width.
     // A scroll container takes all the height it is offered, so size it to its lines (+ scrollbar).
     const mono = (id, text) => div().id(id).flex_none().w_full().min_w(0).h(String(text).split("\n").length * 15 + 22).p(6).rounded(5).bg(t.background).border(1).border_color(t.border)
@@ -1255,7 +1324,7 @@ export default class MaestroPanel extends View {
       .child(head("TERMINAL"))
       .child(lines?.length ? mono("preview", lines.join("\n"))
         : h_flex().gap(6).items_center().child(div().flex_1().min_w(0).text_size(12).text_color(t.dim)
-          .child(live ? (this.peeked?.name === m.name ? "Nothing to show yet. Peek to watch it live." : "Reading its screen…") : m.terminal ? "Its terminal ended. Revive starts it again." : "No terminal."))
+          .child(live ? (this.peeks.has(m.name) ? "Nothing to show yet. Peek to watch it live." : "Reading its screen…") : m.terminal ? "Its terminal ended. Revive starts it again." : "No terminal."))
           .when(!!live, (el) => el.child(this.btn(t, "peek", "Peek", () => run("terminal.peek", { terminal: this.addr(m.terminal) }), { always: true }))))
       .child(head("TASK"))
       .child(div().text_size(12.5).text_color(task ? t.foreground : t.dim).child(task ? `#${task.id} ${task.title} · ${task.state}` : "No task."))
@@ -1941,7 +2010,8 @@ export default class MaestroPanel extends View {
   fullView(t) {
     const narrow = this.width < L.NARROW;
     const s = this.snap;
-    this.peekWant = null;
+    this.peekWant = new Set();
+    this.previewing = false;
     this.ticking = false;
     this.rendered = { needs: [], ensemble: [] }; // navigation follows only the lists this tab draws
     let body;
@@ -1949,6 +2019,7 @@ export default class MaestroPanel extends View {
     else if (!s) body = div().p(14).text_size(12.5).text_color(t.dim).child("The view will fill in once baton answers.");
     else if (!s.ensemble && this.err) body = div().p(14).text_size(12.5).text_color(t.dim).child("The ensemble shows here again once baton answers.");
     else if (!s.ensemble) body = this.emptyView(t);
+    else if (this.focusMode) body = this.focusView(t);
     else body = v_flex().flex_1().min_h(0).child(this.tabBar(t, narrow)).child(this.strip(t)).child(this.tabBody(t, narrow));
     const drawer = s || ["menu", "settings", "help"].includes(this.drawer) ? this.drawerView(t) : null;
     return v_flex().id("maestro-root").size_full().bg(t.surface ?? t.background).text_color(t.foreground)
@@ -1974,7 +2045,8 @@ export default class MaestroPanel extends View {
     const narrow = this.width < L.NARROW;
     const s = this.snap;
     // Only an inspector drawn in this frame may ask for a peek; anything else stops the poll.
-    this.peekWant = null;
+    this.peekWant = new Set();
+    this.previewing = false;
     // Wide, forms open in the right column so the lists keep their place.
     const formOpen = ["add", "settings"].includes(this.drawer) && !narrow && !!s?.ensemble;
     let body;
@@ -1982,6 +2054,7 @@ export default class MaestroPanel extends View {
     else if (!s) body = div().p(14).text_size(12.5).text_color(t.dim).child("The panel will fill in once baton answers.");
     else if (!s.ensemble && this.err) body = div().p(14).text_size(12.5).text_color(t.dim).child("The ensemble shows here again once baton answers.");
     else if (!s.ensemble) body = this.emptyView(t);
+    else if (this.focusMode) body = this.focusView(t);
     else if (narrow) {
       body = v_flex().flex_1().min_h(0)
         .child(this.needsView(t, true))

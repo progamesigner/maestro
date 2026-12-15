@@ -94,7 +94,7 @@ export function needAction(n, players, tasks = []) {
   const m = players.find((x) => x.name === n.player);
   switch (n.type) {
     case "blocked":
-      return { act: "open", hint: "⏎", label: "Open" };
+      return { act: "open", hint: "⏎", label: "Open terminal" };
     case "post":
       return { act: "reply", hint: "r", label: "Reply" };
     case "idle": {
@@ -113,12 +113,28 @@ export function needSince(n) {
   return Number.isFinite(t) ? t : null;
 }
 
-// How long a need has waited, for the row: "waiting 12m". Idle rows say it in their own words.
+// How long a need has waited, for the row: "waiting 12m".
 export function needWait(n, now = Date.now()) {
   const t = needSince(n);
-  if (n.type === "idle" || t === null) return "";
+  if (n.since_ms === 0 || t === null) return "";
   const a = ago(t, now);
   return a ? `waiting ${a}` : "";
+}
+
+export function promptRows(lines) {
+  const rows = (lines ?? []).map(line => clean(line).replace(/\n/g, " ").trimEnd());
+  while (rows.length && !rows.at(-1)) rows.pop();
+  return rows.slice(-5);
+}
+
+export function needTask(player, tasks) {
+  const task = tasks.find(t => t.id === player?.task);
+  return task ? `task #${task.id} ${task.title}` : "";
+}
+
+export function replyArgs(ensemble, from, draft) {
+  const body = stripMentions(draft).trim();
+  return body ? cueArgs(ensemble, `@${from} ${body}`) : null;
 }
 
 export function needText(n, now = Date.now(), tasks = []) {

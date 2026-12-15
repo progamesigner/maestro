@@ -83,7 +83,7 @@ test("needs show how long they have waited", () => {
   const now = Date.parse("2026-12-13T11:00:00Z");
   assert.equal(L.needWait({ type: "blocked", player: "qa", since: "2026-12-13T10:48:00Z" }, now), "waiting 12m");
   assert.equal(L.needWait({ type: "post", seq: 3, from: "pm", since: "2026-12-13T09:00:00Z" }, now), "waiting 2h");
-  assert.equal(L.needWait({ type: "idle", player: "d", since: "2026-12-13T10:00:00Z" }, now), "", "idle rows say it in words");
+  assert.equal(L.needWait({ type: "idle", player: "d", since: "2026-12-13T10:00:00Z" }, now), "waiting 1h");
   assert.equal(L.needWait({ type: "error", player: "ops" }, now), "", "no since, no wait");
 });
 
@@ -780,4 +780,18 @@ test("lease bars clamp remaining time to the current renewal", () => {
   const l = { since: "2026-12-13T10:00:00Z", expires: "2026-12-13T11:00:00Z" };
   const start = Date.parse(l.since);
   assert.deepEqual([-1, 15, 60, 61].map(m => L.leaseShare(l, start + m * 60000)), [1, .75, 0, 0]);
+});
+
+test("need cards show five clean prompt rows, the assigned task and the wait", () => {
+  const n = { type: "idle", player: "qa", since_ms: 1000 };
+  assert.equal(L.needWait(n, 181000), "waiting 3m");
+  assert.equal(L.needWait({ ...n, since_ms: 0, since: "2026-01-01T00:00:00Z" }), "");
+  assert.deepEqual(L.promptRows(["old", "1", "2", "3", "4", "\x1b[31mrun\u202e?\x07", " "]), ["1", "2", "3", "4", "run?"]);
+  assert.equal(L.needTask({ task: 4 }, [{ id: 4, title: "Test the cart" }]), "task #4 Test the cart");
+  assert.equal(L.needAction({type:"blocked"}, []).label, "Open terminal");
+});
+
+test("an inline reply stays addressed to its post and ignores an empty reply", () => {
+  assert.deepEqual(L.replyArgs("aa", "pm", "@pm -yes"), ["cue", "--ensemble", "aa", "--", "@pm -yes"]);
+  assert.equal(L.replyArgs("aa", "pm", "@pm "), null);
 });

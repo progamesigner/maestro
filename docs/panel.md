@@ -21,12 +21,21 @@ Three rules follow:
 - **Every action is one step from where you look.** Selecting a player pre-fills the composer with `@name`. Jumping to a blocked agent's terminal is one click or Enter. You never type an ensemble id or a player's terminal address.
 - **Nothing moves under your cursor.** New posts append at the bottom of the board and do not scroll it while you are reading older ones; the "Needs you" list changes in place without reordering the item you are hovering.
 
+## Needs you cards
+
+Each card shows its wait from `since_ms` unless the timestamp is zero.
+Blocked cards show the last five cleaned terminal lines, the assigned task and
+**Open terminal ⏎**. When the terminal is outside the visible pane, the panel
+requests 14 lines from `baton peek` and trims the preview. Idle cards offer
+the oldest open task. Select a question to reply inline with Enter.
+**Focus ▸ F** opens the queue from the section header.
+
 ## Flows, fastest path first
 
 | You want to | Path |
 | --- | --- |
 | Unblock an agent | "Needs you" card → Enter (opens its terminal) |
-| Answer the conductor | "Needs you" post → `r` (composer gets `@pm `) → type → Enter |
+| Answer the conductor | "Needs you" post → `r` (reply field gets `@pm `) → type → Enter |
 | Give an idle agent work | Its "Needs you" row → Enter: "Give #N" hands it the oldest open task (`baton task give N NAME`); with none open, the task field opens → type → Enter |
 | Tell everyone something | `/` → `@all …` → Enter |
 | See what an agent is doing | Click it → the inspector shows its terminal preview, task, leases and diff |
