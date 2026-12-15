@@ -205,7 +205,7 @@ func (r *runner) checkHC() check {
 }
 
 // restartFix is the fix for a core that runs but stopped answering; its programs stay alive across a restart.
-func (d *doctorRun) restartFix() string { return "hc server restart" }
+func (d *doctorRun) restartFix() string { return d.hcCommand() + " server restart" }
 
 // checkCore dials the core and reads the ensemble index, giving up after probeTimeout. The returned close func also
 // ends hc connect when it hangs.
@@ -215,14 +215,14 @@ func (d *doctorRun) checkCore() (hc.Full, func(), check) {
 	core, closeCore, err := d.Dial(ctx)
 	if err != nil {
 		cancel()
-		c.State, c.Detail, c.Fix = checkFail, err.Error(), "hc server start"
+		c.State, c.Detail, c.Fix = checkFail, err.Error(), d.hcCommand()+" server start"
 		return nil, nil, c
 	}
 	d.cancel = cancel
 	stop := func() { closeCore(); cancel() }
 	if _, err := bounded(d, func() (hc.Doc, error) { return core.DocGet(d.ctx, "maestro-ensembles") }); err != nil {
 		c.State, c.Detail = checkFail, "herdr-core does not answer: "+err.Error()
-		c.Fix = "hc server start"
+		c.Fix = d.hcCommand() + " server start"
 		if d.dead {
 			c.Fix = d.restartFix()
 		}

@@ -441,3 +441,35 @@ func TestRemoveWarnsWhenActivityCleanupFails(t *testing.T) {
 		t.Fatalf("%d %q %q", code, out, warning)
 	}
 }
+
+func TestPrintedCommandsUseConfiguredHC(t *testing.T) {
+	h := doctorEnv(t)
+	id := h.ensemble()
+	h.env["BATON_HC"] = "/opt/Dev team's tools/hc"
+	const bin = `'/opt/Dev team'\''s tools/hc'`
+	run := bin + " run --bg --outlive-parent --name maestro-" + id + "-courier --label maestro.ensemble=" + id + " --label maestro.kind=courier -- env BATON_HC=" + bin + " '/opt/maestro/bin/baton' courier --ensemble " + id
+	for _, live := range []bool{false, true} {
+		want := run
+		if live {
+			h.core.AddTerminal("t50", map[string]string{ensemble.LabelEnsemble: id, ensemble.LabelKind: "courier"})
+			want = bin + " kill t50 && " + run
+		}
+		_, checks, _ := doctor(t, h)
+		if checks["courier"].Fix != want {
+			t.Errorf("doctor: %s", checks["courier"].Fix)
+		}
+		if out := h.ok("status"); !strings.Contains(out, want) {
+			t.Errorf("status: %s", out)
+		}
+	}
+	if out := h.ok("remove", "engineer"); !strings.Contains(out, bin+" kill t2") {
+		t.Errorf("remove: %s", out)
+	}
+	if out := h.ok("close"); !strings.Contains(out, bin+" kill t1") {
+		t.Errorf("close: %s", out)
+	}
+	d := doctorRun{runner: h.runner()}
+	if d.restartFix() != bin+" server restart" {
+		t.Errorf("restart: %s", d.restartFix())
+	}
+}

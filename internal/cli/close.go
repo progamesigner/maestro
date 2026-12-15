@@ -133,7 +133,7 @@ func (r *runner) close(args []string) error {
 		}
 		var kills []string
 		for _, m := range others {
-			kills = append(kills, "hc kill "+m.Terminal)
+			kills = append(kills, r.hcCommand()+" kill "+m.Terminal)
 		}
 		fmt.Fprintf(r.Stdout, "%s: %s. Stop %s once their work is saved: %s\n", what, listPlayers(others), who, strings.Join(kills, "; "))
 	}

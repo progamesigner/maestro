@@ -216,7 +216,7 @@ func (r *runner) remove(args []string) error {
 		if err := r.core.Label(r.ctx, m.Terminal, map[string]string{ensemble.LabelEnsemble: "", ensemble.LabelPlayer: "", ensemble.LabelRole: ""}); err != nil {
 			fmt.Fprintf(r.Stderr, "baton: could not unlabel %s: %s\n", ensemble.Flat(m.Terminal), ensemble.Flat(err.Error()))
 		}
-		fmt.Fprintf(r.Stdout, "Its terminal %s keeps running: baton did not start it, so baton does not end it. End it yourself with hc kill %s.\n", ensemble.Flat(m.Terminal), ensemble.Flat(m.Terminal))
+		fmt.Fprintf(r.Stdout, "Its terminal %s keeps running: baton did not start it, so baton does not end it. End it yourself with %s kill %s.\n", ensemble.Flat(m.Terminal), r.hcCommand(), ensemble.Flat(m.Terminal))
 	}
 	if m.Mode == ensemble.Worktree && m.Cwd != "" {
 		fmt.Fprintf(r.Stdout, "Its worktree stays at %s on branch %s.\n", ensemble.Flat(m.Cwd), ensemble.Branch(c.ID, m.Name))

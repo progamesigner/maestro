@@ -245,6 +245,13 @@ test("sidebar Tasks toggles per ensemble and leaves typing and full view alone",
   const labels = () => rendered(()=>p.sidebarTasks({})).filter(([key])=>key==="child").map(e=>e[1]);
   for (const label of ["Tasks 1/3 · open 1 ⌄","Give","Add task","docs · claimed"]) assert.ok(labels().includes(label), label);
   assert.ok(labels().some(v=>typeof v==="string" && v.startsWith("quiet ")));
+  const height = () => Math.max(...rendered(()=>p.sidebarTasks({})).filter(([key])=>key==="h").map(e=>e[1]));
+  const normal = height();
+  p.giveFor = 3;
+  assert.equal(height(),normal,"stalled Give belongs to Needs you");
+  p.giveFor = 2;
+  assert.ok(height() > normal,"open task reserves room for Give choices");
+  p.giveFor = null;
   p.snap.ensemble.id = "other";
   assert.ok(labels().includes("Tasks 1/3 · open 1 ›"));
   p.snap.ensemble.id = "abc";

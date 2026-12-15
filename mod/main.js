@@ -1543,10 +1543,11 @@ export default class MaestroPanel extends View {
     const expanded = localStorage.getItem(this.taskListKey) === "open";
     const done = tasks.filter(k => k.state === "done").length;
     const open = tasks.filter(k => k.state === "open").length;
+    const giving = tasks.some(k => k.id === this.giveFor && k.state === "open");
     const label = `Tasks ${done}/${tasks.length} · open ${open} ${expanded ? "⌄" : "›"}`;
     return v_flex().flex_none().border_t(1).border_color(t.border)
       .child(this.btn(t, "sidebar-tasks", label, cx => this.toggleTasks(cx), {always:true,h:26,on:expanded}))
-      .when(expanded, el => el.child(v_flex().h(48 + ROW * Math.min(5,tasks.length + (this.giveFor ? 2 : 0)))
+      .when(expanded, el => el.child(v_flex().h(48 + ROW * Math.min(5, tasks.length + (giving ? 2 : 0)))
         .child(this.taskEntry(t)).child(this.tasksView(t))));
   }
 

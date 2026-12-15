@@ -164,17 +164,29 @@ func (r *runner) launchCourier(id string) string {
 	return t.Address
 }
 
+func (r *runner) hcCommand() string {
+	if bin := r.Getenv("BATON_HC"); bin != "" {
+		return shellQuote(bin)
+	}
+	return "hc"
+}
+
 // courierCommand is how a person starts an ensemble's courier by hand.
 func (r *runner) courierCommand(id, baton string) string {
-	return strings.Join([]string{"hc run --bg --outlive-parent --name", ensemble.CourierName(id),
+	program := shellQuote(baton)
+	if bin := r.Getenv("BATON_HC"); bin != "" {
+		// The core launches the program with its own environment.
+		program = "-- env BATON_HC=" + shellQuote(bin) + " " + program
+	}
+	return strings.Join([]string{r.hcCommand(), "run --bg --outlive-parent --name", ensemble.CourierName(id),
 		"--label", ensemble.LabelEnsemble + "=" + id, "--label", ensemble.LabelKind + "=courier",
-		shellQuote(baton), "courier --ensemble", id}, " ")
+		program, "courier --ensemble", id}, " ")
 }
 
 func (r *runner) restartCourier(id string, live []hc.Terminal) string {
 	var commands []string
 	for _, t := range live {
-		commands = append(commands, "hc kill "+t.Address)
+		commands = append(commands, r.hcCommand()+" kill "+t.Address)
 	}
 	return strings.Join(append(commands, r.courierCommand(id, r.Executable)), " && ")
 }
