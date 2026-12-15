@@ -41,11 +41,13 @@ Use two to four single-line choices of up to 80 characters each. Include
 `@you` in the leading mentions. Reserve these questions for decisions only
 the person can make, such as spending money or approving an irreversible step.
 
-In Needs you, the strip or Focus, click a choice or press its number (1–4).
-A filled button marks the recommendation. Press `r` to write a different
-reply. The panel runs `baton answer N K` for choice K of post N. You can
-append `-- note` at the command line. The answer goes to the sender and
-resolves outstanding questions from that player like any other reply.
+Click a choice or press its number (1–4) in Focus, on a selected question,
+or while hovering over the Needs you strip. Otherwise, 1–6 switch tabs in
+full view. A badge marks the recommended choice. Press `r` to write a reply.
+
+The panel runs `baton answer N K` for choice K of post N. You can append
+`-- note` at the command line. This answers only question N. If the sender
+has left the ensemble, baton records the answer without delivering it.
 
 Questions carry `options` and an optional one-based `recommend` in posts and
 Needs you. Answer posts carry `answers` (the question number) and `choice`.
@@ -55,6 +57,9 @@ Cues marks the chosen option when both posts are loaded.
 
 For each claimed task, `quiet_ms` records the most recent task update, owner
 post or change to the owner’s status, message or progress in Unix milliseconds.
+The courier records changes to the status word, message and progress in the
+cursor document. Without a courier, baton can only date changes to the status
+word. Snapshots read at most the latest 1,000 posts for owner activity.
 Other tasks have `quiet_ms: null`. After 30 quiet minutes, Needs you lists the
 task if the owner is working, idle or done and has no error or blocked item.
 The entry carries `type: "stalled"`, `player`, `task` and the time it crossed
@@ -69,7 +74,7 @@ Overview counts stalled tasks and lists new stalls since the last visit.
 
 Choose **Snooze ▾** on a card or in Focus. The shortcut is `s` followed by
 `1` for 15 minutes, `2` for an hour or `3` for a day. Focus advances when
-you snooze an item. Blocked players always stay visible. Open **N snoozed ›**
+you snooze an item. Blocked players and items without a known start time always stay visible. Open **N snoozed ›**
 under Needs you to see the time left or choose **Unsnooze**.
 
 Each need has a stable `key` and `since_ms`. The key is `blocked:PLAYER`,
@@ -176,7 +181,7 @@ The mod places itself as a sidebar. It works at two widths.
 - Overview shows the top prompt and links to Focus. **While you were away** compares the last saved view for this machine and ensemble with the current snapshot. It counts completed tasks, new cues (including how many of the loaded cues reached you), arrivals and exits. You can revive an exited player or give their work to someone else. Changes that came and went between views are invisible.
 - Goal splits tasks into done, in progress and open, and flags claims whose owner left or exited. Latest cues shows three posts. Leases uses the same countdown and remaining share as the Leases tab.
 - The small stage omits you and puts the conductor in front. A ring shows the fraction of each player’s tasks done. Dashed amber marks players waiting for you. Dashed gray marks exited players. Up to six recent cue arrows connect seats. **Stage →** opens the full stage.
-- Cues: filters All, To me, Unanswered (to you, and you have not cued its sender since; an `@all` answers no one), Tasks (cues that name `task #N`) and one player. The list is virtual, one header line and one text line a cue, plus any choices, so thousands stay cheap; the reader on the right shows the selected cue in full, with Read all and Reply. "Load older" asks `baton log -n 200`, then 400 and so on, and keeps the row you were reading in place. When the snapshot's newest cues skip past what the view holds, it reads the gap with `baton log --since N -n 0`.
+- Cues: filters All, To me, Unanswered (direct questions still awaiting a reply or a targeted answer, ignoring `@all`), Tasks (cues that name `task #N`) and one player. The list is virtual, one header line and one text line a cue, plus any choices, so thousands stay cheap; the reader on the right shows the selected cue in full, with Read all and Reply. "Load older" asks `baton log -n 200`, then 400 and so on, and keeps the row you were reading in place. When the snapshot's newest cues skip past what the view holds, it reads the gap with `baton log --since N -n 0`.
 - Players: one card per player with its status, role and agent, task, leases, and "N cues queued" while cues wait for delivery. Selecting a card opens the inspector on the right: the terminal preview (a `baton peek` every 3 s for the selected player only, when herdr does not draw that terminal), its task and leases, `diff --stat` on request, and the actions Open terminal, Give task…, Pass the baton, Revive, Kill and Remove…. Remove… first says what happens: the player leaves and its leases are freed; a terminal baton started ends, one bound with `--terminal` keeps running, and a worktree stays with its branch. "+ Add player" opens the same form as the sidebar.
 - Tasks: a field to add an open task, and three columns, Open, In progress and Done. Each card shows its owner and the owner's status; a claimed task whose owner exited or left the ensemble is outlined and says nobody works on it. Open and claimed tasks offer Give to… (the players still running), claimed ones Drop (back to Open, with no owner), done ones Reopen (back to their owner). Narrower than 640 px, the tab shows the sidebar's task list.
 - Leases: each lock with its holder's status and name and a countdown to its end, redrawn every second. Clicking the holder opens its card in Players. Break… asks first, then runs `baton lease break --glob`, which tells the holder on the board.
@@ -251,9 +256,9 @@ check the same example, the fixtures and `fake-baton` against the
 - `ensemble.repo` is the folder new players work in when `baton add --spawn` gets no `--cwd`, or `""`. `ensemble.max_players` is how many players the ensemble may hold, the conductor included; `baton limit N` changes it.
 - `kind`, `msg` and `progress` come from the agent's OSC 7501 report and may be empty or null.
 - `undelivered` counts posts addressed to that player after its delivery cursor, among the newest 1000 posts.
-- `needs_you` is already sorted: blocked, then posts to `you` that you have not answered (looking back at most 1000 posts), then players idle or done for over 5 minutes with no claimed task and nothing undelivered, then gone or error players, then players whose commit, push or edit a lease stopped (`error` with `msg` "blocked by ui's lease on src/ui/**"), until that lease ends or is dropped.
-- Every `needs_you` entry carries `since_ms`: when it began to wait, in Unix milliseconds, so the panel can show "waiting 12m". It is the time of the player's last status change for blocked, idle and error entries, the post's time for a post, and 0 when unknown, as for a terminal that ended. `since` on idle entries is the same moment in RFC 3339.
-- A post to `you` is answered once `you` post to its sender, or to `@all`, after it. Only the leading mentions count as recipients (the post's `to`), so `@qa ask @pm` answers qa and not pm. Answering one player leaves the other players' questions under "Needs you". There is no reply-to field: a post answers everything its recipients sent you before it. The notices baton posts for you when you add, finish, give or reopen a task or pass the baton are not replies, so they answer no one.
+- `needs_you` is already sorted: blocked, then posts to `you` that you have not answered (looking back at most 1000 posts), then players idle or done for over 5 minutes with no claimed task and nothing undelivered, then gone or error players, then players whose commit, push or edit a lease stopped (`error` with `msg` "blocked by ui's lease on src/ui/**"), until that lease ends or is dropped. Stalled tasks come last.
+- Each `needs_you` entry gives its start time in Unix milliseconds as `since_ms`. Baton uses the status word change for blocked, idle and reported errors, the post time for questions and lease refusals, `finished_ms` for exits, and the start attempt time for interrupted launches. Zero means unknown. Idle entries also give `since` in RFC 3339.
+- A post with `answers: N` resolves only post N. An ordinary reply resolves earlier questions from each recipient in its leading mentions. For example, `@qa ask @pm` answers qa alone. An ordinary reply to `@all` clears all earlier questions from Needs you. Notices never count as replies.
 - `posts` holds the newest `--posts` posts (default 100), oldest first; long posts keep their summary and `att` key, and `baton read N` returns the body. `via`, when present, is the terminal the post was sent from; the sender's name is self-declared, so the panel can show `via` next to it.
 - Post `text` keeps its leading mentions (`@you …`), as stored; `to` lists the recipients separately.
 - `tasks` lists every task in id order. `state` is `open`, `claimed` or `done`; `owner` is `""` while a task is open. `note` is what came of it, given with `baton task done N --note TEXT`, or after `baton task reopen N --note TEXT` what is still wrong, and `""` when there is none. A reopen replaces the done note, so one without `--note` leaves `""`.

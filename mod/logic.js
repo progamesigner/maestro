@@ -82,8 +82,12 @@ export function size(bytes) {
 
 export const SNOOZE_TIMES = ["15m","1h","1d"];
 
+export function canSnooze(n) {
+  return !!n?.key && n.type !== "blocked" && n.since_ms > 0;
+}
+
 export function snoozeArgs(ensemble,n,key) {
-  if (!n?.key || n.type === "blocked") return null;
+  if (!n?.key || (key !== "clear" && !canSnooze(n))) return null;
   const duration = SNOOZE_TIMES[Number(key)-1];
   if (!duration && key !== "clear") return null;
   return withEnsemble(key === "clear" ? ["snooze","--clear",n.key] : ["snooze",n.key,"--for",duration], ensemble, []);
@@ -593,6 +597,13 @@ export function viewKey(hub, ensemble) {
 }
 
 // What a later visit compares against: two views, not the events between them.
+export function compactTasks(tasks, stalled) {
+  const claimed = tasks.filter(k => k.state === "claimed");
+  claimed.sort((a,b) => Number(stalled.has(b.id)) - Number(stalled.has(a.id)));
+  let i = 0;
+  return tasks.map(k => k.state === "claimed" ? claimed[i++] : k);
+}
+
 export function stalledTasks(snap) {
   return [...snap.needs_you ?? [], ...snap.snoozed ?? []].filter(n => n.type === "stalled");
 }
@@ -613,7 +624,7 @@ export function changesSince(seen, snap) {
   const lease = (k, verb) => { const i = k.indexOf(" "); return `${k.slice(0, i)} ${verb} ${k.slice(i + 1)}`; };
   const was = seen.players ?? {};
   return {
-    stalled: (snap.tasks ?? []).filter(k => now.stalled[k.id] != null && seen.stalled?.[k.id] !== now.stalled[k.id])
+    stalled: (snap.tasks ?? []).filter(k => seen.stalled && now.stalled[k.id] != null && seen.stalled[k.id] !== now.stalled[k.id])
       .map(k => `#${k.id} ${k.title}`),
     cues: Math.max(0, now.seq - (seen.seq ?? 0)),
     done: (snap.tasks ?? []).filter((t) => t.state === "done" && seen.tasks?.[t.id] !== "done").map((t) => `#${t.id} ${t.title}`),
@@ -651,8 +662,12 @@ export function cueFilter(posts, filter, me) {
   if (filter === "tasks") return posts.filter((p) => TASK_REF.test(p.text ?? ""));
   if (filter === "unanswered") {
     const answered = new Map(); // sender → seq of your last cue to them
-    for (const p of posts) if (p.from === me && !p.notice) for (const n of to(p)) answered.set(n, p.seq);
-    return posts.filter((p) => p.from !== me && to(p).includes(me) && !((answered.get(p.from) ?? 0) > p.seq));
+    const targeted = new Set();
+    for (const p of posts) if (p.from === me && !p.notice) {
+      if (p.answers) targeted.add(p.answers);
+      else for (const n of to(p)) answered.set(n, p.seq);
+    }
+    return posts.filter((p) => p.from !== me && to(p).includes(me) && !targeted.has(p.seq) && !((answered.get(p.from) ?? 0) > p.seq));
   }
   if (filter?.startsWith("p:")) {
     const name = filter.slice(2);
@@ -1074,9 +1089,16 @@ export function miniCurve(a, b, others) {
   return best;
 }
 
+export const CHOICE_GAP = 3;
+
+export function choiceHeight(where) {
+  return where === "focus" ? 30 : 28;
+}
+
 export function choiceLines(p, answers) {
-  return (p.options ?? []).map((text,i) =>
-    `${answers.get(p.seq) === i+1 ? "✓ " : ""}${i+1}  ${text}${p.recommend === i+1 ? " · Recommended" : ""}`);
+  return (p.options ?? []).map((text,i) => ({
+    number:i+1, text, chosen:answers.get(p.seq) === i+1, recommended:p.recommend === i+1,
+  }));
 }
 
 // Two choices fit one virtual row. Navigation still counts posts.

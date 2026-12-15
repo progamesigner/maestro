@@ -106,6 +106,12 @@ test("numbers answer only offered choices in Focus and on the strip", () => {
   p.focusMode = false;
   p.full = true;
   p.handle = {is_focused:() => true};
+  p.commands = undefined;
+  p.showTab = tab => { p.tab = tab; };
+  p.onKey({key:"2"},cx);
+  assert.equal(p.commands,undefined);
+  assert.equal(p.tab,"cues");
+  p.stripHeld = "post:10";
   p.onKey({key:"1"},cx);
   assert.deepEqual(p.commands,[["answer","10","1","--ensemble","abc"]]);
 });
@@ -151,4 +157,30 @@ test("a deliberate snooze releases the frozen card and clears its selection", ()
   assert.equal(p.order.needs,null);
   assert.equal(p.hovered.needs.size,0);
   assert.equal(p.sel,null);
+});
+
+test("sidebar numbers require a selected ask", () => {
+  const p = panel("post","working");
+  p.focusMode = false;
+  p.handle = {is_focused:() => true};
+  const item = {type:"post",seq:4,options:["a","b"]};
+  p.snap.needs_you = [item];
+  p.rendered = {needs:[{key:"post:4",item}]};
+  p.sel = {kind:"player",key:"docs"};
+  p.onKey({key:"1"},cx);
+  assert.equal(p.commands,undefined);
+  p.sel = {kind:"need",key:"post:4"};
+  p.onKey({key:"1"},cx);
+  assert.deepEqual(p.commands,[["answer","4","1","--ensemble","abc"]]);
+});
+
+test("a stale rendered selection cannot answer a resolved question", () => {
+  const p = panel("post","working");
+  p.focusMode = false;
+  p.handle = {is_focused:() => true};
+  p.snap.needs_you = [];
+  p.rendered = {needs:[{key:"post:4",item:{type:"post",seq:4,options:["a","b"]}}]};
+  p.sel = {kind:"need",key:"post:4"};
+  p.onKey({key:"1"},cx);
+  assert.equal(p.commands,undefined);
 });

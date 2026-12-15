@@ -2,6 +2,9 @@ package ensemble
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -55,9 +58,39 @@ func (s *Store) Courier(ctx context.Context, ev hc.Events, id string, sweep time
 			c = &got
 		}
 	}
+	terms, _ := s.Core.(hc.Terminals)
+	last := map[string]playerActivity{}
+	deliver := func(name string) {
+		terminal := c.Players[name].Terminal
+		if terms == nil || terminal == "" {
+			report(s.Deliver(ctx, c, name))
+			return
+		}
+		t, err := terms.Get(ctx, terminal)
+		if err != nil || t.State == "finished" {
+			report(s.Deliver(ctx, c, name))
+			return
+		}
+		if t.Status != nil {
+			data, _ := json.Marshal([]any{t.Status.State, t.Status.Msg, t.Status.Progress})
+			a := playerActivity{Terminal: terminal, Fingerprint: fmt.Sprintf("%x", sha256.Sum256(data)), ChangedMS: t.StatusMS}
+			if last[name] != a {
+				if err := s.trackActivity(ctx, id, name, a); err != nil {
+					report(Delivery{Player: name, Err: err})
+				} else {
+					last[name] = a
+				}
+			}
+		}
+		if !Deliverable(t.StatusWord()) {
+			report(Delivery{Player: name, Status: t.StatusWord()})
+			return
+		}
+		report(s.Deliver(ctx, c, name))
+	}
 	everyone := func() {
 		for _, n := range c.PlayerNames() {
-			report(s.Deliver(ctx, c, n))
+			deliver(n)
 		}
 	}
 	if s.Poll > 0 {
@@ -78,9 +111,8 @@ func (s *Store) Courier(ctx context.Context, ev hc.Events, id string, sweep time
 					return false, nil // cursors, attachments: nothing new to deliver
 				}
 			case "status":
-				// Deliver reads the status itself and skips a player that is not idle or done.
 				if m := c.PlayerAt(e.Terminal); m != nil {
-					report(s.Deliver(ctx, c, m.Name))
+					deliver(m.Name)
 				}
 				return false, nil // a terminal not yet bound to a player: its join reloads the ensemble
 			default:
@@ -102,4 +134,36 @@ func (s *Store) Courier(ctx context.Context, ev hc.Events, id string, sweep time
 		case <-time.After(min(sweep, 5*time.Second)):
 		}
 	}
+}
+
+type playerActivity struct {
+	Terminal    string `json:"terminal"`
+	Fingerprint string `json:"fingerprint"`
+	ChangedMS   int64  `json:"changed_ms"`
+}
+
+func (s *Store) trackActivity(ctx context.Context, id, name string, a playerActivity) error {
+	observed := s.now().UnixMilli()
+	_, err := update(ctx, s.Core, cursorDoc(id), func(cur *cursorState, _ bool) error {
+		old := cur.Activity[name]
+		next := a
+		if old.Terminal == a.Terminal {
+			if old.Fingerprint == a.Fingerprint && old.ChangedMS >= a.ChangedMS {
+				return errStop
+			}
+			// The core timestamps state changes only. A new message or progress needs our clock.
+			if a.ChangedMS <= old.ChangedMS {
+				next.ChangedMS = max(old.ChangedMS, observed)
+			}
+		}
+		if cur.Activity == nil {
+			cur.Activity = map[string]playerActivity{}
+		}
+		cur.Activity[name] = next
+		return nil
+	})
+	if errors.Is(err, errStop) {
+		return nil
+	}
+	return err
 }

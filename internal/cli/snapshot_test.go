@@ -106,6 +106,7 @@ func TestSnoozeOnlyTheCurrentNeed(t *testing.T) {
 	}
 	h.core.Report("t2", hc.AgentStatus{State: "idle"}, now.Add(-time.Hour))
 	h.ok("snooze", "idle:engineer", "--for", "1d")
+	h.core.Report("t2", hc.AgentStatus{State: "working"}, now.Add(-11*time.Minute))
 	h.core.Report("t2", hc.AgentStatus{State: "idle"}, now.Add(-10*time.Minute))
 	read()
 	if len(snap.Snoozed) != 0 || len(snap.Active) != 2 || snap.Active[1].Key != "idle:engineer" {

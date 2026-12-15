@@ -33,7 +33,7 @@ func (n Need) key() string {
 func (snap *Snapshot) splitSnoozed(entries []Snooze, now time.Time) {
 	active := make(map[string]Snooze, len(entries))
 	for _, entry := range entries {
-		if now.Before(entry.Until) {
+		if entry.SinceMS > 0 && now.Before(entry.Until) {
 			active[entry.Key] = entry
 		}
 	}
@@ -64,6 +64,9 @@ func (s *Store) Snooze(ctx context.Context, terms hc.Terminals, id, key string, 
 			}
 			if n.Type == NeedBlocked {
 				return errors.New("cannot snooze a blocked player waiting for you")
+			}
+			if n.SinceMS <= 0 {
+				return errors.New("cannot snooze without a start time")
 			}
 			entry = Snooze{Key: key, SinceMS: n.SinceMS, Until: s.now().Add(duration)}
 			break

@@ -169,7 +169,15 @@ func (s *Store) Answer(ctx context.Context, c *Ensemble, via string, seq, k int,
 	if note != "" {
 		text += " " + note
 	}
-	return s.post(ctx, c, You, via, text, Post{Answer: Answer{Answers: seq, Choice: k}})
+	p := Post{Answer: Answer{Answers: seq, Choice: k}}
+	if c.Players[ask.From] == nil {
+		text = strings.TrimSpace(Clean(text))
+		if err := capped("the post", text, MaxPost); err != nil {
+			return Post{}, err
+		}
+		return s.record(ctx, c, You, via, text, p)
+	}
+	return s.post(ctx, c, You, via, text, p)
 }
 
 func (s *Store) post(ctx context.Context, c *Ensemble, from, via, text string, p Post) (Post, error) {
@@ -178,7 +186,12 @@ func (s *Store) post(ctx context.Context, c *Ensemble, from, via, text string, p
 	if err != nil {
 		return Post{}, err
 	}
-	p.From, p.To, p.Text, p.At, p.Via = from, to, text, s.now(), via
+	p.To = to
+	return s.record(ctx, c, from, via, text, p)
+}
+
+func (s *Store) record(ctx context.Context, c *Ensemble, from, via, text string, p Post) (Post, error) {
+	p.From, p.Text, p.At, p.Via = from, text, s.now(), via
 	if len(text) > InlineLimit {
 		// The body is written first, under a fresh key, so a reader never sees a post whose body is missing.
 		key := randomHex(8)

@@ -482,10 +482,12 @@ func TestStalledTaskActivity(t *testing.T) {
 			t.Fatalf("at %s: %+v", at, data.Needs)
 		}
 	}
+	sweepCourier(t, s, core, c)
 	check(30*time.Minute-time.Millisecond, 0, false)
 	check(30*time.Minute, 0, true)
 	progress := 40
 	core.Report("t2", hc.AgentStatus{State: "working", Progress: &progress}, clock.t)
+	sweepCourier(t, s, core, c)
 	check(59*time.Minute, 30*time.Minute, false)
 	if _, err := s.Post(ctx, c, "engineer", "@pm progress"); err != nil {
 		t.Fatal(err)
@@ -516,5 +518,144 @@ func TestSnoozeExpiryAndPruning(t *testing.T) {
 	}
 	if strings.Contains(core.Doc(ensembleDoc(c.ID)), "post:1") {
 		t.Fatal("expired snooze survived the next write")
+	}
+}
+
+func TestCourierActivity(t *testing.T) {
+	s, core, c, clock := snapshotEnsemble(t)
+	ctx := t.Context()
+	if _, err := s.AddTask(ctx, c.ID, "pm", "cart", "engineer"); err != nil {
+		t.Fatal(err)
+	}
+
+	sweepCourier(t, s, core, c)
+	progress := 30
+	for i, st := range []hc.AgentStatus{{State: "working", Msg: "testing"}, {State: "working", Msg: "testing", Progress: &progress}} {
+		clock.t = t0.Add(time.Duration(i+1) * 40 * time.Minute)
+		core.Report("t2", st, clock.t)
+		term, _ := core.Get(ctx, "t2")
+		if term.StatusMS != t0.UnixMilli() {
+			t.Error("status_ms moved without a state change")
+		}
+		sweepCourier(t, s, core, c)
+		want := clock.t.UnixMilli()
+		clock.t = clock.t.Add(time.Minute)
+		sweepCourier(t, s, core, c)
+		before := core.Doc(cursorDoc(c.ID))
+		snap, err := s.Snapshot(ctx, core, SnapshotOptions{Ensemble: c.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if *snap.Tasks[0].QuietMS != want || needs(snap) != "" || before != core.Doc(cursorDoc(c.ID)) {
+			t.Errorf("change %d: quiet=%d needs=%s", i, *snap.Tasks[0].QuietMS, needs(snap))
+		}
+	}
+}
+
+func TestAnswerOneAsk(t *testing.T) {
+	s, core, c, _ := snapshotEnsemble(t)
+	ctx := t.Context()
+	for _, text := range []string{"@you first", "@you second"} {
+		if _, err := s.Ask(ctx, c, "pm", "", text, Options{Choices: []string{"a", "b"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.Answer(ctx, c, "", 1, 2, ""); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := s.Snapshot(ctx, core, SnapshotOptions{Ensemble: c.ID})
+	if err != nil || needs(snap) != "post:2" {
+		t.Fatal(snap, err)
+	}
+}
+
+type exitTerms struct {
+	hc.Terminals
+	finished int64
+}
+
+func (e exitTerms) Get(ctx context.Context, id string) (hc.Terminal, error) {
+	if id != "t2" {
+		return e.Terminals.Get(ctx, id)
+	}
+	var term hc.Terminal
+	err := json.Unmarshal([]byte(fmt.Sprintf(`{"state":"finished","finished_ms":%d}`, e.finished)), &term)
+	return term, err
+}
+func TestExitSnooze(t *testing.T) {
+	s, core, c, clock := snapshotEnsemble(t)
+	ctx := t.Context()
+	terms := exitTerms{core, 0}
+	if s.Snooze(ctx, terms, c.ID, "error:engineer", time.Hour) == nil {
+		t.Error("unknown exit snoozed")
+	}
+	terms.finished = t0.UnixMilli()
+	if err := s.Snooze(ctx, terms, c.ID, "error:engineer", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	terms.finished++
+	snap, err := s.Snapshot(ctx, terms, SnapshotOptions{Ensemble: c.ID})
+	if err != nil || needs(snap) != "error:engineer" || snap.NeedsYou[0].SinceMS != terms.finished {
+		t.Error(snap, err)
+	}
+	if _, err := s.Reserve(ctx, c.ID, Player{Name: "ui", Agent: "codex"}); err != nil {
+		t.Fatal(err)
+	}
+	clock.t = t0.Add(StartTimeout + time.Second)
+	snap, err = s.Snapshot(ctx, core, SnapshotOptions{Ensemble: c.ID})
+	if err != nil || needs(snap) != "error:ui" || snap.NeedsYou[0].SinceMS != t0.UnixMilli() {
+		t.Error(snap, err)
+	}
+}
+
+func TestStalledExcludesUnavailableOwners(t *testing.T) {
+	for _, reason := range []string{"gone", "removed", "lease"} {
+		t.Run(reason, func(t *testing.T) {
+			s, core, c, clock := snapshotEnsemble(t)
+			ctx := t.Context()
+			if _, err := s.AddTask(ctx, c.ID, "pm", "cart", "engineer"); err != nil {
+				t.Fatal(err)
+			}
+			want := "error:engineer"
+			var err error
+			switch reason {
+			case "gone":
+				err = core.Kill(ctx, "t2")
+			case "removed":
+				_, err = s.change(ctx, c.ID, func(c *Ensemble) error { delete(c.Players, "engineer"); return nil })
+				want = ""
+			case "lease":
+				if _, err = s.Lease(ctx, c.ID, "pm", "src/**", time.Hour); err != nil {
+					t.Fatal(err)
+				}
+				_, err = s.RefusalNotice(ctx, c, "engineer", "", Refusal{Text: "@pm blocked", Globs: []string{"src/**"}})
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			clock.t = t0.Add(31 * time.Minute)
+			snap, err := s.Snapshot(ctx, core, SnapshotOptions{Ensemble: c.ID})
+			if err != nil || needs(snap) != want {
+				t.Fatal(snap, err)
+			}
+		})
+	}
+}
+
+func sweepCourier(t *testing.T, s *Store, core *hctest.Core, c *Ensemble) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	count := 0
+	if err := s.Courier(ctx, core, c.ID, time.Hour, func(d Delivery) {
+		if d.Err != nil {
+			t.Fatal(d.Err)
+		}
+		count++
+		if count == len(c.Players) {
+			cancel()
+		}
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

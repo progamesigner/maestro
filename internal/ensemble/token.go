@@ -34,6 +34,9 @@ func (s *Store) Token(ctx context.Context, c *Ensemble) (string, error) {
 		return "", err
 	}
 	fmt.Fprintf(h, "cursors=%v;", cur.At) // fmt sorts map keys
+	if len(cur.Activity) > 0 {
+		fmt.Fprintf(h, "activity=%v;", cur.Activity)
+	}
 	for n := max(c.Segments, 1); ; n++ {
 		d, err := s.Core.DocGet(ctx, segmentDoc(c.ID, n))
 		if err != nil {
@@ -65,8 +68,11 @@ func (s *Store) statusKey(ctx context.Context, terminal string) string {
 		return st
 	}
 	t, err := terms.Get(ctx, terminal)
-	if err != nil || t.State == "finished" {
+	if err != nil {
 		return "gone"
+	}
+	if t.State == "finished" {
+		return fmt.Sprintf("finished:%d", t.FinishedMS)
 	}
 	if t.Status == nil {
 		return ""

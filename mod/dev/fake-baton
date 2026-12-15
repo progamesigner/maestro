@@ -119,11 +119,13 @@ def drop_needs(s, keep):
     s["needs_you"] = [n for n in s["needs_you"] if keep(n)]
 
 
-def cue(s, text, sender=None, say=True, notice=False):
+def cue(s, text, sender=None, say=True, notice=False, answers=None):
     to = re.findall(r"@([\w.-]+)", text)
     if not to:
         sys.exit('baton: name someone: baton cue "@name text", or @all')
-    if "all" in to:
+    if answers:
+        to = [to[0]] if any(m["name"] == to[0] for m in s["players"]) else []
+    elif "all" in to:
         to = [m["name"] for m in s["players"]]
     seq = s["last_seq"] + 1
     s["posts"].append({"seq": seq, "from": sender or s["me"], "to": to, "text": text, "att": "", "size": 0, "at": iso(now())})
@@ -141,6 +143,8 @@ def cue(s, text, sender=None, say=True, notice=False):
                                 "since_ms": int(dt.datetime.strptime(p["at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc).timestamp() * 1000)})
             rank = {"blocked": 0, "post": 1, "idle": 2, "error": 3, "stalled": 4}
             s["needs_you"].sort(key=lambda n: rank[n["type"]])
+    elif answers:
+        drop_needs(s, lambda n: n.get("seq") != answers)
     else:
         drop_needs(s, lambda n: n.get("from") not in to and not (n["type"] == "idle" and n["player"] in to))
     if say:
@@ -276,7 +280,7 @@ def main(argv):
     elif cmd == "answer":
         seq, choice = map(int, pos[:2])
         ask = next(p for p in s["posts"] if p["seq"] == seq)
-        cue(s, f"@{ask['from']} #{seq} → {ask['options'][choice-1]}")
+        cue(s, f"@{ask['from']} #{seq} → {ask['options'][choice-1]}", answers=seq)
         s["posts"][-1].update(answers=seq, choice=choice)
     elif cmd in ("cue", "tutti"):
         text = " ".join(pos)
@@ -335,7 +339,7 @@ def main(argv):
         m = player(s, pos[0])
         m["status"] = "gone"
         drop_needs(s, lambda n: n.get("player") != m["name"])
-        s["needs_you"].append({"type": "error", "player": m["name"], "msg": "terminal ended", "since_ms": 0})
+        s["needs_you"].append({"type": "error", "player": m["name"], "msg": "terminal ended", "since_ms": int(time.time()*1000)})
     elif cmd == "revive":
         m = player(s, pos[0])
         m.update(status="idle", kind="", msg="")

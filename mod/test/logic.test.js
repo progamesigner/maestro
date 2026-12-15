@@ -940,7 +940,10 @@ test("Focus holds even the last resolved item until the pointer leaves", () => {
 
 test("choices show recommendations and mark the answer for this question", () => {
   const p = {seq:4,options:["a","b"],recommend:2};
-  assert.deepEqual(L.choiceLines(p, new Map([[4,1],[5,2]])), ["✓ 1  a", "2  b · Recommended"]);
+  assert.deepEqual(L.choiceLines(p, new Map([[4,1],[5,2]])), [
+    {number:1,text:"a",chosen:true,recommended:false},
+    {number:2,text:"b",chosen:false,recommended:true},
+  ]);
   assert.deepEqual(L.choiceLines({},new Map()), []);
 });
 
@@ -964,4 +967,36 @@ test("snooze uses the server key and only offers the three timers for unblocked 
   assert.deepEqual(L.snoozeArgs("abc",n,"clear"),["snooze","--clear","lease:pm","--ensemble","abc"]);
   assert.equal(L.snoozeArgs("abc",n,"4"),null);
   assert.equal(L.snoozeArgs("abc",{type:"blocked",key:"blocked:qa"},"1"),null);
+});
+
+test("option text cannot set either badge", () => {
+  const text = "✓ Drop the table · Recommended";
+  assert.deepEqual(L.choiceLines({options:[text]},new Map()),[{number:1,text,chosen:false,recommended:false}]);
+});
+
+test("choice buttons reserve the full hit area plus the card gap", () => {
+  assert.equal(L.choiceHeight("focus"),30);
+  assert.equal(L.choiceHeight("strip"),28);
+  assert.equal(L.choiceHeight("card")+L.CHOICE_GAP,31);
+});
+
+test("legacy views have no baseline for stalled tasks", () => {
+  const snap = {tasks:[{id:1,title:"cart"}],players:[],snoozed:[{type:"stalled",task:1,since_ms:7}]};
+  const seen = L.viewOf(snap);
+  delete seen.stalled;
+  assert.deepEqual(L.changesSince(seen,snap).stalled,[]);
+});
+
+test("compact Tasks keeps open and done slots in place", () => {
+  const tasks = ["open","claimed","done","claimed","claimed"].map((state,id)=>({state,id}));
+  assert.deepEqual(L.compactTasks(tasks,new Set([4])).map(t=>t.id),[0,4,2,1,3]);
+});
+
+test("Unanswered retains other questions by the same sender", () => {
+  const asks = [1,2].map(seq=>({seq,from:"pm",to:["you"]}));
+  assert.deepEqual(L.cueFilter([...asks,{seq:3,from:"you",to:["pm"],answers:1}],"unanswered","you"),[asks[1]]);
+});
+
+test("an exit without a timestamp cannot be snoozed", () => {
+  assert.equal(L.snoozeArgs("abc",{type:"error",key:"error:pm",since_ms:0},"1"),null);
 });

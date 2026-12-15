@@ -4,6 +4,9 @@ import (
 	"context"
 	"slices"
 	"testing"
+	"time"
+
+	"github.com/progamesigner/maestro/internal/hc"
 )
 
 // wantNeeds computes undelivered counts and the posts to you the plain way, over every post given: a post to you
@@ -183,5 +186,26 @@ func TestSnapshotNeedsDoNotDependOnShownPosts(t *testing.T) {
 	}
 	if len(a.NeedsYou) != len(b.NeedsYou) {
 		t.Errorf("needs_you: %d with --posts 1000, %d with --posts 1500", len(a.NeedsYou), len(b.NeedsYou))
+	}
+}
+
+func TestActivityLookback(t *testing.T) {
+	s, core, c := longEnsemble(t, 1500, 1)
+	ctx := t.Context()
+	s.Now = func() time.Time { return t0.Add(-time.Hour) }
+	if _, err := s.AddTask(ctx, c.ID, "pm", "cart", "engineer"); err != nil {
+		t.Fatal(err)
+	}
+	s.Now = func() time.Time { return t0 }
+	for _, at := range []time.Time{t0.Add(-time.Hour), t0} {
+		core.Report("t2", hc.AgentStatus{State: "done"}, at)
+		core.Report("t2", hc.AgentStatus{State: "working"}, at)
+		core.read = map[string]bool{}
+		if _, err := s.Snapshot(ctx, core, SnapshotOptions{Ensemble: c.ID, Posts: 1}); err != nil {
+			t.Fatal(err)
+		}
+		if core.read[segmentDoc(c.ID, 1)] || at == t0 && core.read[segmentDoc(c.ID, 4)] {
+			t.Errorf("unbounded lookup at %v: %v", at, core.read)
+		}
 	}
 }

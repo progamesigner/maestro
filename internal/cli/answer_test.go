@@ -56,10 +56,34 @@ func TestCueOptionsAndAnswer(t *testing.T) {
 	h.ok("answer", "1", "1", "--ensemble", id, "--", "--ship", "today")
 	read()
 	p := snap.Posts[2]
-	if p.From != "you" || p.Text != "@pm #1 → flag it --ship today" || p.Answers != 1 || p.Choice != 1 || len(snap.NeedsYou) != 0 {
+	if p.From != "you" || p.Text != "@pm #1 → flag it --ship today" || p.Answers != 1 || p.Choice != 1 || len(snap.NeedsYou) != 1 || snap.NeedsYou[0].Text != "@you plain" {
 		t.Fatalf("%+v", snap)
 	}
 	if !strings.Contains(h.ok("help", "cue"), "--recommend") {
 		t.Fatal("missing help")
+	}
+}
+
+func TestAnswerRemovedSender(t *testing.T) {
+	h := newHarness(t)
+	h.ensemble()
+	h.env["HC_TERMINAL_ID"] = "t2"
+	h.ok("cue", "--option", "a", "--option", "b", "--", "@you choose")
+	delete(h.env, "HC_TERMINAL_ID")
+	h.ok("remove", "engineer")
+	h.ok("answer", "1", "2")
+	var snap struct {
+		Posts []struct {
+			Answers, Choice int
+			To              []string
+		}
+		Needs []struct{ Seq int } `json:"needs_you"`
+	}
+	if err := json.Unmarshal([]byte(h.ok("snapshot", "--json")), &snap); err != nil {
+		t.Fatal(err)
+	}
+	p := snap.Posts[len(snap.Posts)-1]
+	if p.Answers != 1 || p.Choice != 2 || len(p.To) != 0 || len(snap.Needs) != 0 {
+		t.Fatal(snap)
 	}
 }

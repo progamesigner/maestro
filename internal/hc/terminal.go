@@ -16,11 +16,12 @@ type AgentStatus struct {
 
 // Terminal is what herdr-core knows about one terminal.
 type Terminal struct {
-	Address string       `json:"address"`
-	Name    string       `json:"name,omitempty"`
-	State   string       `json:"state"` // live, lost, finished…
-	Status  *AgentStatus `json:"status,omitempty"`
-	// StatusMS is when the status last changed, in Unix milliseconds; zero when unknown.
+	Address    string       `json:"address"`
+	Name       string       `json:"name,omitempty"`
+	State      string       `json:"state"` // live, lost, finished…
+	Status     *AgentStatus `json:"status,omitempty"`
+	FinishedMS int64        `json:"finished_ms,omitempty"`
+	// StatusMS tracks the state word only. Zero means unknown.
 	StatusMS int64             `json:"status_ms,omitempty"`
 	Labels   map[string]string `json:"labels,omitempty"`
 	Cwd      string            `json:"cwd,omitempty"`
