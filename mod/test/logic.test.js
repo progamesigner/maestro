@@ -727,3 +727,29 @@ test("a held stage keeps every drawn seat in place and lets newcomers wait", () 
   assert.deepEqual(held.waiting, ["docs"]);
   assert.deepEqual(L.heldSeats(at, ["pm", "api", "qa"]), { keys: ["pm", "api", "qa"], waiting: [] });
 });
+
+test("seats leave the caption row free and fill the grid in even rows", () => {
+  const rowsOf = (at, players) => {
+    const by = new Map();
+    for (const p of players) by.set(Math.round(at[p].y), (by.get(Math.round(at[p].y)) ?? 0) + 1);
+    return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([, k]) => k);
+  };
+  for (const [w, h] of [[1370, 830], [1100, 620], [900, 560]]) {
+    for (let n = 1; n <= 20; n++) {
+      const players = Array.from({ length: n }, (_, i) => `p${i}`);
+      const at = L.seatLayout(["lead", ...players], "lead", w, h);
+      for (const p of players) assert.ok(at[p].y - L.SEAT.h / 2 >= 40, `${w}x${h} ${n}: ${p} covers the caption row`);
+      if (L.seatShape(n) === "grid") {
+        const rows = rowsOf(at, players);
+        assert.ok(Math.max(...rows) - Math.min(...rows) <= 1, `${w}x${h} ${n}: uneven rows ${rows}`);
+      }
+    }
+  }
+  const players = Array.from({ length: 11 }, (_, i) => `p${i}`);
+  assert.deepEqual(rowsOf(L.seatLayout(["lead", ...players], "lead", 1370, 830), players), [4, 4, 3]);
+});
+
+test("sizes the host reports in window px become the units elements are written in", () => {
+  assert.deepEqual(L.unzoomed({ width: 1500, height: 900 }, 1.25), { width: 1200, height: 720 });
+  assert.deepEqual(L.unzoomed({ width: 800, height: 600 }, undefined), { width: 800, height: 600 }, "no zoom setting means 1");
+});

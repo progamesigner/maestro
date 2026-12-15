@@ -709,6 +709,12 @@ function apart(points) {
   return true;
 }
 
+// on_size_change reports window px; .w(), .left() and friends take px before zoom.
+export function unzoomed(size, zoom) {
+  const z = zoom || 1;
+  return { width: size.width / z, height: size.height / z };
+}
+
 // Seat centres: you at the front, the conductor behind you, the players behind the conductor.
 export function seatLayout(names, lead, w, h) {
   const at = {};
@@ -717,7 +723,7 @@ export function seatLayout(names, lead, w, h) {
   const players = names.filter((n) => n !== lead);
   if (names.includes(lead)) at[lead] = { x: w / 2, y: leadY };
   at.you = you;
-  const top = SEAT.h / 2 + 8;
+  const top = 40 + SEAT.h / 2; // the caption and the History button sit above the seats
   let spots = null;
   if (seatShape(players.length) === "arc" && players.length) {
     const rx = (w - SEAT.w) / 2 - 8, ry = leadY - top;
@@ -728,14 +734,19 @@ export function seatLayout(names, lead, w, h) {
     if (!apart([...spots, ...Object.values(at)])) spots = null;
   }
   if (!spots) {
-    const cols = Math.max(1, Math.floor((w - GAP) / (SEAT.w + GAP)));
-    const rows = Math.ceil(players.length / cols);
-    const bottom = leadY - SEAT.h - GAP;
-    const step = rows > 1 ? Math.max(SEAT.h + 12, Math.min(SEAT.h * 2, (bottom - top) / (rows - 1))) : 0;
-    spots = players.map((_, i) => {
-      const r = Math.floor(i / cols), c = i % cols, k = Math.min(cols, players.length - r * cols);
-      return { x: w / 2 + (c - (k - 1) / 2) * (SEAT.w + GAP), y: Math.min(bottom, top + r * step) };
-    });
+    // A roughly 2:1 block in even rows, spread over the room the stage has and centred in it.
+    const n = players.length, bottom = leadY - SEAT.h - GAP;
+    const maxCols = Math.max(1, Math.floor((w - GAP) / (SEAT.w + GAP)));
+    const maxRows = Math.max(1, Math.floor((bottom - top) / (SEAT.h + 12)) + 1);
+    const rows = Math.min(maxRows, Math.ceil(n / Math.min(maxCols, Math.ceil(Math.sqrt(n * 2)))));
+    const dy = rows > 1 ? Math.min((bottom - top) / (rows - 1), SEAT.h * 3) : 0;
+    const y0 = top + (bottom - top - dy * (rows - 1)) / 2;
+    spots = [];
+    for (let r = 0; r < rows; r++) {
+      const k = Math.floor(n / rows) + (r < n % rows ? 1 : 0);
+      const dx = k > 1 ? Math.min((w - SEAT.w - 16) / (k - 1), SEAT.w * 2) : 0;
+      for (let c = 0; c < k; c++) spots.push({ x: w / 2 + (c - (k - 1) / 2) * dx, y: y0 + r * dy });
+    }
   }
   players.forEach((n, i) => { at[n] = spots[i]; });
   return at;

@@ -1835,7 +1835,8 @@ export default class MaestroPanel extends View {
     }
     const stage = div().id("stage").relative().flex_1().min_w(0).h_full().overflow_hidden()
       .on_hover((h, cx) => this.holdStage("stage", h, cx))
-      .on_size_change((size, cx) => {
+      .on_size_change((px, cx) => {
+        const size = L.unzoomed(px, herdr.settings?.()?.zoom);
         if (Math.abs(size.width - this.stageW) <= 1 && Math.abs(size.height - this.stageH) <= 1) return;
         this.stageW = size.width;
         this.stageH = size.height;
@@ -1952,7 +1953,8 @@ export default class MaestroPanel extends View {
     return v_flex().id("maestro-root").size_full().bg(t.surface ?? t.background).text_color(t.foreground)
       .track_focus(this.handle)
       .on_key_down((e, cx) => this.onKey(e, cx))
-      .on_size_change((size, cx) => {
+      .on_size_change((px, cx) => {
+        const size = L.unzoomed(px, herdr.settings?.()?.zoom);
         if (Math.abs(size.width - this.width) <= 1) return;
         this.width = size.width;
         cx.notify();
@@ -2004,7 +2006,8 @@ export default class MaestroPanel extends View {
     return v_flex().id("maestro-root").size_full().bg(t.surface ?? t.background).text_color(t.foreground)
       .track_focus(this.handle)
       .on_key_down((e, cx) => this.onKey(e, cx))
-      .on_size_change((size, cx) => {
+      .on_size_change((px, cx) => {
+        const size = L.unzoomed(px, herdr.settings?.()?.zoom);
         if (Math.abs(size.width - this.width) <= 1) return;
         // The board is a new element in the other layout; keep it at the end if it was there.
         if (size.width < L.NARROW !== this.width < L.NARROW && !this.unseen) this.scrollToEnd = true;
