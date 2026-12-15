@@ -74,14 +74,15 @@ type PlayerView struct {
 
 // PostView is a post with every field present, so the panel never meets a missing key.
 type PostView struct {
-	Seq  int       `json:"seq"`
-	From string    `json:"from"`
-	To   []string  `json:"to"`
-	Text string    `json:"text"`
-	Att  string    `json:"att"`
-	Size int       `json:"size"`
-	At   time.Time `json:"at"`
-	Via  string    `json:"via,omitempty"`
+	Seq    int       `json:"seq"`
+	From   string    `json:"from"`
+	To     []string  `json:"to"`
+	Text   string    `json:"text"`
+	Att    string    `json:"att"`
+	Size   int       `json:"size"`
+	At     time.Time `json:"at"`
+	Via    string    `json:"via,omitempty"`
+	Notice bool      `json:"notice,omitempty"`
 }
 
 // Need types, in the order the panel lists them.
@@ -309,7 +310,7 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 		if to == nil {
 			to = []string{}
 		}
-		snap.Posts = append(snap.Posts, PostView{Seq: p.Seq, From: p.From, To: to, Text: p.Text, Att: p.Att, Size: p.Size, At: p.At.UTC(), Via: p.Via})
+		snap.Posts = append(snap.Posts, PostView{Seq: p.Seq, From: p.From, To: to, Text: p.Text, Att: p.Att, Size: p.Size, At: p.At.UTC(), Via: p.Via, Notice: p.Notice})
 	}
 	return snap, nil
 }

@@ -392,3 +392,23 @@ func TestSnapshotLeaseStartsAtEachRenewal(t *testing.T) {
 		clock.t = clock.t.Add(15 * time.Minute)
 	}
 }
+
+func TestSnapshotDistinguishesNoticesFromPlayerCues(t *testing.T) {
+	s, core, c, _ := snapshotEnsemble(t)
+	ctx := t.Context()
+	if _, err := s.Notice(ctx, c, You, "", "@qa task #1 assigned"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Post(ctx, c, You, "@qa task #1 assigned"); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := s.Snapshot(ctx, core, SnapshotOptions{Ensemble: c.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(snap.Posts)
+	var posts []Post
+	if json.Unmarshal(raw, &posts) != nil || len(posts) != 2 || !posts[0].Notice || posts[1].Notice {
+		t.Fatalf("notice flags = %s", raw)
+	}
+}

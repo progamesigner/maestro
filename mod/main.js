@@ -53,6 +53,8 @@ export default class MaestroPanel extends View {
     this.width = 420;
     this.sel = null; // {kind: "need" | "player" | "post", key}
     this.filter = "all";
+    this.openNotices = new Set();
+    this.recipient = "";
     this.hovered = { needs: new Set(), ensemble: new Set() };
     this.leftAt = { needs: 0, ensemble: 0 };
     this.order = { needs: null, ensemble: null };
@@ -79,6 +81,10 @@ export default class MaestroPanel extends View {
     this.peekWant = new Set();
     this.replyIn = this.input("Reply", cx => this.sendReply(cx));
     this.composer = this.input("@name cue, Enter to send", (cx) => this.send(cx));
+    this.composer.on("change", (_e, cx) => {
+      if (!this.recipient && L.splitRecipient(this.composer.value())[0]) this.setDraft(this.composer.value());
+      cx.notify();
+    });
     this.titleIn = this.input("Title, e.g. Checkout revamp", (cx) => this.startEnsemble(cx));
     this.goalIn = this.input("Goal: what the ensemble should get done", (cx) => this.startEnsemble(cx));
     this.repoIn = this.input("Repository: a folder on that machine, e.g. ~/src/shop", (cx) => this.startEnsemble(cx));
@@ -380,7 +386,8 @@ export default class MaestroPanel extends View {
       this.leftAt = { needs: 0, ensemble: 0 };
       this.hist = null;
       this.histFor = null;
-      if (this.composer.value()) this.composer.set_value(L.draftForNewEnsemble(this.composer.value()));
+      this.openNotices.clear();
+      this.setDraft(L.draftForNewEnsemble(this.draft()));
     }
     const known = new Set(this.posts.map((p) => p.seq));
     const fresh = next.posts.filter((p) => !known.has(p.seq)).length;
@@ -503,16 +510,26 @@ export default class MaestroPanel extends View {
   }
 
   // `keep`: a draft already written to someone stays addressed to them (selecting is not replying).
+  draft() {
+    return (this.recipient ? this.recipient + " " : "") + this.composer.value();
+  }
+
+  setDraft(text) {
+    const [name, body] = L.splitRecipient(text);
+    this.recipient = name;
+    this.composer.set_value(body);
+  }
+
   compose(name, cx, keep = false) {
     if (this.full && this.tab !== "cues" && this.tab !== "players") this.showTab("cues");
-    const draft = this.composer.value();
-    this.composer.set_value(keep ? L.addressTo(draft, name) : L.prefill(draft, name));
+    const draft = this.draft();
+    this.setDraft(keep ? L.addressTo(draft, name) : L.prefill(draft, name));
     this.composer.focus();
     cx?.notify();
   }
 
   send(cx) {
-    const text = this.composer.value().trim();
+    const text = this.draft().trim();
     if (!text) return;
     if (!L.hasMention(text) || !L.stripMentions(text).trim()) {
       this.notice = L.hasMention(text) ? "Write a cue after the name." : "Start the cue with @name, or @all for everyone.";
@@ -520,7 +537,7 @@ export default class MaestroPanel extends View {
       return;
     }
     this.act([L.cueArgs(this.shownEnsemble, text)], cx, (_out, cx) => {
-      this.composer.set_value("");
+      this.setDraft("");
       this.scrollToEnd = true;
       this.unseen = 0;
     });
@@ -574,6 +591,7 @@ export default class MaestroPanel extends View {
   select(sel) {
     const was = this.selectedWho();
     this.sel = sel;
+    this.revealNeed = sel?.kind === "need";
     const n = this.selectedNeed();
     if (n?.type === "post" && this.replyTo?.seq !== n.seq) {
       this.replyTo = n;
@@ -585,8 +603,8 @@ export default class MaestroPanel extends View {
       this.confirmRemove = null;
       this.assignFor = null;
       this.diff = null;
-      const draft = this.composer.value();
-      if (now && L.retarget(draft, now) !== draft) this.composer.set_value(L.retarget(draft, now));
+      const draft = this.draft();
+      if (now && L.retarget(draft, now) !== draft) this.setDraft(L.retarget(draft, now));
     }
   }
 
@@ -770,6 +788,7 @@ export default class MaestroPanel extends View {
       .bg(solid ? t.solid : opts.on ? t.selected : t.raised)
       .border(1).border_color(opts.on ? t.accent : t.border)
       .hover((s) => s.bg(solid ? t.solid : t.hover))
+      .role("button").accessibility_label(opts.tip ?? label)
       .when(!!opts.tip, (el) => el.tooltip(opts.tip))
       .on_click((_e, cx) => { if (!this.busy || opts.always) onClick(cx); })
       .child(label);
@@ -801,23 +820,41 @@ export default class MaestroPanel extends View {
       .when(!!extra, (el) => el.child(extra));
   }
 
+  bar(t, groups) {
+    const total = groups.reduce((count, g) => count + g.count, 0);
+    return h_flex().w_full().h(5).rounded(3).overflow_hidden().bg(t.border)
+      .children(groups.filter(g => g.count).map(g =>
+        div().h_full().w(`${100 * g.count / total}%`).bg(t[g.color] ?? t.dim)));
+  }
+
   header(t) {
     const s = this.snap;
     const ensemble = s?.ensemble;
     const conductor = ensemble ? (ensemble.conductor === s.me ? "you conduct" : `${ensemble.conductor} conducts`) : "";
     const many = (s?.ensembles?.length ?? 0) > 1;
-    return h_flex().id("hdr").px(10).h(34).gap(6).items_center().border_b(1).border_color(t.border).flex_none()
+    const top = h_flex().id("hdr").px(10).h(34).gap(6).items_center().border_b(1).border_color(t.border).flex_none()
       .child(h_flex().id("hdr-title").min_w(0).gap(4).items_center()
         .when(many, (el) => el.cursor_pointer().hover((st) => st.text_color(t.accent))
           .on_click((_e, cx) => { this.drawer = this.drawer === "ensembles" ? null : "ensembles"; cx.notify(); }))
         .child(div().truncate().text_size(13).font_semibold().text_color(t.foreground).child(ensemble?.title ?? "Maestro"))
         .when(many, (el) => el.child(div().text_size(11).text_color(t.dim).child(`▾ ${s.ensembles.length}`))))
-      .when(!!conductor, (el) => el.child(div().flex_none().text_size(12).text_color(t.muted).child(`· ${conductor}`)))
+      .when(this.full && !!conductor, (el) => el.child(div().flex_none().text_size(12).text_color(t.muted).child(`· ${conductor}`)))
       .child(div().flex_1())
       .when(this.busy, (el) => el.child(div().text_size(12).text_color(t.dim).frames(L.SPINNER, 180).child("◐")))
       .when(this.full, (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(`on ${this.hub ?? "this computer"}`)))
       .when(!this.full && !!ensemble, (el) => el.child(this.btn(t, "hdr-full", "⤢", () => this.openFull(), { tip: "Open full view", always: true })))
       .child(this.btn(t, "hdr-menu", "⋯", (cx) => { this.drawer = this.drawer === "menu" ? null : "menu"; cx.notify(); }, { tip: "Menu", always: true }));
+    if (this.full || !ensemble || this.focusMode) return top;
+    const groups = L.health(s.players);
+    const done = s.tasks.filter(k => k.state === "done").length;
+    return v_flex().flex_none().child(top).child(v_flex().px(10).py(6).gap(5)
+      .child(div().truncate().text_size(12).text_color(t.muted)
+        .child(`${conductor} · ${s.players.length} players · on ${this.hub ?? "this computer"}`))
+      .child(this.bar(t, groups))
+      .child(h_flex().flex_wrap().gap(7).items_center()
+        .children(groups.map(g => div().text_size(11).text_color(t[g.color] ?? t.muted).child(`${g.symbol} ${g.count} ${g.word}`)))
+        .child(div().flex_1())
+        .child(div().text_size(11).text_color(t.muted).child(`tasks ${done}/${s.tasks.length}`))));
   }
 
   // What baton doctor found while the panel cannot read the ensemble: each failing check and its fix.
@@ -1006,8 +1043,14 @@ export default class MaestroPanel extends View {
     const needs = this.snap.needs_you;
     const rows = this.stable("needs", needs, L.needKey);
     const count = needs.length;
+    const selected = rows.findIndex(r => this.sel?.kind === "need" && r.key === this.sel.key);
+    const height = r => !r.item ? 32 : 57 + (r.item.type === "blocked" ? 106 : 0)
+      + (r.item.type === "post" && this.sel?.key === r.key ? 32 : 0);
+    const limit = L.needPage(rows, selected).reduce((sum, r) => sum + height(r), 0);
+    if (selected >= 0 && this.revealNeed) this.needsScroll.scroll_to_item(selected);
+    this.revealNeed = false;
     const list = v_flex().id("needs-list").track_scroll(this.needsScroll).overflow_y_scrollbar()
-      .max_h(narrow ? 302 : 390).children(rows.map(r => this.needRow(t, r)));
+      .max_h(Math.min(365, limit)).children(rows.map(r => this.needRow(t, r).h(height(r))));
     const focus = count ? this.btn(t, "focus-needs", this.focusMode ? "Exit Esc" : "Focus ▸ F", cx => {
       if (!this.focusMode) return this.openFocus(cx);
       this.focusMode = false;
@@ -1075,7 +1118,7 @@ export default class MaestroPanel extends View {
     const m = r.item;
     if (!m) return [h_flex().id(`mem-${r.key}`).on_hover((h) => this.rowHover("ensemble", r.key, h)).h(ROW).px(10).items_center().text_size(12).text_color(t.dim).child(`${r.key} left the ensemble`)];
     const sel = this.sel?.kind === "player" && this.sel.key === m.name;
-    const line = L.playerLine(m, idle.get(m.name));
+    const { line, chip, glob } = L.rosterDetail(m, this.snap, idle.get(m.name));
     const row = h_flex().id(`mem-${m.name}`).on_hover((h) => this.rowHover("ensemble", r.key, h)).h(ROW).px(10).gap(6).items_center().cursor_pointer()
       .bg(sel ? t.selected : t.surface ?? t.background).hover((st) => st.bg(sel ? t.selected : t.hover))
       .on_click((_e, cx) => { this.select({ kind: "player", key: m.name }); this.compose(m.name, cx, true); })
@@ -1083,11 +1126,12 @@ export default class MaestroPanel extends View {
       .child(h_flex().w(narrow ? 86 : 80).flex_none().gap(3).items_center()
         .child(div().min_w(0).truncate().text_size(12.5).font_semibold().text_color(m.status === "gone" ? t.dim : t.foreground).child(m.name))
         .when(m.conductor, (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).tooltip("Conductor").child("♪"))))
-      .when(narrow || !this.compact, (el) => el.child(div().w(44).flex_none().truncate().text_size(11.5).text_color(t.dim).child(m.agent)))
-      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(m.status === "blocked" ? t.blocked : t.muted).child(line))
-      .when(m.status === "working" && m.progress != null, (el) => el.child(div().flex_none().text_size(11.5).text_color(t.muted).child(L.progressText(m.progress))))
-      .when(m.undelivered > 0, (el) => el.child(div().flex_none().px(4).rounded(6).bg(t.raised).border(1).border_color(t.border)
-        .text_size(10.5).text_color(t.muted).tooltip(`${m.undelivered} cue${m.undelivered > 1 ? "s" : ""} not delivered yet`).child(String(m.undelivered))));
+      .child(div().w(42).flex_none().truncate().text_size(11.5).text_color(t.dim).child(m.agent))
+      .child(div().flex_1().min_w(0).truncate().tooltip(line).text_size(12).text_color(m.status === "blocked" ? t.blocked : t.muted).child(line))
+      .when(!!chip, el => el.child(m.status === "gone"
+        ? this.btn(t, `revive-row-${m.name}`, chip, cx => this.act([this.ensembleArgs(["revive"], ["--", m.name])], cx), { size: 11, h: 20 })
+        : div().max_w(102).truncate().tooltip(chip).px(5).rounded(4).bg(t.raised).text_size(10.5).text_color(t.muted)
+          .when(!!glob, c => c.font_family("JetBrains Mono")).child(chip)));
     if (!(narrow && sel)) return [row];
     return [row, v_flex().id(`mem-${m.name}-actions`).on_hover((h) => this.rowHover("ensemble", `${r.key}+`, h)).px(10).pb(6).pl(30).gap(6).bg(t.selected).child(this.playerActions(t, m))];
   }
@@ -1127,39 +1171,47 @@ export default class MaestroPanel extends View {
   boardView(t) {
     const s = this.snap;
     const me = s.me;
-    const toMe = this.posts.filter((p) => (p.to ?? []).includes(me)).length;
+    const toMe = L.cueFilter(this.posts, "me", me).length;
     const chip = (key, label) => div().id(`flt-${key}`).px(6).rounded(4).cursor_pointer().text_size(11.5)
       .text_color(this.filter === key ? t.foreground : t.dim).when(this.filter === key, (el) => el.bg(t.selected))
       .hover((st) => st.text_color(t.foreground))
       .on_click((_e, cx) => { this.filter = key; this.scrollToEnd = true; this.unseen = 0; cx.notify(); }).child(label);
-    const head = h_flex().id("sec-board").px(10).pt(8).pb(4).gap(4).items_center()
+    const head = h_flex().id("sec-board").flex_wrap().px(10).pt(8).pb(4).gap(4).items_center()
       .child(div().text_size(10.5).font_semibold().text_color(t.dim).child("CUES"))
       .child(div().w(6))
       .child(chip("all", "All")).child(div().text_size(11).text_color(t.dim).child("·"))
       .child(chip("me", toMe ? `To me ${toMe}` : "To me")).child(div().text_size(11).text_color(t.dim).child("·"))
-      .child(chip("tasks", `Tasks ${s.tasks.length}`));
-    let body;
-    if (this.filter === "tasks") body = this.tasksView(t);
-    else {
-      const posts = L.filterPosts(this.posts, this.filter, me);
-      if (this.scrollToEnd && posts.length) {
-        this.boardScroll.scroll_to_item(posts.length - 1);
-        this.scrollToEnd = false;
-      }
-      if (this.unseen && this.atBottom()) this.unseen = 0;
-      body = posts.length
-        ? v_flex().id("board").flex_1().min_h(0).track_scroll(this.boardScroll).overflow_y_scrollbar()
-          .on_scroll_wheel((_e, cx) => { if (this.unseen) cx.notify(); })
-          .children(posts.map((p) => this.postRow(t, p)))
-        : div().flex_1().px(10).text_size(12).text_color(t.dim).child(this.filter === "me" ? "Nothing addressed to you yet." : "No cues yet. Write one below: @name …");
+      .child(chip("unanswered", "Unanswered")).child(chip("tasks", "Tasks"));
+    const groups = L.noticeGroups(L.cueFilter(this.posts, this.filter, me));
+    if (this.scrollToEnd && groups.length) {
+      this.boardScroll.scroll_to_item(groups.length - 1);
+      this.scrollToEnd = false;
     }
+    if (this.unseen && this.atBottom()) this.unseen = 0;
+    const body = groups.length
+      ? v_flex().id("board").flex_1().min_h(0).track_scroll(this.boardScroll).overflow_y_scrollbar()
+        .on_scroll_wheel((_e, cx) => { if (this.unseen) cx.notify(); })
+        .children(groups.map(group => {
+          const p = group[0];
+          if (group.length === 1) return this.postRow(t, p);
+          const open = this.openNotices.has(p.seq);
+          return v_flex().flex_none()
+            .child(div().id(`notices-${p.seq}`).px(10).py(5).text_size(12).text_color(t.muted).truncate().cursor_pointer()
+              .on_click((_e, cx) => {
+                if (open) this.openNotices.delete(p.seq);
+                else this.openNotices.add(p.seq);
+                cx.notify();
+              }).child(`${open ? "▾" : "▸"} ${group.length} notices: ${L.stripMentions(p.text)}`))
+            .when(open, el => el.children(group.map(post => this.postRow(t, post))));
+        }))
+      : div().flex_1().px(10).text_size(12).text_color(t.dim).child("No cues match this filter.");
     return v_flex().flex_1().min_h(0).border_t(1).border_color(t.border)
       .child(head)
       .child(body)
       .when(this.unseen > 0, (el) => el.child(h_flex().id("new-pill").justify_center().py(3).cursor_pointer().bg(t.raised)
         .border_t(1).border_color(t.border).text_size(12).text_color(t.accent)
         .on_click((_e, cx) => { this.scrollToEnd = true; this.unseen = 0; cx.notify(); })
-        .child(`↓ ${this.unseen} new cue${this.unseen > 1 ? "s" : ""}`)));
+        .child(`${this.unseen} new ↓`)));
   }
 
   postRow(t, p) {
@@ -1248,7 +1300,12 @@ export default class MaestroPanel extends View {
   composerView(t) {
     return v_flex().flex_none().px(8).py(6).gap(4).border_t(1).border_color(t.border)
       .child(h_flex().gap(6).items_center()
-        .child(div().flex_1().child(this.field(t, this.composer, this.typing > 0)))
+        .when(!!this.recipient, el => el.child(this.btn(t, "recipient", this.recipient + " ×", cx => {
+          this.recipient = "";
+          this.composer.focus();
+          cx.notify();
+        }, { tip: "Remove recipient", on: true })))
+        .child(div().flex_1().min_w(0).child(this.field(t, this.composer, this.typing > 0)))
         .child(this.btn(t, "send", "send ⏎", (cx) => this.send(cx), { solid: true, h: 28 })));
   }
 
@@ -1417,7 +1474,7 @@ export default class MaestroPanel extends View {
     const pill = this.unseen > 0 ? h_flex().id("new-pill").justify_center().py(3).cursor_pointer().bg(t.raised).flex_none()
       .border_t(1).border_color(t.border).text_size(12).text_color(t.accent)
       .on_click((_e, cx) => { this.scrollToEnd = true; this.unseen = 0; cx.notify(); })
-      .child(`↓ ${this.unseen} new cue${this.unseen > 1 ? "s" : ""}`) : null;
+      .child(`${this.unseen} new ↓`) : null;
     const left = v_flex().flex_1().min_w(0).h_full()
       .child(bar).when(!!older, (el) => el.child(older)).child(rows).when(!!pill, (el) => el.child(pill)).child(this.composerView(t));
     if (narrow) return left;

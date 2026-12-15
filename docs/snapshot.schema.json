@@ -171,7 +171,8 @@
         "att": { "type": "string" },
         "size": { "type": "integer", "minimum": 0 },
         "at": { "$ref": "#/$defs/time" },
-        "via": { "$ref": "#/$defs/via" }
+        "via": { "$ref": "#/$defs/via" },
+        "notice": { "const": true, "description": "Set only for automatic notices." }
       }
     },
     "task": {

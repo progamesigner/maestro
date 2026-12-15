@@ -30,6 +30,19 @@ requests 14 lines from `baton peek` and trims the preview. Idle cards offer
 the oldest open task. Select a question to reply inline with Enter.
 **Focus ▸ F** opens the queue from the section header.
 
+## Sidebar
+
+The header names the conductor and hub. The bar shows each status group’s
+share of the ensemble. Symbols and counts below it identify the groups.
+Player rows show the current task and progress, then the first lease, queue
+length or Revive action.
+
+Filter cues by All, To me, Unanswered or Tasks. Expand a group of consecutive
+`notice: true` posts to see each update. When you scroll up, **N new ↓**
+takes you back to the latest cue. Type `@name ` to set the recipient chip.
+The panel drops blank rows from terminal previews and scrolls the selected
+card into view with its action.
+
 ## Flows, fastest path first
 
 | You want to | Path |

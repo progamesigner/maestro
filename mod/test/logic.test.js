@@ -795,3 +795,37 @@ test("an inline reply stays addressed to its post and ignores an empty reply", (
   assert.deepEqual(L.replyArgs("aa", "pm", "@pm -yes"), ["cue", "--ensemble", "aa", "--", "@pm -yes"]);
   assert.equal(L.replyArgs("aa", "pm", "@pm "), null);
 });
+
+test("prompt rows skip blank lines before taking the five latest", () => {
+  assert.deepEqual(L.promptRows(["a", " ", "b", "", "c", "d", "e", "   "]), ["a","b","c","d","e"]);
+});
+
+test("a selected card and its actions always stay on the visible page", () => {
+  for (let i = 0; i < 8; i++) assert.ok(L.needPage([0,1,2,3,4,5,6,7], i).includes(i));
+  assert.deepEqual(L.needPage([0,1,2,3], 0), [0,1,2]);
+});
+
+test("health accounts for every seat and roster chips have one priority", () => {
+  const players = ["working","starting","blocked","done","idle","","gone","error"].map(status => ({status}));
+  assert.deepEqual(L.health(players).map(g => g.count), [2,1,3,2]);
+  const m = { name: "qa", undelivered: 3, task: 4, progress: 34 };
+  const s = { tasks: [{ id: 4, title: "Check" }], leases: [{player:"qa", glob:"src/**"}] };
+  assert.equal(L.rosterDetail(m,s).line, "#4 Check · 34%");
+  assert.equal(L.rosterDetail(m,s).chip, "src/**");
+  assert.equal(L.rosterDetail({...m,status:"gone"},s).chip, "Revive");
+  assert.equal(L.rosterDetail(m,{...s,leases:[]}).chip, "3 queued");
+});
+
+test("only consecutive notices fold and notices never answer a question", () => {
+  const posts = [1,2,3,4,6].map(seq => ({ seq, notice: seq !== 1, to: ["pm"], from:"you", text:"task #3" }));
+  posts[0] = {seq:1,from:"pm",to:["you"],text:"@you ship?"};
+  assert.deepEqual(L.cueFilter(posts,"unanswered","you"), [posts[0]]);
+  const groups = L.noticeGroups(posts);
+  assert.deepEqual(groups.map(g => g.length), [1,3,1]);
+  assert.deepEqual(groups.flat(), posts);
+});
+
+test("only a complete first recipient becomes a removable composer chip", () => {
+  assert.deepEqual(L.splitRecipient("@qa @ops test"), ["@qa","@ops test"]);
+  assert.deepEqual(L.splitRecipient("@q"), ["","@q"]);
+});

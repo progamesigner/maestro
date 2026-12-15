@@ -124,7 +124,7 @@ export function needWait(n, now = Date.now()) {
 export function promptRows(lines) {
   const rows = (lines ?? []).map(line => clean(line).replace(/\n/g, " ").trimEnd());
   while (rows.length && !rows.at(-1)) rows.pop();
-  return rows.slice(-5);
+  return rows.filter(line => line.trim()).slice(-5);
 }
 
 export function needTask(player, tasks) {
@@ -622,7 +622,7 @@ export function cueFilter(posts, filter, me) {
   if (filter === "tasks") return posts.filter((p) => TASK_REF.test(p.text ?? ""));
   if (filter === "unanswered") {
     const answered = new Map(); // sender → seq of your last cue to them
-    for (const p of posts) if (p.from === me) for (const n of to(p)) answered.set(n, p.seq);
+    for (const p of posts) if (p.from === me && !p.notice) for (const n of to(p)) answered.set(n, p.seq);
     return posts.filter((p) => p.from !== me && to(p).includes(me) && !((answered.get(p.from) ?? 0) > p.seq));
   }
   if (filter?.startsWith("p:")) {
@@ -914,4 +914,45 @@ export function rosterChange(prev, names) {
 export function countChanges(prev, next) {
   if (!prev) return [];
   return [...next].filter(([k, v]) => prev.has(k) && prev.get(k) !== v).map(([k]) => k);
+}
+
+export function needPage(rows, selected) {
+  const start = Math.max(0, Math.min(rows.length - 3, selected - 2));
+  return rows.slice(start, start + 3);
+}
+
+export function health(players) {
+  const counts = [0, 0, 0, 0];
+  for (const { status } of players) {
+    const i = status === "working" || status === "starting" ? 0 : status === "blocked" ? 1
+      : status === "gone" || status === "error" ? 3 : 2;
+    counts[i]++;
+  }
+  return ["working", "blocked", "idle", "error"].map((key, i) => ({
+    ...STATUS[key], word: ["playing", "need you", "resting", "exited/error"][i], count: counts[i],
+  }));
+}
+
+export function rosterDetail(m, snap, idle) {
+  const task = snap.tasks.find(k => k.id === m.task);
+  const glob = snap.leases.find(l => l.player === m.name)?.glob;
+  const progress = progressText(m.progress);
+  const line = task ? `#${task.id} ${task.title}` : playerLine(m, idle);
+  const chip = m.status === "gone" ? "Revive" : glob || (m.undelivered ? `${m.undelivered} queued` : "");
+  return { line: [line, progress].filter(Boolean).join(" · "), chip, glob };
+}
+
+export function noticeGroups(posts) {
+  const groups = [];
+  for (const p of posts) {
+    const prev = groups.at(-1)?.at(-1);
+    if (p.notice && prev?.notice && prev.seq + 1 === p.seq) groups.at(-1).push(p);
+    else groups.push([p]);
+  }
+  return groups;
+}
+
+export function splitRecipient(text) {
+  const match = /^(@[\w.-]+)\s+/.exec(text);
+  return match ? [match[1], text.slice(match[0].length)] : ["", text];
 }
