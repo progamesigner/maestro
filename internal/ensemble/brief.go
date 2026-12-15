@@ -7,6 +7,8 @@ import (
 	"unicode/utf8"
 )
 
+const AskHelp = "Ask @you only for decisions the person must make (irreversible steps, secrets, spending, product or taste). Give 2–4 choices with --option and use --recommend N (1-based) when you have a preference."
+
 // Brief is a spawned player's first message: its whole onboarding to the ensemble. It teaches the five commands
 // the player needs and how posts reach it, and points to baton help for the rest.
 func Brief(c *Ensemble, m *Player) string {
@@ -68,6 +70,7 @@ func Brief(c *Ensemble, m *Player) string {
 	line("Your commands:")
 	line("- baton read --me: the posts addressed to you. A long post arrives as a summary; baton read N prints it.")
 	line("- baton cue \"@name text\": post to a player, to @you, or to @all.")
+	line("- " + AskHelp)
 	if conductor == m.Name {
 		line("- baton task add \"title\" --to NAME: give a player a task; it is told at once.")
 	} else {

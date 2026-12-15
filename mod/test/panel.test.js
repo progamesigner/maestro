@@ -93,3 +93,19 @@ test("the first move outside a redrawn resolved item releases Focus", () => {
   assert.equal(f.complete, true);
   assert.equal(timers, 1);
 });
+
+test("numbers answer only offered choices in Focus and on the strip", () => {
+  const p = panel("post","working");
+  const n = {type:"post", seq:10, from:"pm", options:["flag it","wait"], recommend:1};
+  p.focusMode.n = n;
+  p.snap.needs_you = [n];
+  p.focusAction("3",cx);
+  assert.equal(p.commands,undefined);
+  p.focusAction("2",cx);
+  assert.deepEqual(p.commands,[["answer","10","2","--ensemble","abc"]]);
+  p.focusMode = false;
+  p.full = true;
+  p.handle = {is_focused:() => true};
+  p.onKey({key:"1"},cx);
+  assert.deepEqual(p.commands,[["answer","10","1","--ensemble","abc"]]);
+});

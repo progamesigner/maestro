@@ -12,6 +12,8 @@ baton pass NAME
 baton limit [N]
 
 baton cue "@a @b text"
+baton cue --option A --option B [--option C] [--option D] [--recommend N] -- "@you question"
+baton answer N K [--ensemble ID] [-- note]
 baton tutti "text"
 baton read [N] [--me] [--since N] [--json]
 baton log [--from NAME] [--to NAME] [--since N] [--grep TEXT] [-n 50] [--json]

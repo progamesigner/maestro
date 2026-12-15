@@ -131,7 +131,7 @@ def cue(s, text, sender=None, say=True, notice=False):
             rank = {"blocked": 0, "post": 1, "idle": 2, "error": 3}
             s["needs_you"].sort(key=lambda n: rank[n["type"]])
     else:
-        drop_needs(s, lambda n: n["type"] != "post" and not (n["type"] == "idle" and n["player"] in to))
+        drop_needs(s, lambda n: n.get("from") not in to and not (n["type"] == "idle" and n["player"] in to))
     if say:
         print(f"posted #{seq}")
 
@@ -248,6 +248,11 @@ def main(argv):
     elif s["ensemble"] is None:
         print("baton: no ensemble is open; start one with baton init", file=sys.stderr)
         return 1
+    elif cmd == "answer":
+        seq, choice = map(int, pos[:2])
+        ask = next(p for p in s["posts"] if p["seq"] == seq)
+        cue(s, f"@{ask['from']} #{seq} → {ask['options'][choice-1]}")
+        s["posts"][-1].update(answers=seq, choice=choice)
     elif cmd in ("cue", "tutti"):
         text = " ".join(pos)
         cue(s, text if cmd == "cue" else "@all " + text)

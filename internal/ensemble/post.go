@@ -22,8 +22,20 @@ const (
 	summaryLimit    = 120
 )
 
+type Options struct {
+	Choices   []string `json:"options,omitempty"`
+	Recommend int      `json:"recommend,omitempty"`
+}
+
+type Answer struct {
+	Answers int `json:"answers,omitempty"`
+	Choice  int `json:"choice,omitempty"`
+}
+
 // Post is one message on the board. A long post keeps only a summary here; its body is in an attachment.
 type Post struct {
+	Options
+	Answer
 	Seq  int       `json:"seq"`
 	From string    `json:"from"`
 	To   []string  `json:"to"`
@@ -107,31 +119,66 @@ func (c *Ensemble) CheckPost(from, text string) ([]string, error) {
 
 // Post appends a message to the ensemble's log. Its leading @names are the recipients.
 func (s *Store) Post(ctx context.Context, c *Ensemble, from, text string) (Post, error) {
-	return s.post(ctx, c, from, "", text, false)
+	return s.post(ctx, c, from, "", text, Post{})
 }
 
 // PostVia is Post from the terminal via, which the log keeps so the person can see where a post came from.
 func (s *Store) PostVia(ctx context.Context, c *Ensemble, from, via, text string) (Post, error) {
-	return s.post(ctx, c, from, via, text, false)
+	return s.post(ctx, c, from, via, text, Post{})
 }
 
 // Notice posts text like PostVia, marked as a notice that answers no one.
 func (s *Store) Notice(ctx context.Context, c *Ensemble, from, via, text string) (Post, error) {
-	return s.post(ctx, c, from, via, text, true)
+	return s.post(ctx, c, from, via, text, Post{Notice: true})
 }
 
 // RefusalNotice posts r as a notice from the player whose change r's lease stopped.
 func (s *Store) RefusalNotice(ctx context.Context, c *Ensemble, from, via string, r Refusal) (Post, error) {
-	return s.post(ctx, c, from, via, r.Text, true, r.Globs...)
+	return s.post(ctx, c, from, via, r.Text, Post{Notice: true, Refused: r.Globs})
 }
 
-func (s *Store) post(ctx context.Context, c *Ensemble, from, via, text string, notice bool, refused ...string) (Post, error) {
+func (s *Store) Ask(ctx context.Context, c *Ensemble, from, via, text string, options Options) (Post, error) {
+	if len(options.Choices) < 2 || len(options.Choices) > 4 || options.Recommend < 0 || options.Recommend > len(options.Choices) {
+		return Post{}, errors.New("give 2–4 options and recommend one of them by number")
+	}
+	for i, choice := range options.Choices {
+		choice = Clean(choice)
+		if strings.Contains(choice, "\n") || strings.TrimSpace(choice) == "" || utf8.RuneCountInString(strings.TrimSpace(choice)) > 80 {
+			return Post{}, errors.New("each option must be one line of 1–80 characters")
+		}
+		options.Choices[i] = strings.TrimSpace(choice)
+	}
+	if !slices.Contains(Recipients(Clean(text)), You) {
+		return Post{}, errors.New("include @you among the leading mentions for a decision")
+	}
+	return s.post(ctx, c, from, via, text, Post{Options: options})
+}
+
+func (s *Store) Answer(ctx context.Context, c *Ensemble, via string, seq, k int, note string) (Post, error) {
+	ask, _, err := s.Read(ctx, c, seq)
+	if err != nil {
+		return Post{}, err
+	}
+	if !ask.Addressed(You) || !slices.Contains(ask.To, You) || len(ask.Choices) == 0 {
+		return Post{}, fmt.Errorf("#%d has no options for you", seq)
+	}
+	if k < 1 || k > len(ask.Choices) {
+		return Post{}, fmt.Errorf("choose 1 through %d", len(ask.Choices))
+	}
+	text := fmt.Sprintf("@%s #%d → %s", ask.From, seq, ask.Choices[k-1])
+	if note != "" {
+		text += " " + note
+	}
+	return s.post(ctx, c, You, via, text, Post{Answer: Answer{Answers: seq, Choice: k}})
+}
+
+func (s *Store) post(ctx context.Context, c *Ensemble, from, via, text string, p Post) (Post, error) {
 	text = strings.TrimSpace(Clean(text))
 	to, err := c.CheckPost(from, text)
 	if err != nil {
 		return Post{}, err
 	}
-	p := Post{From: from, To: to, Text: text, At: s.now(), Via: via, Notice: notice, Refused: refused}
+	p.From, p.To, p.Text, p.At, p.Via = from, to, text, s.now(), via
 	if len(text) > InlineLimit {
 		// The body is written first, under a fresh key, so a reader never sees a post whose body is missing.
 		key := randomHex(8)

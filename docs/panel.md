@@ -32,6 +32,23 @@ requests 14 lines from `baton peek` and trims the preview. Idle cards offer
 the oldest open task. Select a question to reply inline with Enter.
 **Focus ▸ F** opens the queue from the section header.
 
+## Questions with choices
+
+A player can ask `baton cue --option "Use a flag" --option "Wait" --recommend 1 -- "@you Ship?"`.
+Use two to four single-line choices of up to 80 characters each. Include
+`@you` in the leading mentions. Reserve these questions for decisions only
+the person can make, such as spending money or approving an irreversible step.
+
+In Needs you, the strip or Focus, click a choice or press its number (1–4).
+A filled button marks the recommendation. Press `r` to write a different
+reply. The panel runs `baton answer N K` for choice K of post N. You can
+append `-- note` at the command line. The answer goes to the sender and
+resolves outstanding questions from that player like any other reply.
+
+Questions carry `options` and an optional one-based `recommend` in posts and
+Needs you. Answer posts carry `answers` (the question number) and `choice`.
+Cues marks the chosen option when both posts are loaded.
+
 ## Sidebar
 
 The header names the conductor and hub. The bar shows each status group’s
@@ -128,7 +145,7 @@ The mod places itself as a sidebar. It works at two widths.
 - Overview shows the top prompt and links to Focus. **While you were away** compares the last saved view for this machine and ensemble with the current snapshot. It counts completed tasks, new cues (including how many of the loaded cues reached you), arrivals and exits. You can revive an exited player or give their work to someone else. Changes that came and went between views are invisible.
 - Goal splits tasks into done, in progress and open, and flags claims whose owner left or exited. Latest cues shows three posts. Leases uses the same countdown and remaining share as the Leases tab.
 - The small stage omits you and puts the conductor in front. A ring shows the fraction of each player’s tasks done. Dashed amber marks players waiting for you. Dashed gray marks exited players. Up to six recent cue arrows connect seats. **Stage →** opens the full stage.
-- Cues: filters All, To me, Unanswered (to you, and you have not cued its sender since; an `@all` answers no one), Tasks (cues that name `task #N`) and one player. The list is virtual, one header line and one text line a cue, so thousands stay cheap; the reader on the right shows the selected cue in full, with Read all and Reply. "Load older" asks `baton log -n 200`, then 400 and so on, and keeps the row you were reading in place. When the snapshot's newest cues skip past what the view holds, it reads the gap with `baton log --since N -n 0`.
+- Cues: filters All, To me, Unanswered (to you, and you have not cued its sender since; an `@all` answers no one), Tasks (cues that name `task #N`) and one player. The list is virtual, one header line and one text line a cue, plus any choices, so thousands stay cheap; the reader on the right shows the selected cue in full, with Read all and Reply. "Load older" asks `baton log -n 200`, then 400 and so on, and keeps the row you were reading in place. When the snapshot's newest cues skip past what the view holds, it reads the gap with `baton log --since N -n 0`.
 - Players: one card per player with its status, role and agent, task, leases, and "N cues queued" while cues wait for delivery. Selecting a card opens the inspector on the right: the terminal preview (a `baton peek` every 3 s for the selected player only, when herdr does not draw that terminal), its task and leases, `diff --stat` on request, and the actions Open terminal, Give task…, Pass the baton, Revive, Kill and Remove…. Remove… first says what happens: the player leaves and its leases are freed; a terminal baton started ends, one bound with `--terminal` keeps running, and a worktree stays with its branch. "+ Add player" opens the same form as the sidebar.
 - Tasks: a field to add an open task, and three columns, Open, In progress and Done. Each card shows its owner and the owner's status; a claimed task whose owner exited or left the ensemble is outlined and says nobody works on it. Open and claimed tasks offer Give to… (the players still running), claimed ones Drop (back to Open, with no owner), done ones Reopen (back to their owner). Narrower than 640 px, the tab shows the sidebar's task list.
 - Leases: each lock with its holder's status and name and a countdown to its end, redrawn every second. Clicking the holder opens its card in Players. Break… asks first, then runs `baton lease break --glob`, which tells the holder on the board.

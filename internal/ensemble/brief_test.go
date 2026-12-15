@@ -22,6 +22,7 @@ Posts reach you as lines like "[maestro #12 from pm] @engineer text". Act on tho
 Your commands:
 - baton read --me: the posts addressed to you. A long post arrives as a summary; baton read N prints it.
 - baton cue "@name text": post to a player, to @you, or to @all.
+- Ask @you only for decisions the person must make (irreversible steps, secrets, spending, product or taste). Give 2–4 choices with --option and use --recommend N (1-based) when you have a preference.
 - baton task done N --note "what came of it": finish task N; the conductor is told.
 - baton lease 'src/cart/**' --ttl 1h: reserve files before editing; baton unlease drops them. If someone else holds them, ask them or work on something else.
 - baton status: who is in the ensemble, who conducts, and who holds which files.
@@ -53,6 +54,7 @@ Posts reach you as lines like "[maestro #12 from engineer] @pm text". Act on tho
 Your commands:
 - baton read --me: the posts addressed to you. A long post arrives as a summary; baton read N prints it.
 - baton cue "@name text": post to a player, to @you, or to @all.
+- Ask @you only for decisions the person must make (irreversible steps, secrets, spending, product or taste). Give 2–4 choices with --option and use --recommend N (1-based) when you have a preference.
 - baton task add "title" --to NAME: give a player a task; it is told at once.
 - baton lease 'src/cart/**' --ttl 1h: reserve files before editing; baton unlease drops them. If someone else holds them, ask them or work on something else.
 - baton status: who is in the ensemble, who conducts, and who holds which files.

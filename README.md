@@ -35,6 +35,10 @@ baton read
 The conductor can add players, up to four including itself by default.
 Watch the panel or run `baton read` for questions addressed to `@you`.
 
+For a decision, a player can offer choices with
+`baton cue --option "Use a flag" --option "Wait" --recommend 1 -- @you Ship?`.
+Press the option number in Focus or run `baton answer 10 1` for post #10.
+
 Once you've saved the work, run `baton close --cleanup --stop`. It asks
 before stopping agents it started and prints any worktree cleanup commands.
 

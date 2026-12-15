@@ -1037,3 +1037,18 @@ export function miniCurve(a, b, others) {
   }
   return best;
 }
+
+export function choiceLines(p, answers) {
+  return (p.options ?? []).map((text,i) =>
+    `${answers.get(p.seq) === i+1 ? "✓ " : ""}${i+1}  ${text}${p.recommend === i+1 ? " · Recommended" : ""}`);
+}
+
+// Two choices fit one virtual row. Navigation still counts posts.
+export function cueRows(posts) {
+  const rows = [];
+  for (const p of posts) {
+    rows.push({p, offset: -1});
+    for (let i = 0; i < (p.options?.length ?? 0); i += 2) rows.push({p, offset:i});
+  }
+  return rows;
+}

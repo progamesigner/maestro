@@ -74,6 +74,8 @@ type PlayerView struct {
 
 // PostView is a post with every field present, so the panel never meets a missing key.
 type PostView struct {
+	Options
+	Answer
 	Seq    int       `json:"seq"`
 	From   string    `json:"from"`
 	To     []string  `json:"to"`
@@ -95,6 +97,7 @@ const (
 
 // Need is one item under "Needs you". Which fields it carries depends on Type; every type carries SinceMS.
 type Need struct {
+	Options
 	Type    string
 	Player  string
 	Kind    string
@@ -119,12 +122,13 @@ func (n Need) MarshalJSON() ([]byte, error) {
 		}{n.Type, n.Player, n.Kind, n.Msg, n.SinceMS})
 	case NeedPost:
 		return json.Marshal(struct {
+			Options
 			Type    string `json:"type"`
 			Seq     int    `json:"seq"`
 			From    string `json:"from"`
 			Text    string `json:"text"`
 			SinceMS int64  `json:"since_ms"`
-		}{n.Type, n.Seq, n.From, n.Text, n.SinceMS})
+		}{n.Options, n.Type, n.Seq, n.From, n.Text, n.SinceMS})
 	case NeedIdle:
 		return json.Marshal(struct {
 			Type    string    `json:"type"`
@@ -289,7 +293,7 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 	var toYou []Need
 	for _, p := range needs {
 		if p.Seq > max(answered[p.From], all) && p.From != You && slices.Contains(p.To, You) {
-			toYou = append(toYou, Need{Type: NeedPost, Seq: p.Seq, From: p.From, Text: p.Text, SinceMS: p.At.UnixMilli()})
+			toYou = append(toYou, Need{Options: p.Options, Type: NeedPost, Seq: p.Seq, From: p.From, Text: p.Text, SinceMS: p.At.UnixMilli()})
 		}
 	}
 	errored := map[string]bool{}
@@ -310,7 +314,7 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 		if to == nil {
 			to = []string{}
 		}
-		snap.Posts = append(snap.Posts, PostView{Seq: p.Seq, From: p.From, To: to, Text: p.Text, Att: p.Att, Size: p.Size, At: p.At.UTC(), Via: p.Via, Notice: p.Notice})
+		snap.Posts = append(snap.Posts, PostView{Options: p.Options, Answer: p.Answer, Seq: p.Seq, From: p.From, To: to, Text: p.Text, Att: p.Att, Size: p.Size, At: p.At.UTC(), Via: p.Via, Notice: p.Notice})
 	}
 	return snap, nil
 }

@@ -89,6 +89,8 @@ Start an ensemble and its players:
   baton limit [N]              how many players the ensemble may hold (4 unless you set more)
 
 Talk and read:
+  baton cue --option A --option B [--recommend N] -- @you question
+  baton answer N K [-- note]   choose option K on post N
   baton cue "@name text"       post to players; @all or @you work too
   baton tutti "text"           post to everyone
   baton log [--from NAME] [--to NAME] [--since N] [--grep TEXT] [-n 50] [--json]   the board, one line a post
@@ -142,6 +144,7 @@ var commands = map[string]func(r *runner, args []string) error{
 	"add":      (*runner).add,
 	"close":    (*runner).close,
 	"courier":  (*runner).courier,
+	"answer":   (*runner).answer,
 	"cue":      func(r *runner, a []string) error { return r.cue(a, "") },
 	"diff":     (*runner).diff,
 	"init":     (*runner).init,
@@ -174,6 +177,9 @@ func Run(ctx context.Context, e Env, args []string) int {
 	r := &runner{Env: e, ctx: ctx}
 	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
 		fmt.Fprint(e.Stdout, usage)
+		if len(args) > 1 && args[1] == "cue" {
+			fmt.Fprintln(e.Stdout, ensemble.AskHelp)
+		}
 		return 0
 	}
 	cmd, rest := args[0], args[1:]
@@ -486,6 +492,18 @@ func (r *runner) add(args []string) error {
 
 func (r *runner) cue(args []string, prefix string) error {
 	fs, id := r.flags("cue")
+	var opts ensemble.Options
+	if prefix == "" {
+		fs.Func("option", "one choice", func(v string) error { opts.Choices = append(opts.Choices, v); return nil })
+		fs.Func("recommend", "1-based option number", func(v string) error {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 1 {
+				return errors.New("recommend a positive option number")
+			}
+			opts.Recommend = n
+			return nil
+		})
+	}
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -498,7 +516,52 @@ func (r *runner) cue(args []string, prefix string) error {
 	if err != nil {
 		return err
 	}
-	p, err := r.st.PostVia(r.ctx, c, me, r.terminalID(), text)
+	var p ensemble.Post
+	if opts.Choices != nil || opts.Recommend != 0 {
+		p, err = r.st.Ask(r.ctx, c, me, r.terminalID(), text, opts)
+	} else {
+		p, err = r.st.PostVia(r.ctx, c, me, r.terminalID(), text)
+	}
+	if err != nil {
+		return err
+	}
+	r.reportPost(c, p, r.st.Notify(r.ctx, c, p))
+	return nil
+}
+
+func (r *runner) answer(args []string) error {
+	fs, id := r.flags("answer")
+	var note string
+	for i, v := range args {
+		if v == "--" {
+			note = strings.Join(args[i+1:], " ")
+			args = args[:i]
+			break
+		}
+	}
+	c, pos, err := r.target(fs, id, args, "")
+	if err != nil {
+		return err
+	}
+	if len(pos) != 2 {
+		return errors.New("usage: baton answer N K [-- note]")
+	}
+	me, err := r.sender(c)
+	if err != nil {
+		return err
+	}
+	if me != ensemble.You {
+		return errors.New("only the person can answer an option")
+	}
+	seq, err := strconv.Atoi(pos[0])
+	if err != nil {
+		return err
+	}
+	k, err := strconv.Atoi(pos[1])
+	if err != nil {
+		return err
+	}
+	p, err := r.st.Answer(r.ctx, c, r.terminalID(), seq, k, note)
 	if err != nil {
 		return err
 	}
@@ -570,6 +633,16 @@ func orNone(s string) string {
 	return s
 }
 
+func (r *runner) printOptions(p ensemble.Post) {
+	for i, text := range p.Choices {
+		suffix := ""
+		if i+1 == p.Recommend {
+			suffix = " (recommended)"
+		}
+		fmt.Fprintf(r.Stdout, "%s%d. %s%s\n", ensemble.Continuation, i+1, ensemble.Flat(text), suffix)
+	}
+}
+
 func (r *runner) read(args []string) error {
 	fs, id := r.flags("read")
 	mine := fs.Bool("me", false, "only posts addressed to me")
@@ -599,6 +672,7 @@ func (r *runner) read(args []string) error {
 		// Every body line is prefixed, so none passes for a post of its own.
 		body := ensemble.Continuation + strings.ReplaceAll(ensemble.Clean(full), "\n", "\n"+ensemble.Continuation)
 		fmt.Fprintf(r.Stdout, "#%d from %s to %s, %s\n\n%s\n", p.Seq, from, ensemble.Flat(strings.Join(p.To, ", ")), clock(p.At, r.now()), body)
+		r.printOptions(p)
 		return nil
 	}
 	posts, err := r.st.Posts(r.ctx, c, *since)
@@ -620,6 +694,7 @@ func (r *runner) read(args []string) error {
 	}
 	for _, p := range out {
 		fmt.Fprintf(r.Stdout, "%s  %s\n", clock(p.At, r.now()), p.Listing())
+		r.printOptions(p)
 	}
 	return nil
 }

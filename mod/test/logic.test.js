@@ -936,3 +936,9 @@ test("Focus holds even the last resolved item until the pointer leaves", () => {
   assert.equal(L.focusItem([], [n], n, "hover"), n);
   assert.equal(L.focusItem([], [n], n), null);
 });
+
+test("choices show recommendations and mark the answer for this question", () => {
+  const p = {seq:4,options:["a","b"],recommend:2};
+  assert.deepEqual(L.choiceLines(p, new Map([[4,1],[5,2]])), ["✓ 1  a", "2  b · Recommended"]);
+  assert.deepEqual(L.choiceLines({},new Map()), []);
+});
