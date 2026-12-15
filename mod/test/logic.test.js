@@ -753,3 +753,25 @@ test("sizes the host reports in window px become the units elements are written 
   assert.deepEqual(L.unzoomed({ width: 1500, height: 900 }, 1.25), { width: 1200, height: 720 });
   assert.deepEqual(L.unzoomed({ width: 800, height: 600 }, undefined), { width: 800, height: 600 }, "no zoom setting means 1");
 });
+
+test("an edge stays on the stage, bending the other way or crossing fewest seats when it must", () => {
+  const point = (c, t) => ({
+    x: (1 - t) ** 2 * c.sx + 2 * (1 - t) * t * c.cx + t * t * c.ex,
+    y: (1 - t) ** 2 * c.sy + 2 * (1 - t) * t * c.cy + t * t * c.ey,
+  });
+  for (const [w, h] of [[1644, 1130], [1100, 620], [900, 560]]) {
+    for (let n = 2; n <= 16; n++) {
+      const names = ["pm", ...Array.from({ length: n }, (_, i) => `p${i}`)];
+      const at = L.seatLayout(names, "pm", w, h);
+      for (const from of names) for (const to of ["you", "pm", "p0"]) {
+        if (from === to) continue;
+        const others = Object.entries(at).filter(([k]) => k !== from && k !== to).map(([, p]) => p);
+        const c = L.edgeCurve(at[from], at[to], others, { w, h });
+        for (let i = 0; i <= 40; i++) {
+          const p = point(c, i / 40);
+          assert.ok(p.x >= 0 && p.x <= w && p.y >= 0 && p.y <= h, `${w}x${h} ${n} ${from}>${to} leaves the stage at ${Math.round(p.x)},${Math.round(p.y)}`);
+        }
+      }
+    }
+  }
+});

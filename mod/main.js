@@ -1738,7 +1738,7 @@ export default class MaestroPanel extends View {
       const a = at[e.from], b = at[e.to];
       if (!a || !b) continue;
       const others = Object.entries(at).filter(([n]) => n !== e.from && n !== e.to).map(([, p]) => p);
-      const { sx, sy, cx: qx, cy: qy, ex, ey } = L.edgeCurve(a, b, others);
+      const { sx, sy, cx: qx, cy: qy, ex, ey } = L.edgeCurve(a, b, others, { w: W, h: H });
       const tl = Math.hypot(ex - qx, ey - qy) || 1, ux = (ex - qx) / tl, uy = (ey - qy) / tl; // direction at the arrow
       const color = e.blocked ? t.blocked : e.to === selName || e.from === selName ? t.accent : t.muted;
       let line = PathBuilder.stroke((e.blocked ? 2 : 1.25 + Math.min(e.count, 6) * 0.25) * z);

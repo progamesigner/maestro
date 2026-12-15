@@ -800,27 +800,31 @@ function inSeat(p, seat, pad = 0) {
 
 // A quadratic curve from seat a to seat b, bent to its left (so a reverse edge bends the other way),
 // more when a seat in `others` is in the way, and trimmed to start and end at the seats' borders.
-export function edgeCurve(a, b, others) {
+export function edgeCurve(a, b, others, box = null) {
   const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
   const nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len;
   const at = (c, t) => ({
     x: (1 - t) ** 2 * a.x + 2 * (1 - t) * t * c.x + t * t * b.x,
     y: (1 - t) ** 2 * a.y + 2 * (1 - t) * t * c.y + t * t * b.y,
   });
+  // Left bends, so the two directions of a pair part; a right one only where the left leaves the stage.
   const bends = [0.05, 0.12, 0.2, 0.3, 0.45, 0.6];
-  let c = null;
-  for (const k of bends) {
+  let c = null, best = null;
+  for (const k of [...bends, ...bends.map((x) => -x)]) {
     // A quadratic reaches half its control offset at the middle, so k is twice the visible bend.
     const cand = { x: (a.x + b.x) / 2 + nx * k * 2 * len, y: (a.y + b.y) / 2 + ny * k * 2 * len };
-    let clear = true;
-    for (let i = 1; i < 60 && clear; i++) {
+    let hits = 0, off = false;
+    for (let i = 1; i < 60; i++) {
       const p = at(cand, i / 60);
+      if (box && (p.x < 0 || p.x > box.w || p.y < 0 || p.y > box.h)) { off = true; break; }
       if (inSeat(p, a, 4) || inSeat(p, b, 4)) continue;
-      clear = !others.some((o) => inSeat(p, o, 6));
+      if (others.some((o) => inSeat(p, o, 6))) hits++;
     }
-    c = cand;
-    if (clear) break;
+    if (!off && !hits && k > 0) { c = cand; break; }
+    const score = (off ? 1e6 : 0) + (k < 0 ? 1e3 : 0) + hits * 10 + Math.abs(k);
+    if (!best || score < best.score) best = { cand, score };
   }
+  c ??= best.cand;
   let t0 = 0, t1 = 1;
   while (t0 < 0.5 && inSeat(at(c, t0), a, 6)) t0 += 0.005;
   while (t1 > 0.5 && inSeat(at(c, t1), b, 6)) t1 -= 0.005;
