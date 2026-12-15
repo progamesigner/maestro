@@ -79,7 +79,8 @@ The mod places itself as a sidebar. It works at two widths.
 - Keys `1` to `6` pick a tab; `maestro.tab-overview` … `maestro.tab-stage` do the same from keys.json. Tasks counts done of all.
 - The Needs you strip shows the oldest item of the most urgent kind and its one action, which Enter runs when nothing is selected. It holds its item while the pointer is on it. "N more" opens the whole list.
 - Overview: the Needs you list, "Since your last view", the goal and task progress, and the cues since that view (the latest ones on a first visit). "Since your last view" compares the snapshot saved the last time this tab was shown, per machine and ensemble, with the current one: tasks done, leases held or let go, players who joined, exited or left. Anything that came and went in between is not listed.
-- Cues, Players (with the inspector) and Tasks reuse the sidebar's parts; Leases lists each lock, its holder and when it ends.
+- Cues: filters All, To me, Unanswered (to you, and you have not cued its sender since; an `@all` answers no one), Tasks (cues that name `task #N`) and one player. The list is virtual, one header line and one text line a cue, so thousands stay cheap; the reader on the right shows the selected cue in full, with Read all and Reply. "Load older" asks `baton log -n 200`, then 400 and so on, and keeps the row you were reading in place. When the snapshot's newest cues skip past what the view holds, it reads the gap with `baton log --since N -n 0`.
+- Players (with the inspector) and Tasks reuse the sidebar's parts; Leases lists each lock, its holder and when it ends.
 - The full view polls only while its tab is the shown tab of the shown space, and it raises no notifications or badge: the sidebar does. With the full view in front, the sidebar leaves `maestro.compose` and `maestro.help` to it.
 
 ### Status at a glance

@@ -437,6 +437,10 @@ export function explainFailure(err, hub = null) {
   if (err.timeout) return { text: `baton did not answer in time (${String(err.message ?? "").replace(/^.*took longer than\s*/, "").replace(/\s*and was stopped.*$/, "") || "timeout"}).`, fix: "" };
   const first = clean(err.stderr || err.stdout || err.message || "").split("\n").map((l) => l.trim()).find(Boolean) ?? "";
   const line = first.replace(/^baton:\s*/, "").slice(0, 160);
+  if (/flag provided but not defined: -ensemble\b/.test(line)) {
+    const on = hub ? ` on ${hub}` : "";
+    return { text: `baton${on} is older than this panel.`, fix: `Update baton${on} to the version that ships with this mod; baton version shows which one runs.` };
+  }
   if (/\bstart hc connect\b/.test(line)) return { text: "baton cannot start hc, the herdr-core client.", fix: "Install herdr-core, or put hc on the PATH herdr-app runs baton with." };
   if (/\bhc connect ended\b|connection refused|cannot (connect|reach)\b.*\bherdr-core\b|\bherdr-core\b.*\b(unreachable|not running|unavailable)\b/i.test(line)) {
     return { text: `herdr-core is not reachable: ${line.replace(/^.*herdr-core:\s*/i, "")}`, fix: "hc server start" };
@@ -581,4 +585,38 @@ export function fullTab(panes, mod) {
 export function tabShown(tab, spaces, windowVisible) {
   if (!tab || windowVisible === false) return false;
   return (spaces ?? []).some((s) => s.active && s.tabs.some((t) => t.id === tab && t.active));
+}
+
+// ---- Cues tab ----
+
+const TASK_REF = /\btask #\d+/i;
+
+// filter: all | me | unanswered | tasks | p:NAME. A cue to @all reaches you, but answers no one.
+export function cueFilter(posts, filter, me) {
+  const to = (p) => p.to ?? [];
+  const toMe = (p) => p.from !== me && (to(p).includes(me) || to(p).includes("all"));
+  if (filter === "me") return posts.filter(toMe);
+  if (filter === "tasks") return posts.filter((p) => TASK_REF.test(p.text ?? ""));
+  if (filter === "unanswered") {
+    const answered = new Map(); // sender → seq of your last cue to them
+    for (const p of posts) if (p.from === me) for (const n of to(p)) answered.set(n, p.seq);
+    return posts.filter((p) => p.from !== me && to(p).includes(me) && !((answered.get(p.from) ?? 0) > p.seq));
+  }
+  if (filter?.startsWith("p:")) {
+    const name = filter.slice(2);
+    return posts.filter((p) => p.from === name || to(p).includes(name));
+  }
+  return posts;
+}
+
+// The seq to read the log from when the snapshot's newest cues skip past what is kept; null when none.
+export function gapSince(kept, incoming) {
+  if (!kept.length || !incoming.length) return null;
+  const top = kept[kept.length - 1].seq;
+  return Math.min(...incoming.map((p) => p.seq)) > top + 1 ? top : null;
+}
+
+// How many cues "Load older" asks the log for next.
+export function olderWindow(have) {
+  return have < 200 ? 200 : have * 2;
 }

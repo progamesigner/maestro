@@ -3,7 +3,7 @@
 // The same mod is the full view when a tab opens it with props {view: "full", hub, ensemble}.
 
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, ScrollHandle, VirtualListScrollHandle, v_virtual_list, Scrollbar } from "gpui-base";
 import { exec, appHome, checking, run, theme, panes, terminalRows, props as hostProps, nextCommand, window as appWindow } from "herdr";
 import * as herdr from "herdr";
 import * as L from "./logic.js";
@@ -13,6 +13,7 @@ const AGENTS = ["claude", "codex", "agy", "pi"];
 const MODES = ["shared", "worktree", "readonly"];
 const MODE_LABEL = { shared: "Shared checkout", worktree: "Own worktree", readonly: "Read-only" };
 const ROW = 26;
+const CUE_H = 46; // one Cues-tab row: a header line and one line of text
 const KEYS = [
   ["/", "write a cue"],
   ["j / k", "move through Needs you and the players"],
@@ -27,6 +28,10 @@ export default class MaestroPanel extends View {
   init(_props, cx) {
     this.full = hostProps()?.view === "full";
     this.tab = "overview";
+    this.cueView = "all"; // all | me | unanswered | tasks | p:NAME
+    this.older = 0; // how many cues "Load older" last asked the log for
+    this.loadingOlder = false;
+    this.shownCues = [];
     this.stripOpen = false;
     this.stripHeld = null; // the strip's item while the pointer is on it
     this.seen = null; // the last view of this ensemble, for "since your last view"
@@ -66,6 +71,7 @@ export default class MaestroPanel extends View {
     this.boardScroll = ScrollHandle.new();
     this.crewScroll = ScrollHandle.new();
     this.needsScroll = ScrollHandle.new();
+    this.cueScroll = VirtualListScrollHandle.new();
 
     this.composer = this.input("@name cue, Enter to send", (cx) => this.send(cx));
     this.titleIn = this.input("Title, e.g. Checkout revamp", (cx) => this.startCrew(cx));
@@ -316,6 +322,7 @@ export default class MaestroPanel extends View {
     this.doc = doc;
     if (ask !== null) cx.spawn(async (cx) => this.runDoctor(cx, ask, crew));
     if (!err) this.apply(next);
+    if (!err && this.gap != null) this.readLog(["--since", String(this.gap), "-n", "0"], cx);
     cx.notify();
     return !err;
   }
@@ -334,6 +341,7 @@ export default class MaestroPanel extends View {
     const id = next.crew?.id ?? null;
     if (id !== this.postsCrew) {
       this.posts = [];
+      this.older = 0;
       this.postsCrew = id;
       this.sel = null;
       this.bodies = {};
@@ -353,7 +361,8 @@ export default class MaestroPanel extends View {
       if (this.atBottom()) this.scrollToEnd = true;
       else this.unseen += fresh;
     }
-    this.posts = L.mergePosts(this.posts, next.posts);
+    this.gap = this.full ? L.gapSince(this.posts, next.posts) : null;
+    this.posts = L.mergePosts(this.posts, next.posts, this.full ? Infinity : 500);
     this.remember(next);
     if (!this.full) this.announce(next); // notifications and the badge come from the sidebar only
     // A crew that closed while its Close confirm was open needs no confirm.
@@ -395,7 +404,7 @@ export default class MaestroPanel extends View {
   }
 
   atBottom() {
-    const s = this.boardScroll;
+    const s = this.full ? this.cueScroll : this.boardScroll;
     const c = s.content_size(), v = s.viewport_size(), o = s.offset();
     return c.height <= v.height + 1 || o.y + v.height >= c.height - 4;
   }
@@ -635,6 +644,7 @@ export default class MaestroPanel extends View {
   // ---- keyboard ----
 
   navList() {
+    if (this.full && this.tab === "cues") return this.shownCues.map((p) => ({ kind: "post", key: p.seq }));
     const needs = this.rendered.needs.filter((r) => r.item).map((r) => ({ kind: "need", key: r.key }));
     const crew = this.rendered.crew.filter((r) => r.item).map((r) => ({ kind: "member", key: r.key }));
     return [...needs, ...crew];
@@ -646,6 +656,7 @@ export default class MaestroPanel extends View {
     const at = list.findIndex((x) => x.kind === this.sel?.kind && x.key === this.sel?.key);
     const next = list[at < 0 ? (by > 0 ? 0 : list.length - 1) : Math.max(0, Math.min(list.length - 1, at + by))];
     this.select(next);
+    if (next.kind === "post") return this.cueScroll.scroll_to_item(list.indexOf(next), "center");
     const rows = this.rendered[next.kind === "need" ? "needs" : "crew"];
     const i = rows.findIndex((r) => r.key === next.key);
     (next.kind === "need" ? this.needsScroll : this.crewScroll).scroll_to_item(i);
@@ -1188,6 +1199,138 @@ export default class MaestroPanel extends View {
       .when(this.diff?.name === m.name, (el) => el.child(this.diff.loading ? div().text_size(12).text_color(t.dim).child("Reading the diff…") : mono("diff-text", this.diff.text)));
   }
 
+  // Reads cues the snapshot does not carry (a gap, or older ones) from `baton log --json`.
+  readLog(rest, cx, after) {
+    const crew = this.shownCrew;
+    cx.spawn(async (cx) => {
+      let got = null;
+      try {
+        const r = await this.baton(this.crewArgs(["log"], [...rest, "--json"]), 60000);
+        if (r.code === 0) got = JSON.parse(r.stdout);
+        else this.notice = L.explainFailure(r, this.hub).text;
+      } catch (e) {
+        this.notice = L.explainFailure(e, this.hub).text;
+      }
+      if (Array.isArray(got) && crew === this.shownCrew) this.posts = L.mergePosts(this.posts, got.map((p) => L.cleanSnapshot(p)), Infinity);
+      after?.(cx);
+      cx.notify();
+    });
+  }
+
+  // Keeps the row at the top of the list in place while older cues land above it.
+  loadOlder(cx) {
+    if (this.loadingOlder) return;
+    const top = this.shownCues[Math.floor(this.cueScroll.offset().y / CUE_H)]?.seq;
+    this.older = L.olderWindow(Math.max(this.older, this.posts.length));
+    this.loadingOlder = true;
+    cx.notify();
+    this.readLog(["-n", String(this.older)], cx, () => {
+      this.loadingOlder = false;
+      const i = L.cueFilter(this.posts, this.cueView, this.snap?.me).findIndex((p) => p.seq === top);
+      if (i >= 0) this.cueScroll.scroll_to_item(i, "top");
+    });
+  }
+
+  pickCueView(key) {
+    this.cueView = key;
+    this.scrollToEnd = true;
+    this.unseen = 0;
+  }
+
+  cuesTab(t, narrow) {
+    const s = this.snap;
+    const me = s.me;
+    const list = L.cueFilter(this.posts, this.cueView, me);
+    this.shownCues = list;
+    if (this.unseen && this.atBottom()) this.unseen = 0;
+    if (this.scrollToEnd && list.length) {
+      this.cueScroll.scroll_to_bottom();
+      this.scrollToEnd = false;
+    }
+    const n = (key) => L.cueFilter(this.posts, key, me).length;
+    const chip = (key, label) => div().id(`cv-${key}`).px(6).h(20).flex().items_center().rounded(4).cursor_pointer().text_size(11.5)
+      .text_color(this.cueView === key ? t.foreground : t.muted).when(this.cueView === key, (el) => el.bg(t.selected))
+      .hover((st) => st.bg(this.cueView === key ? t.selected : t.hover))
+      .on_click((_e, cx) => { this.pickCueView(key); cx.notify(); }).child(label);
+    const names = s.members.map((m) => m.name);
+    const bar = h_flex().id("cue-bar").px(10).py(5).gap(4).items_center().flex_wrap().flex_none().border_b(1).border_color(t.border)
+      .child(chip("all", "All"))
+      .child(chip("me", `To me ${n("me")}`))
+      .child(chip("unanswered", `Unanswered ${n("unanswered")}`))
+      .child(chip("tasks", `Tasks ${n("tasks")}`))
+      .child(div().w(8)).child(div().text_size(11).text_color(t.dim).child("From or to:"))
+      .children(names.map((m) => chip(`p:${m}`, m)));
+    const first = this.posts[0]?.seq ?? 1;
+    const older = first > 1
+      ? h_flex().id("older").px(10).h(26).gap(8).items_center().flex_none().border_b(1).border_color(t.border).text_size(11.5).text_color(t.dim)
+        .child(`Showing #${first}–#${s.last_seq}`)
+        .child(this.btn(t, "older-go", this.loadingOlder ? "Loading…" : "Load older", (cx) => this.loadOlder(cx), { always: true, h: 20, size: 11.5 }))
+      : null;
+    const rows = list.length
+      ? v_flex().id("cue-wrap").flex_1().min_h(0).relative()
+        .child(v_virtual_list("cue-list", list.length, CUE_H, (i) => String(list[i].seq),
+          (range) => list.slice(range.start, range.end).map((p) => this.cueRow(t, p))).track_scroll(this.cueScroll).size_full())
+        .child(Scrollbar.vertical("cue-list").absolute().inset_0())
+      : div().flex_1().p(12).text_size(12.5).text_color(t.dim).child(this.cueView === "all" ? "No cues yet. Write one below: @name …" : "No cues match this filter.");
+    const pill = this.unseen > 0 ? h_flex().id("new-pill").justify_center().py(3).cursor_pointer().bg(t.raised).flex_none()
+      .border_t(1).border_color(t.border).text_size(12).text_color(t.accent)
+      .on_click((_e, cx) => { this.scrollToEnd = true; this.unseen = 0; cx.notify(); })
+      .child(`↓ ${this.unseen} new cue${this.unseen > 1 ? "s" : ""}`) : null;
+    const left = v_flex().flex_1().min_w(0).h_full()
+      .child(bar).when(!!older, (el) => el.child(older)).child(rows).when(!!pill, (el) => el.child(pill)).child(this.composerView(t));
+    if (narrow) return left;
+    return h_flex().flex_1().min_h(0).items_start()
+      .child(left)
+      .child(v_flex().w(380).h_full().flex_none().border_l(1).border_color(t.border).child(this.readerView(t)));
+  }
+
+  cueRow(t, p) {
+    const me = this.snap.me;
+    const sel = this.sel?.kind === "post" && this.sel.key === p.seq;
+    const mine = p.from !== me && (p.to ?? []).includes(me);
+    return v_flex().id(`cue-${p.seq}`).h(CUE_H).px(10).py(5).gap(1).cursor_pointer()
+      .bg(sel ? t.selected : t.surface ?? t.background).hover((st) => st.bg(sel ? t.selected : t.hover))
+      .border_l(2).border_color(mine ? t.accent : t.surface ?? t.background)
+      .on_click((_e, cx) => { this.select({ kind: "post", key: p.seq }); this.handle.focus(); cx.notify(); })
+      .child(h_flex().gap(5).items_center().text_size(11.5)
+        .child(div().flex_none().text_color(t.dim).child(L.clock(p.at)))
+        .child(div().flex_none().font_semibold().text_color(p.from === me ? t.accent : t.foreground).child(p.from === me ? "you" : p.from))
+        .child(div().flex_none().text_color(t.dim).child("→"))
+        .child(div().min_w(0).truncate().text_color(t.muted).child(L.recipients(p, me)))
+        .child(div().flex_1())
+        .when(!!p.att, (el) => el.child(div().flex_none().text_color(t.dim).child(L.size(p.size))))
+        .child(div().flex_none().text_color(t.dim).child(`#${p.seq}`)))
+      .child(div().truncate().text_size(12.5).text_color(t.foreground).child(L.stripMentions(p.text) || p.text));
+  }
+
+  // The selected cue in full, with its reply.
+  readerView(t) {
+    const p = this.sel?.kind === "post" ? this.posts.find((x) => x.seq === this.sel.key) : null;
+    if (!p) {
+      return v_flex().p(12).gap(6).child(div().text_size(12).text_color(t.dim)
+        .child("Select a cue to read it in full. j and k move through the list, r replies."));
+    }
+    const me = this.snap.me;
+    const to = p.from === me ? (p.to[0] ?? "all") : p.from;
+    const open = this.expanded.has(p.seq);
+    const via = L.viaText(p);
+    return v_flex().id("reader").flex_1().min_h(0).p(12).gap(6).overflow_y_scrollbar()
+      .child(h_flex().gap(6).items_center().text_size(12)
+        .child(div().font_semibold().text_color(t.foreground).child(p.from === me ? "you" : p.from))
+        .child(div().text_color(t.dim).child("→"))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(L.recipients(p, me)))
+        .child(div().text_color(t.dim).child(`#${p.seq} · ${L.clock(p.at)}`)))
+      .when(!!via, (el) => el.child(div().text_size(11).text_color(t.dim).child(via)))
+      .child(div().text_size(13).line_height("19px").text_color(t.foreground).child(L.stripMentions(p.text) || p.text))
+      .when(!!p.att, (el) => el.child(h_flex().child(this.btn(t, `read-${p.seq}`, open ? "Hide" : `Read all · ${L.size(p.size)}`, (cx) => this.readBody(p.seq, cx), { always: true, h: 22 }))))
+      .when(!!p.att && open, (el) => el.child(div().p(8).rounded(5).bg(t.background).border(1).border_color(t.border)
+        .text_size(12).line_height("17px").text_color(t.foreground).child(this.bodies[p.seq] ?? "")))
+      .child(h_flex().gap(6).pt(4)
+        .child(this.btn(t, "reader-reply", `Reply to ${to === me ? "you" : to}  r`, (cx) => this.compose(to, cx), { solid: true, always: true }))
+        .when(to !== "all" && to !== me && this.snap.members.some((m) => m.name === to), (el) =>
+          el.child(this.btn(t, "reader-only", `Only ${to}'s cues`, (cx) => { this.pickCueView(`p:${to}`); cx.notify(); }, { always: true }))));
+  }
+
   showTab(key) {
     if (key === this.tab) return;
     this.tab = key;
@@ -1301,10 +1444,9 @@ export default class MaestroPanel extends View {
   }
 
   tabBody(t, narrow) {
-    const cues = () => v_flex().flex_1().min_h(0).child(this.boardView(t)).child(this.composerView(t));
     switch (this.tab) {
       case "overview": return this.overviewView(t, narrow);
-      case "cues": return cues();
+      case "cues": return this.cuesTab(t, narrow);
       case "players":
         if (narrow) return v_flex().flex_1().min_h(0).child(this.crewView(t, true)).child(this.inspectorView(t));
         return h_flex().flex_1().min_h(0).items_start()

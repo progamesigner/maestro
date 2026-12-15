@@ -466,3 +466,52 @@ test("the full view is shown only when its tab is the shown tab of the shown spa
   assert.equal(L.tabShown("tb2", spaces("tb2"), false), false);
   assert.equal(L.tabShown(null, spaces("tb2"), true), false);
 });
+
+test("the Cues tab filters by who it is to, what is unanswered, tasks and one player", () => {
+  const p = (seq, from, to, text = "hi") => ({ seq, from, to, text });
+  const posts = [
+    p(1, "pm", ["you"], "@you which flag?"),
+    p(2, "you", ["pm"], "@pm the old one"),
+    p(3, "qa", ["you"], "@you can I skip e2e?"),
+    p(4, "pm", ["api"], "task #1 is yours: Cart reducer"),
+    p(5, "api", ["all"], "@all reducer done"),
+    p(6, "eng", ["you", "pm"], "@you @pm lease?"),
+    p(7, "you", ["all"], "@all thanks"),
+  ];
+  const seqs = (f) => L.cueFilter(posts, f, "you").map((x) => x.seq);
+  assert.deepEqual(seqs("all"), [1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(seqs("me"), [1, 3, 5, 6]);
+  assert.deepEqual(seqs("unanswered"), [3, 6], "#1 got a reply to pm; an @all answers no one");
+  assert.deepEqual(seqs("tasks"), [4]);
+  assert.deepEqual(seqs("p:pm"), [1, 2, 4, 6]);
+  assert.deepEqual(seqs("p:api"), [4, 5], "@all counts only for the sender");
+});
+
+test("a jump in sequence numbers asks the log for what the snapshot skipped", () => {
+  const s = (...n) => n.map((seq) => ({ seq }));
+  assert.equal(L.gapSince(s(1, 2, 3), s(4, 5)), null);
+  assert.equal(L.gapSince(s(1, 2, 3), s(150, 151)), 3);
+  assert.equal(L.gapSince([], s(150)), null, "a first read has nothing to fill");
+  assert.equal(L.gapSince(s(1, 2), []), null);
+});
+
+test("Load older widens the window by doubling it", () => {
+  assert.equal(L.olderWindow(0), 200);
+  assert.equal(L.olderWindow(120), 200);
+  assert.equal(L.olderWindow(200), 400);
+  assert.equal(L.olderWindow(400), 800);
+});
+
+test("a full view keeps every cue it has read", () => {
+  const many = Array.from({ length: 900 }, (_, i) => ({ seq: i + 1 }));
+  assert.equal(L.mergePosts([], many).length, 500);
+  assert.equal(L.mergePosts([], many, Infinity).length, 900);
+});
+
+test("a baton too old for the panel's flags is named as such", () => {
+  const old = L.explainFailure({ code: 2, stderr: "flag provided but not defined: -ensemble\nUsage of snapshot:" }, "vps");
+  assert.equal(old.text, "baton on vps is older than this panel.");
+  assert.match(old.fix, /Update baton on vps/);
+  assert.equal(L.explainFailure({ code: 2, stderr: "flag provided but not defined: -ensemble" }).text, "baton is older than this panel.");
+  assert.equal(L.explainFailure({ code: 1, stderr: "flag provided but not defined: -bogus" }).text, "flag provided but not defined: -bogus");
+});
