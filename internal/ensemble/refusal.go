@@ -78,7 +78,7 @@ func refusedNeeds(posts []Post, live []Lease, skip map[string]bool) []Need {
 			continue
 		}
 		seen[p.From] = true
-		out = append(out, Need{Type: NeedError, Player: p.From, SinceMS: p.At.UnixMilli(),
+		out = append(out, Need{Key: "lease:" + p.From, Type: NeedError, Player: p.From, SinceMS: p.At.UnixMilli(),
 			Msg: fmt.Sprintf("blocked by %s's lease on %s", p.To[0], strings.Join(held, ", "))})
 	}
 	return out

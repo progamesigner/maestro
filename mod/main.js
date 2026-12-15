@@ -17,6 +17,7 @@ const CUE_H = 46;
 const CARD_H = 130; // name, role, status, task, leases and queued cues, one line each // one Cues-tab row: a header line and one line of text
 const KEYS = [
   ["f", "focus on Needs you"],
+  ["s, 1/2/3", "snooze for 15m, 1h or 1d"],
   ["/", "write a cue"],
   ["j / k", "move through Needs you and the players"],
   ["Enter", "open the selected item's terminal, or do its action"],
@@ -384,6 +385,8 @@ export default class MaestroPanel extends View {
       this.diff = null;
       this.peeks.clear();
       this.replyTo = null;
+      this.snoozeMenu = null;
+      this.showSnoozed = false;
       this.focusMode = false;
       this.order = { needs: null, ensemble: null };
       this.hovered = { needs: new Set(), ensemble: new Set() };
@@ -408,6 +411,7 @@ export default class MaestroPanel extends View {
       this.closing = null;
       if (this.drawer === "close") this.drawer = null;
     }
+    if (this.snoozeMenu && !next.needs_you.some(n => this.snoozeOpen(n))) this.snoozeMenu = null;
     this.snap = next;
   }
 
@@ -758,6 +762,11 @@ export default class MaestroPanel extends View {
     }
     if (e.modifiers?.control || e.modifiers?.platform || e.modifiers?.alt) return;
     const k = e.key;
+    if (!this.focusMode && (k === "s" || this.snoozeMenu)) {
+      const n = this.snoozeMenu ? this.snap.needs_you.find(n => this.snoozeOpen(n))
+        : this.selectedNeed() ?? L.needsHead(this.snap?.needs_you,this.stripHeld);
+      if (this.snoozeKey(n,k,cx)) return cx.stop_propagation();
+    }
     if (this.focusMode) this.focusAction(k, cx);
     else if (k === "f" && this.snap?.needs_you.length) this.openFocus(cx);
     else if (e.key_char === "?") this.drawer = this.drawer === "help" ? null : "help";
@@ -1046,7 +1055,61 @@ export default class MaestroPanel extends View {
     return rows;
   }
 
+  snoozeOpen(n) {
+    return !!this.snoozeMenu && n?.key === this.snoozeMenu.key && n.since_ms === this.snoozeMenu.since_ms;
+  }
+
+  snoozeKey(n,key,cx) {
+    if (key === "s" && n?.key && n.type !== "blocked") {
+      this.snoozeMenu = this.snoozeOpen(n) ? null : {key:n.key, since_ms:n.since_ms};
+      cx.notify();
+      return true;
+    }
+    if (!this.snoozeMenu) return false;
+    const args = this.snoozeOpen(n) && L.snoozeArgs(this.shownEnsemble,n,key);
+    this.snoozeMenu = null;
+    if (args && !this.busy) {
+      const f = this.focusMode;
+      this.act([args],cx,() => {
+        if (f && this.focusMode === f && f.n?.key === n.key) f.hover = false;
+        this.hovered.needs.delete(n.key);
+        if (!this.hovered.needs.size) this.order.needs = null;
+        if (this.sel?.kind === "need" && this.sel.key === n.key) this.sel = null;
+      });
+    }
+    cx.notify();
+    return key === "escape" || /^[1-4]$/.test(key);
+  }
+
+  snoozeButton(t,n,where) {
+    return this.btn(t,"snooze-"+where+n.key,"Snooze ▾",cx => {
+      this.handle.focus();
+      this.snoozeKey(n,"s",cx);
+    }, {on:this.snoozeOpen(n),h:21,size:11,tip:"Snooze  s"});
+  }
+
+  snoozeTimes(t,n) {
+    return h_flex().gap(4).children(L.SNOOZE_TIMES.map((time,i) =>
+      this.btn(t,"delay-"+n.key+i,`${i+1}  ${time}`,cx => this.snoozeKey(n,String(i+1),cx))));
+  }
+
+  snoozedView(t) {
+    const items = this.snap.snoozed;
+    if (this.showSnoozed) this.ticking = true;
+    return v_flex().flex_none().px(10).py(4).gap(4)
+      .child(h_flex().child(this.btn(t,"snoozed",`${items.length} snoozed ${this.showSnoozed ? "⌄" : "›"}`,cx => {
+        this.showSnoozed = !this.showSnoozed;
+        cx.notify();
+      },{always:true})))
+      .when(this.showSnoozed, el => el.child(v_flex().id("snoozed-list").max_h(140).overflow_y_scrollbar()
+        .children(items.map(n => h_flex().h(30).gap(6).items_center()
+          .child(div().flex_1().min_w(0).truncate().text_size(12).child(L.needText(n,Date.now(),this.snap.tasks)))
+          .child(div().text_size(11).text_color(t.muted).child(L.leaseLeft(n.until)+" left"))
+          .child(this.btn(t,"wake-"+n.key,"Unsnooze",cx => this.act([L.snoozeArgs(this.shownEnsemble,n,"clear")],cx)))))));
+  }
+
   openFocus(cx) {
+    this.snoozeMenu = null;
     this.focusMode = { items: [] };
     this.handle.focus();
     this.updateFocus(cx);
@@ -1063,7 +1126,8 @@ export default class MaestroPanel extends View {
     }
     f.resolved = false;
     f.items = items;
-    if (!n || !f.n || L.needKey(n) !== L.needKey(f.n)) {
+    if (!n || !f.n || L.needKey(n) !== L.needKey(f.n) || n.since_ms !== f.n.since_ms) {
+      this.snoozeMenu = null;
       if (f.edit === "r" || f.edit === "t") this.handle.focus();
       f.edit = null;
       this.giveFor = null;
@@ -1119,6 +1183,7 @@ export default class MaestroPanel extends View {
 
   focusAction(key, cx) {
     const f = this.focusMode;
+    if (!f.resolved && this.snoozeKey(f.n,key,cx)) return;
     if (key === "escape") {
       this.focusMode = false;
       this.handle.focus();
@@ -1210,6 +1275,10 @@ export default class MaestroPanel extends View {
         }
       }
     }
+    if (!f.resolved && n.type !== "blocked") {
+      right.child(this.snoozeButton(t,n,"focus"));
+      if (this.snoozeOpen(n)) right.child(this.snoozeTimes(t,n));
+    }
     button("j","Skip for now  j");
     if (items.length > 1) right.child(label("Up next"))
       .child(div().child(L.focusDetails(items[(i+1)%items.length], this.snap.tasks, this.posts).headline));
@@ -1227,6 +1296,7 @@ export default class MaestroPanel extends View {
     const count = needs.length;
     const selected = rows.findIndex(r => this.sel?.kind === "need" && r.key === this.sel.key);
     const height = r => !r.item ? 32 : 57 + (r.item.options?.length ?? 0) * 27 + (r.item.type === "blocked" ? 106 : 0)
+      + (this.snoozeOpen(r.item) ? 26 : 0)
       + (r.item.type === "stalled" && this.giveFor === r.item.task ? 80 : 0)
       + (r.item.type === "post" && this.sel?.key === r.key ? 32 : 0);
     const limit = L.needPage(rows, selected).reduce((sum, r) => sum + height(r), 0);
@@ -1237,7 +1307,8 @@ export default class MaestroPanel extends View {
     const focus = count ? this.btn(t, "focus-needs", "Focus ▸ F", cx => this.openFocus(cx), { h: 20 }) : null;
     return v_flex().flex_none()
       .child(this.section(t, "sec-needs", count ? `NEEDS YOU (${count})` : "NEEDS YOU", focus))
-      .child(count || rows.length ? list : div().px(10).pb(6).text_size(12).text_color(t.dim).child("Nothing needs you right now."));
+      .child(count || rows.length ? list : div().px(10).pb(6).text_size(12).text_color(t.dim).child("Nothing needs you right now."))
+      .when(!this.full && this.snap.snoozed?.length > 0, el => el.child(this.snoozedView(t)));
   }
 
   promptBox(t, m, fallback) {
@@ -1275,8 +1346,10 @@ export default class MaestroPanel extends View {
       .child(h_flex().gap(5).items_center()
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.muted)
           .child(blocked ? task : a.task?.title ?? ""))
+        .when(!blocked, el => el.child(this.snoozeButton(t,n,"card")))
         .child(action)
         .when(n.type === "stalled", el => el.child(this.giveButton(t,n,"card"))))
+      .when(this.snoozeOpen(n), el => el.child(this.snoozeTimes(t,n)))
       .when(n.type === "stalled" && this.giveFor === n.task, el => el.child(this.stalledChoices(t,n)))
       .when(sel && n.type === "post", el => el.child(this.field(t, this.replyIn, true)));
   }
@@ -1451,7 +1524,7 @@ export default class MaestroPanel extends View {
   // Open / In progress / Done, with each card's owner and the actions its state allows.
   taskBoard(t) {
     const s = this.snap;
-    const cols = L.taskColumns(s.tasks, s.players,s.needs_you);
+    const cols = L.taskColumns(s.tasks, s.players,L.stalledTasks(s));
     const card = ({ task: k, status, stale, stalled }) => {
       const acts = L.taskActions(k);
       const giving = this.giveFor === k.id;
@@ -1765,9 +1838,11 @@ export default class MaestroPanel extends View {
       .when(more > 0, (el) => el.child(this.btn(t, "strip-more", this.stripOpen ? "Hide" : `${more} more ▾`, (cx) => {
         this.stripOpen = !this.stripOpen; cx.notify();
       }, { always: true })));
+    if (n.type !== "blocked" && !(this.stripOpen && more)) line.child(this.snoozeButton(t,n,"strip"));
     if (n.type === "stalled") line.child(this.giveButton(t,n,"strip"));
     if (this.tab === "overview") line.child(this.btn(t, "focus-all", `Focus on all ${needs.length} ▸`, cx => this.openFocus(cx), { always: true }));
     if (this.stripOpen && more) return v_flex().flex_none().child(line).child(this.needsView(t, true));
+    if (this.snoozeOpen(n)) return v_flex().flex_none().child(line).child(this.snoozeTimes(t,n));
     if (n.type === "stalled" && this.giveFor === n.task) return v_flex().flex_none().child(line).child(this.stalledChoices(t,n));
     return n.options ? v_flex().flex_none().gap(3).child(line).child(this.options(t,n,"strip").px(10)) : line;
   }
@@ -2348,7 +2423,8 @@ export default class MaestroPanel extends View {
     else if (!s.ensemble && this.err) body = div().p(14).text_size(12.5).text_color(t.dim).child("The ensemble shows here again once baton answers.");
     else if (!s.ensemble) body = this.emptyView(t);
     else if (this.focusMode) body = this.focusView(t);
-    else body = v_flex().flex_1().min_h(0).child(this.tabBar(t, narrow)).child(this.strip(t)).child(this.tabBody(t, narrow));
+    else body = v_flex().flex_1().min_h(0).child(this.tabBar(t, narrow)).child(this.strip(t))
+      .when(s.snoozed?.length > 0, el => el.child(this.snoozedView(t))).child(this.tabBody(t, narrow));
     const drawer = s || ["menu", "settings", "help"].includes(this.drawer) ? this.drawerView(t) : null;
     return v_flex().id("maestro-root").size_full().bg(t.surface ?? t.background).text_color(t.foreground)
       .track_focus(this.handle)
@@ -2380,6 +2456,7 @@ export default class MaestroPanel extends View {
     // Only an inspector drawn in this frame may ask for a peek; anything else stops the poll.
     this.peekWant = new Set();
     this.previewing = false;
+    this.ticking = false;
     // Wide, forms open in the right column so the lists keep their place.
     const formOpen = ["add", "settings"].includes(this.drawer) && !narrow && !!s?.ensemble;
     let body;

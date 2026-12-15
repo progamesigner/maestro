@@ -65,6 +65,21 @@ check the terminal and last cue, press `g` to reassign or `j` to skip.
 Tasks puts stalled work first in In progress with an amber border.
 Overview counts stalled tasks and lists new stalls since the last visit.
 
+## Snooze
+
+Choose **Snooze ▾** on a card or in Focus. The shortcut is `s` followed by
+`1` for 15 minutes, `2` for an hour or `3` for a day. Focus advances when
+you snooze an item. Blocked players always stay visible. Open **N snoozed ›**
+under Needs you to see the time left or choose **Unsnooze**.
+
+Each need has a stable `key` and `since_ms`. The key is `blocked:PLAYER`,
+`post:SEQ`, `idle:PLAYER`, `error:PLAYER`, `lease:PLAYER` or `stalled:TASK`.
+The ensemble stores the key, start time and UTC deadline in `snoozes`.
+The snapshot moves matching items to `snoozed` with an extra `until` field.
+They do not count toward the badge or trigger notifications. A new start
+time makes the item visible immediately. Expired entries disappear on the
+next snapshot and the next ensemble write removes their stored deadlines.
+
 ## Sidebar
 
 The header names the conductor and hub. The bar shows each status group’s
@@ -230,7 +245,7 @@ check the same example, the fixtures and `fake-baton` against the
 [JSON schema](snapshot.schema.json).
 
 - `ensemble.conductor` names the conductor. Each entry in `players` has a boolean `conductor` flag.
-- `ensemble` is null and `players`, `posts`, `tasks`, `leases`, `needs_you` are empty arrays when no ensemble is open. Arrays are never null.
+- `ensemble` is null and `players`, `posts`, `tasks`, `leases`, `needs_you` and `snoozed` are empty arrays when no ensemble is open. Arrays are never null.
 - `status` is `idle`, `working`, `done`, `blocked`, `error`, `starting` (baton is starting the agent), `gone` (terminal not found or finished, or a start that stopped without finishing) or `""` (no terminal, or it reports nothing).
 - `starting_ms` is when a `starting` player's start began, in Unix milliseconds, and null otherwise. A worktree checkout can take minutes; a start that goes quiet for 60 seconds turns `gone`, with an error under "Needs you".
 - `ensemble.repo` is the folder new players work in when `baton add --spawn` gets no `--cwd`, or `""`. `ensemble.max_players` is how many players the ensemble may hold, the conductor included; `baton limit N` changes it.

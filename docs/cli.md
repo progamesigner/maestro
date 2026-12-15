@@ -14,6 +14,8 @@ baton limit [N]
 baton cue "@a @b text"
 baton cue --option A --option B [--option C] [--option D] [--recommend N] -- "@you question"
 baton answer N K [--ensemble ID] [-- note]
+baton snooze KEY --for 15m|1h|1d [--ensemble ID]
+baton snooze --clear KEY [--ensemble ID]
 baton tutti "text"
 baton read [N] [--me] [--since N] [--json]
 baton log [--from NAME] [--to NAME] [--since N] [--grep TEXT] [-n 50] [--json]
@@ -66,6 +68,11 @@ Agents started with `--spawn` get a first message that tells them how to work in
 `baton status` lists stalled tasks and their quiet time. A task stalls after
 30 minutes without a change to the task, a status update or a post from its
 owner. Blocked players and errors already appear separately.
+
+Find a key in `baton snapshot --json`. For example, use
+`baton snooze idle:qa --for 1h` to hide this idle period, or
+`baton snooze --clear idle:qa` to bring it back. Only the person can
+snooze items. A blocked player always stays visible.
 
 ## Exit codes
 

@@ -63,3 +63,52 @@ func TestNeedsSayHowLongTheyWaited(t *testing.T) {
 		}
 	}
 }
+
+func TestSnoozeOnlyTheCurrentNeed(t *testing.T) {
+	h := newHarness(t)
+	id := h.ensemble()
+	h.ok("cue", "@you ship?")
+	delete(h.env, "HC_TERMINAL_ID")
+	now := h.with(nil, nil).Now()
+	h.core.Report("t2", hc.AgentStatus{State: "blocked"}, now.Add(-time.Minute))
+	for _, args := range [][]string{{"blocked:engineer", "--for", "15m"}, {"post:1", "--for", "30m"}, {"post:1"}, {"post:99", "--for", "1h"}, {"--clear", "post:1", "--for", "1d"}} {
+		if _, _, code := h.run(append([]string{"snooze"}, args...)...); code == 0 {
+			t.Fatalf("accepted %v", args)
+		}
+	}
+	type need struct {
+		Key   string
+		Since int64 `json:"since_ms"`
+		Until time.Time
+	}
+	var snap struct {
+		Active  []need `json:"needs_you"`
+		Snoozed []need
+	}
+	read := func() {
+		snap.Active = nil
+		snap.Snoozed = nil
+		if err := json.Unmarshal([]byte(h.ok("snapshot", "--json")), &snap); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for label, d := range map[string]time.Duration{"15m": 15 * time.Minute, "1h": time.Hour, "1d": 24 * time.Hour} {
+		h.ok("snooze", "post:1", "--for", label, "--ensemble", id)
+		read()
+		if len(snap.Active) != 1 || snap.Active[0].Key != "blocked:engineer" || len(snap.Snoozed) != 1 || snap.Snoozed[0].Key != "post:1" || snap.Snoozed[0].Since != now.UnixMilli() || !snap.Snoozed[0].Until.Equal(now.Add(d)) {
+			t.Fatalf("%+v", snap)
+		}
+		h.ok("snooze", "--clear", "post:1")
+		read()
+		if len(snap.Snoozed) != 0 || len(snap.Active) != 2 {
+			t.Fatalf("%+v", snap)
+		}
+	}
+	h.core.Report("t2", hc.AgentStatus{State: "idle"}, now.Add(-time.Hour))
+	h.ok("snooze", "idle:engineer", "--for", "1d")
+	h.core.Report("t2", hc.AgentStatus{State: "idle"}, now.Add(-10*time.Minute))
+	read()
+	if len(snap.Snoozed) != 0 || len(snap.Active) != 2 || snap.Active[1].Key != "idle:engineer" {
+		t.Fatalf("new idle spell hidden: %+v", snap)
+	}
+}

@@ -445,7 +445,7 @@ func TestRefusedLeaseTellsTheHolderOnce(t *testing.T) {
 		return snap.Needs
 	}
 	if got := needs(); len(got) != 1 || got[0]["player"] != "pm" || got[0]["type"] != "error" ||
-		got[0]["msg"] != "blocked by engineer's lease on src/ui/**" || got[0]["since_ms"] == nil {
+		got[0]["key"] != "lease:pm" || got[0]["msg"] != "blocked by engineer's lease on src/ui/**" || got[0]["since_ms"] == nil {
 		t.Fatalf("needs_you after the refusal: %v", got)
 	}
 	h.env["HC_TERMINAL_ID"] = "t2"

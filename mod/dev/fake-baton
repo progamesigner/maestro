@@ -24,7 +24,7 @@ STATE = os.environ.get("FAKE_BATON_STATE") or os.path.join(HERE, ".state")
 SNAP = os.path.join(STATE, "snapshot.json")
 LOG = os.path.join(STATE, "log")
 FAIL = os.path.join(STATE, "fail")
-VALUE_FLAGS = {"--ensemble", "--posts", "--changed", "--timeout", "--title", "--goal", "--agent", "--role", "--mode",
+VALUE_FLAGS = {"--for", "--ensemble", "--posts", "--changed", "--timeout", "--title", "--goal", "--agent", "--role", "--mode",
                "--terminal", "--to", "--ttl", "--name", "--cwd", "--on", "--model", "--since", "--note",
                "--lines", "--conductor"}
 STAMP = re.compile(r'"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)"')
@@ -66,6 +66,9 @@ def load():
 
 
 def save(s, bump=True):
+    s.setdefault("snoozed", [])
+    for n in s["needs_you"]:
+        n.setdefault("key", f"{n['type']}:{n.get('seq', n.get('task', n.get('player')))}")
     for task in s["tasks"]:
         if task["state"] == "claimed":
             task.setdefault("quiet_ms", int(dt.datetime.fromisoformat(task["updated"].replace("Z", "+00:00")).timestamp()*1000))
@@ -96,6 +99,9 @@ def use(name):
         shift = now() - dt.timedelta(minutes=2) - max(latest)
         text = STAMP.sub(lambda m: '"%s"' % iso(utc(m.group(1)) + shift), text)
         s = json.loads(text)
+        for task in s["tasks"]:
+            if task.get("quiet_ms"):
+                task["quiet_ms"] += int(shift.total_seconds() * 1000)
         for n in s["needs_you"]:  # since_ms is a number, which the stamp pattern leaves alone
             if n.get("since_ms"):
                 n["since_ms"] += int(shift.total_seconds() * 1000)
@@ -253,6 +259,20 @@ def main(argv):
     elif s["ensemble"] is None:
         print("baton: no ensemble is open; start one with baton init", file=sys.stderr)
         return 1
+    elif cmd == "snooze":
+        clear = flags.get("clear")
+        source, target = ("snoozed", "needs_you") if clear else ("needs_you", "snoozed")
+        n = next(item for item in s[source] if item["key"] == pos[0])
+        if n["type"] == "blocked":
+            sys.exit("cannot snooze a blocked player")
+        s[source].remove(n)
+        if clear:
+            n.pop("until")
+        else:
+            seconds = {"15m": 900, "1h": 3600, "1d": 86400}[flags["for"]]
+            n["until"] = iso(now() + dt.timedelta(seconds=seconds))
+        s[target].append(n)
+        s["needs_you"].sort(key=lambda item: ["blocked","post","idle","error","stalled"].index(item["type"]))
     elif cmd == "answer":
         seq, choice = map(int, pos[:2])
         ask = next(p for p in s["posts"] if p["seq"] == seq)

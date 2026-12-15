@@ -67,12 +67,14 @@
       "starting_ms": null
     }
   ],
+  "snoozed": [],
   "needs_you": [
     {
       "type": "blocked",
       "player": "review",
       "kind": "question",
       "msg": "which branch should I review?",
+      "key": "blocked:review",
       "since_ms": 1797157800000
     },
     {
@@ -80,12 +82,14 @@
       "seq": 3,
       "from": "conductor",
       "text": "@you the spec says tabs or spaces?",
+      "key": "post:3",
       "since_ms": 1797157500000
     },
     {
       "type": "idle",
       "player": "impl",
       "since": "2026-12-13T10:20:00Z",
+      "key": "idle:impl",
       "since_ms": 1797157200000
     }
   ],

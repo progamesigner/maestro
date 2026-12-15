@@ -1,4 +1,5 @@
 {
+  "snoozed": [],
   "v": 2,
   "token": "5b1b2b48e5ccd97a",
   "me": "you",
@@ -89,6 +90,7 @@
       "player": "qa",
       "kind": "permission",
       "msg": "run npm test",
+      "key": "blocked:qa",
       "since_ms": 1797158580000
     },
     {
@@ -96,18 +98,21 @@
       "seq": 4,
       "from": "pm",
       "text": "@you ship the cart behind a flag?",
+      "key": "post:4",
       "since_ms": 1797158640000
     },
     {
       "type": "idle",
       "player": "design",
       "since": "2026-12-13T10:30:00Z",
+      "key": "idle:design",
       "since_ms": 1797157800000
     },
     {
       "type": "error",
       "player": "engineer",
       "msg": "exited",
+      "key": "error:engineer",
       "since_ms": 0
     }
   ],

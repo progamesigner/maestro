@@ -42,6 +42,9 @@ Press the option number in Focus or run `baton answer 10 1` for post #10.
 After 30 minutes without activity, a claimed task appears in Needs you
 and `baton status`. Ask for an update or give the task to another player.
 
+To set a reminder aside, select it and press `s`, then `1`, `2` or `3` for
+15 minutes, an hour or a day. Blocked players stay visible.
+
 Once you've saved the work, run `baton close --cleanup --stop`. It asks
 before stopping agents it started and prints any worktree cleanup commands.
 

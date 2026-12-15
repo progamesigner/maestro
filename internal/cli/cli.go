@@ -90,6 +90,8 @@ Start an ensemble and its players:
 
 Talk and read:
   baton cue --option A --option B [--recommend N] -- @you question
+  baton snooze KEY --for 15m|1h|1d  hide a need temporarily, except blocked players
+  baton snooze --clear KEY     show a snoozed item again
   baton answer N K [-- note]   choose option K on post N
   baton cue "@name text"       post to players; @all or @you work too
   baton tutti "text"           post to everyone
@@ -144,6 +146,7 @@ var commands = map[string]func(r *runner, args []string) error{
 	"add":      (*runner).add,
 	"close":    (*runner).close,
 	"courier":  (*runner).courier,
+	"snooze":   (*runner).snooze,
 	"answer":   (*runner).answer,
 	"cue":      func(r *runner, a []string) error { return r.cue(a, "") },
 	"diff":     (*runner).diff,

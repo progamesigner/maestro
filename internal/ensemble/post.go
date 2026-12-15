@@ -244,7 +244,7 @@ func (s *Store) appendPost(ctx context.Context, c *Ensemble, p Post) (Post, erro
 
 // bumpSegments records the newest segment as a hint for readers. Readers also probe past it.
 func (s *Store) bumpSegments(ctx context.Context, id string, n int) {
-	update(ctx, s.Core, ensembleDoc(id), func(c *Ensemble, exists bool) error {
+	s.updateEnsemble(ctx, id, func(c *Ensemble, exists bool) error {
 		if !exists || c.Segments >= n {
 			return errStop
 		}

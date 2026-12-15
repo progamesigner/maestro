@@ -35,7 +35,7 @@
     "snapshot": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["v", "token", "me", "ensembles", "ensemble", "players", "needs_you", "posts", "last_seq", "tasks", "leases"],
+      "required": ["v", "token", "me", "ensembles", "ensemble", "players", "needs_you", "snoozed", "posts", "last_seq", "tasks", "leases"],
       "properties": {
         "v": { "const": 2 },
         "token": { "type": "string", "minLength": 1 },
@@ -43,6 +43,7 @@
         "ensembles": { "type": "array", "items": { "$ref": "#/$defs/ensembleRef" } },
         "ensemble": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/ensembleInfo" }] },
         "players": { "type": "array", "items": { "$ref": "#/$defs/player" } },
+        "snoozed": { "type": "array", "items": { "$ref": "#/$defs/need", "required": ["until"] } },
         "needs_you": { "type": "array", "items": { "$ref": "#/$defs/need" } },
         "posts": { "type": "array", "items": { "$ref": "#/$defs/snapshotPost" } },
         "last_seq": { "type": "integer", "minimum": 0 },
@@ -56,6 +57,7 @@
             "ensemble": { "type": "null" },
             "players": { "maxItems": 0 },
             "needs_you": { "maxItems": 0 },
+            "snoozed": { "maxItems": 0 },
             "posts": { "maxItems": 0 },
             "tasks": { "maxItems": 0 },
             "leases": { "maxItems": 0 }
@@ -114,19 +116,21 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["type", "player", "kind", "msg", "since_ms"],
+          "required": ["type", "player", "kind", "msg", "since_ms", "key"],
           "properties": {
             "type": { "const": "blocked" },
             "player": { "$ref": "#/$defs/name" },
             "kind": { "type": "string" },
             "msg": { "type": "string" },
+            "key": { "type": "string", "minLength": 1 },
+            "until": { "$ref": "#/$defs/time" },
             "since_ms": { "$ref": "#/$defs/sinceMs" }
           }
         },
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["type", "seq", "from", "text", "since_ms"],
+          "required": ["type", "seq", "from", "text", "since_ms", "key"],
           "properties": {
             "type": { "const": "post" },
             "seq": { "type": "integer", "minimum": 1 },
@@ -134,39 +138,47 @@
             "options": { "$ref": "#/$defs/options" },
             "recommend": { "type": "integer", "minimum": 1, "maximum": 4 },
             "text": { "type": "string" },
+            "key": { "type": "string", "minLength": 1 },
+            "until": { "$ref": "#/$defs/time" },
             "since_ms": { "$ref": "#/$defs/sinceMs" }
           }
         },
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["type", "player", "since", "since_ms"],
+          "required": ["type", "player", "since", "since_ms", "key"],
           "properties": {
             "type": { "const": "idle" },
             "player": { "$ref": "#/$defs/name" },
             "since": { "$ref": "#/$defs/time" },
+            "key": { "type": "string", "minLength": 1 },
+            "until": { "$ref": "#/$defs/time" },
             "since_ms": { "$ref": "#/$defs/sinceMs" }
           }
         },
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["type", "player", "msg", "since_ms"],
+          "required": ["type", "player", "msg", "since_ms", "key"],
           "properties": {
             "type": { "const": "error" },
             "player": { "$ref": "#/$defs/name" },
             "msg": { "type": "string" },
+            "key": { "type": "string", "minLength": 1 },
+            "until": { "$ref": "#/$defs/time" },
             "since_ms": { "$ref": "#/$defs/sinceMs" }
           }
         },
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["type", "player", "task", "since_ms"],
+          "required": ["type", "player", "task", "since_ms", "key"],
           "properties": {
             "type": { "const": "stalled" },
             "player": { "$ref": "#/$defs/name" },
             "task": { "type": "integer", "minimum": 1 },
+            "key": { "type": "string", "minLength": 1 },
+            "until": { "$ref": "#/$defs/time" },
             "since_ms": { "$ref": "#/$defs/sinceMs" }
           }
         }

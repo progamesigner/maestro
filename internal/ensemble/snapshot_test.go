@@ -498,3 +498,23 @@ func TestStalledTaskActivity(t *testing.T) {
 		check(120*time.Minute, 90*time.Minute, status == "done" || status == "idle")
 	}
 }
+
+func TestSnoozeExpiryAndPruning(t *testing.T) {
+	s, core, c, clock := snapshotEnsemble(t)
+	ctx := t.Context()
+	s.Post(ctx, c, "pm", "@you decide")
+	if err := s.Snooze(ctx, core, c.ID, "post:1", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	clock.t = t0.Add(time.Hour)
+	snap, err := s.Snapshot(ctx, core, SnapshotOptions{Ensemble: c.ID})
+	if err != nil || len(snap.NeedsYou) != 1 || len(snap.Snoozed) != 0 {
+		t.Fatalf("%+v %v", snap, err)
+	}
+	if _, err := s.AddTask(ctx, c.ID, "pm", "Next", ""); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(core.Doc(ensembleDoc(c.ID)), "post:1") {
+		t.Fatal("expired snooze survived the next write")
+	}
+}

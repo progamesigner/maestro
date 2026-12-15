@@ -151,12 +151,14 @@
       "starting_ms": null
     }
   ],
+  "snoozed": [],
   "needs_you": [
     {
       "type": "blocked",
       "player": "qa",
       "kind": "permission",
       "msg": "run npm test",
+      "key": "blocked:qa",
       "since_ms": 1797157800000
     },
     {
@@ -164,24 +166,28 @@
       "seq": 10,
       "from": "pm",
       "text": "@you ship the cart behind a flag, or wait for QA?",
+      "key": "post:10",
       "since_ms": 1797158640000
     },
     {
       "type": "idle",
       "player": "design",
       "since": "2026-12-13T10:32:00Z",
+      "key": "idle:design",
       "since_ms": 1797157920000
     },
     {
       "type": "error",
       "player": "docs",
       "msg": "API key rejected",
+      "key": "error:docs",
       "since_ms": 1797159060000
     },
     {
       "type": "error",
       "player": "ops",
       "msg": "exited",
+      "key": "error:ops",
       "since_ms": 1797159480000
     }
   ],
@@ -308,6 +314,7 @@
       "state": "claimed",
       "note": "",
       "created": "2026-12-13T10:01:00Z",
+      "quiet_ms": 1797158640000,
       "updated": "2026-12-13T10:04:00Z"
     },
     {
@@ -317,6 +324,7 @@
       "state": "claimed",
       "note": "",
       "created": "2026-12-13T10:02:00Z",
+      "quiet_ms": 1797157320000,
       "updated": "2026-12-13T10:05:00Z"
     },
     {
@@ -326,6 +334,7 @@
       "state": "open",
       "note": "",
       "created": "2026-12-13T10:03:00Z",
+      "quiet_ms": null,
       "updated": "2026-12-13T10:06:00Z"
     },
     {
@@ -335,6 +344,7 @@
       "state": "claimed",
       "note": "",
       "created": "2026-12-13T10:24:00Z",
+      "quiet_ms": 1797157620000,
       "updated": "2026-12-13T10:27:00Z"
     },
     {
@@ -344,6 +354,7 @@
       "state": "done",
       "note": "two nits, nothing blocking",
       "created": "2026-12-13T10:25:00Z",
+      "quiet_ms": null,
       "updated": "2026-12-13T10:28:00Z"
     }
   ],

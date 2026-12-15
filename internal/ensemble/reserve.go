@@ -84,7 +84,7 @@ func starting(c *Ensemble, name, token string) (*Player, error) {
 // Beat renews the heartbeat of the seat that token holds.
 func (s *Store) Beat(ctx context.Context, id, name, token string) error {
 	now := s.now()
-	_, err := update(ctx, s.Core, ensembleDoc(id), func(c *Ensemble, exists bool) error {
+	_, err := s.updateEnsemble(ctx, id, func(c *Ensemble, exists bool) error {
 		m, err := starting(c, name, token)
 		if err != nil {
 			return err
@@ -100,7 +100,7 @@ func (s *Store) Seat(ctx context.Context, id string, m Player, token string) (*E
 	if err := checkPlayer(&m); err != nil {
 		return nil, err
 	}
-	c, err := update(ctx, s.Core, ensembleDoc(id), func(c *Ensemble, exists bool) error {
+	c, err := s.updateEnsemble(ctx, id, func(c *Ensemble, exists bool) error {
 		old, err := starting(c, m.Name, token)
 		if err != nil {
 			return err
@@ -117,7 +117,7 @@ func (s *Store) Seat(ctx context.Context, id string, m Player, token string) (*E
 
 // Unreserve frees the seat that token holds, after a start that failed; a seat it no longer holds stays.
 func (s *Store) Unreserve(ctx context.Context, id, name, token string) error {
-	_, err := update(ctx, s.Core, ensembleDoc(id), func(c *Ensemble, exists bool) error {
+	_, err := s.updateEnsemble(ctx, id, func(c *Ensemble, exists bool) error {
 		if _, err := starting(c, name, token); err != nil {
 			return errStop
 		}

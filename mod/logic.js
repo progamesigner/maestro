@@ -80,7 +80,17 @@ export function size(bytes) {
   return `${(bytes / 1024).toFixed(1)} KB`;
 }
 
+export const SNOOZE_TIMES = ["15m","1h","1d"];
+
+export function snoozeArgs(ensemble,n,key) {
+  if (!n?.key || n.type === "blocked") return null;
+  const duration = SNOOZE_TIMES[Number(key)-1];
+  if (!duration && key !== "clear") return null;
+  return withEnsemble(key === "clear" ? ["snooze","--clear",n.key] : ["snooze",n.key,"--for",duration], ensemble, []);
+}
+
 export function needKey(n) {
+  if (n.key) return n.key;
   if (n.type === "stalled") return `stalled:${n.task}`;
   return n.type === "post" ? `post:${n.seq}` : `${n.type}:${n.player}`;
 }
@@ -484,10 +494,10 @@ export function validateSnapshot(s) {
   if (s.v !== SNAPSHOT_VERSION) bad.push(`v is ${s.v}`);
   if (typeof s.token !== "string" || !s.token) bad.push("token missing");
   if (typeof s.me !== "string") bad.push("me missing");
-  for (const k of ["ensembles", "players", "needs_you", "posts", "tasks", "leases"]) if (!Array.isArray(s[k])) bad.push(`${k} is not an array`);
+  for (const k of ["ensembles", "players", "needs_you", "snoozed", "posts", "tasks", "leases"]) if (!Array.isArray(s[k])) bad.push(`${k} is not an array`);
   if (bad.length) return bad;
   if (s.ensemble === null) {
-    for (const k of ["players", "posts", "tasks", "leases", "needs_you"]) if (s[k].length) bad.push(`${k} not empty without an ensemble`);
+    for (const k of ["players", "posts", "tasks", "leases", "needs_you", "snoozed"]) if (s[k].length) bad.push(`${k} not empty without an ensemble`);
     return bad;
   }
   for (const k of ["id", "title", "conductor", "created"]) if (typeof s.ensemble[k] !== "string") bad.push(`ensemble.${k} missing`);
@@ -506,6 +516,14 @@ export function validateSnapshot(s) {
     if (conductor.length) bad.push(`${conductor.join(", ")} marked conductor, but ${s.ensemble.conductor} leads`);
   } else if (!(conductor.length === 1 && conductor[0] === s.ensemble.conductor)) bad.push(`conductor ${s.ensemble.conductor} not marked`);
   const rank = { blocked: 0, post: 1, idle: 2, error: 3, stalled: 4 };
+  const keys = new Set();
+  for (const n of [...s.needs_you,...s.snoozed]) {
+    if (!n.key || keys.has(n.key)) bad.push("missing or duplicate need key");
+    keys.add(n.key);
+  }
+  for (const n of s.snoozed) {
+    if (n.type === "blocked" || !Number.isFinite(Date.parse(n.until))) bad.push("invalid snooze");
+  }
   let last = -1;
   for (const n of s.needs_you) {
     if (!(n.type in rank)) bad.push(`need type ${n.type}`);
@@ -576,7 +594,7 @@ export function viewKey(hub, ensemble) {
 
 // What a later visit compares against: two views, not the events between them.
 export function stalledTasks(snap) {
-  return (snap.needs_you ?? []).filter(n => n.type === "stalled");
+  return [...snap.needs_you ?? [], ...snap.snoozed ?? []].filter(n => n.type === "stalled");
 }
 
 export function viewOf(snap) {

@@ -90,3 +90,25 @@ func waited(n ensemble.Need, now time.Time, format string) string {
 	}
 	return fmt.Sprintf(format, s)
 }
+
+func (r *runner) snooze(args []string) error {
+	fs, id := r.flags("snooze")
+	span := fs.String("for", "", "15m, 1h or 1d")
+	clear := fs.Bool("clear", false, "show this need again")
+	c, pos, err := r.target(fs, id, args, "KEY")
+	if err != nil {
+		return err
+	}
+	me, err := r.sender(c)
+	if err != nil {
+		return err
+	}
+	if me != ensemble.You {
+		return fmt.Errorf("only the person can snooze a need")
+	}
+	d := map[string]time.Duration{"15m": 15 * time.Minute, "1h": time.Hour, "1d": 24 * time.Hour}[*span]
+	if (*clear && *span != "") || (!*clear && d == 0) {
+		return fmt.Errorf("use --for 15m, 1h or 1d, or --clear")
+	}
+	return r.st.Snooze(r.ctx, r.core, c.ID, pos[0], d)
+}

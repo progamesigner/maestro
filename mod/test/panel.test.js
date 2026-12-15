@@ -122,3 +122,33 @@ test("Focus asks for a stalled task update without sending it, and offers Give",
   p.focusAction("g",cx);
   assert.equal(p.focusMode.edit,"g");
 });
+
+test("s then a number snoozes instead of answering and cannot target a new instance", () => {
+  const p = panel("post","working");
+  const n = {type:"post",key:"post:4",seq:4,from:"pm",options:["a","b"],since_ms:7};
+  p.focusMode.n = n;
+  p.focusAction("s",cx);
+  p.focusAction("1",cx);
+  assert.deepEqual(p.commands,[["snooze","post:4","--for","15m","--ensemble","abc"]]);
+  p.commands = undefined;
+  p.focusMode.n = {type:"idle",key:"idle:docs",player:"docs",since_ms:9};
+  p.focusAction("s",cx);
+  p.focusMode.n.since_ms++;
+  p.focusAction("3",cx);
+  assert.equal(p.commands,undefined);
+});
+
+test("a deliberate snooze releases the frozen card and clears its selection", () => {
+  const p = panel("idle","idle");
+  p.focusMode = false;
+  const n = {type:"idle",key:"idle:docs",player:"docs",since_ms:8};
+  p.sel = {kind:"need",key:n.key};
+  p.order = {needs:[n.key]};
+  p.hovered = {needs:new Set([n.key])};
+  p.act = (_,context,done) => done();
+  p.snoozeKey(n,"s",cx);
+  p.snoozeKey(n,"3",cx);
+  assert.equal(p.order.needs,null);
+  assert.equal(p.hovered.needs.size,0);
+  assert.equal(p.sel,null);
+});

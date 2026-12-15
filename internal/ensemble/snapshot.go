@@ -30,6 +30,7 @@ const DefaultSnapshotPosts = 100
 
 // Snapshot is everything the panel draws, in the format of docs/panel.md ("Snapshot format", version 2).
 type Snapshot struct {
+	Snoozed   []Need        `json:"snoozed"`
 	V         int           `json:"v"`
 	Token     string        `json:"token"`
 	Me        string        `json:"me"`
@@ -104,7 +105,9 @@ const (
 
 // Need is one item under "Needs you". Which fields it carries depends on Type; every type carries SinceMS.
 type Need struct {
-	Task int
+	Key   string    `json:"key"`
+	Until time.Time `json:"until,omitzero"`
+	Task  int
 	Options
 	Type    string
 	Player  string
@@ -114,50 +117,51 @@ type Need struct {
 	From    string
 	Text    string
 	Since   time.Time
-	SinceMS int64 // when it began to wait, in Unix milliseconds; zero when unknown
+	SinceMS int64 `json:"since_ms"` // when it began to wait, in Unix milliseconds; zero when unknown
 }
 
 // MarshalJSON writes exactly the keys docs/panel.md lists for each type.
 func (n Need) MarshalJSON() ([]byte, error) {
+	stamp := Snooze{n.key(), n.SinceMS, n.Until}
 	switch n.Type {
 	case NeedBlocked:
 		return json.Marshal(struct {
-			Type    string `json:"type"`
-			Player  string `json:"player"`
-			Kind    string `json:"kind"`
-			Msg     string `json:"msg"`
-			SinceMS int64  `json:"since_ms"`
-		}{n.Type, n.Player, n.Kind, n.Msg, n.SinceMS})
+			Type   string `json:"type"`
+			Player string `json:"player"`
+			Kind   string `json:"kind"`
+			Msg    string `json:"msg"`
+			Snooze
+		}{n.Type, n.Player, n.Kind, n.Msg, stamp})
 	case NeedPost:
 		return json.Marshal(struct {
 			Options
-			Type    string `json:"type"`
-			Seq     int    `json:"seq"`
-			From    string `json:"from"`
-			Text    string `json:"text"`
-			SinceMS int64  `json:"since_ms"`
-		}{n.Options, n.Type, n.Seq, n.From, n.Text, n.SinceMS})
+			Type string `json:"type"`
+			Seq  int    `json:"seq"`
+			From string `json:"from"`
+			Text string `json:"text"`
+			Snooze
+		}{n.Options, n.Type, n.Seq, n.From, n.Text, stamp})
 	case NeedIdle:
 		return json.Marshal(struct {
-			Type    string    `json:"type"`
-			Player  string    `json:"player"`
-			Since   time.Time `json:"since"`
-			SinceMS int64     `json:"since_ms"`
-		}{n.Type, n.Player, n.Since, n.SinceMS})
+			Type   string    `json:"type"`
+			Player string    `json:"player"`
+			Since  time.Time `json:"since"`
+			Snooze
+		}{n.Type, n.Player, n.Since, stamp})
 	case NeedStalled:
 		return json.Marshal(struct {
-			Type    string `json:"type"`
-			Player  string `json:"player"`
-			Task    int    `json:"task"`
-			SinceMS int64  `json:"since_ms"`
-		}{n.Type, n.Player, n.Task, n.SinceMS})
+			Type   string `json:"type"`
+			Player string `json:"player"`
+			Task   int    `json:"task"`
+			Snooze
+		}{n.Type, n.Player, n.Task, stamp})
 	case NeedError:
 		return json.Marshal(struct {
-			Type    string `json:"type"`
-			Player  string `json:"player"`
-			Msg     string `json:"msg"`
-			SinceMS int64  `json:"since_ms"`
-		}{n.Type, n.Player, n.Msg, n.SinceMS})
+			Type   string `json:"type"`
+			Player string `json:"player"`
+			Msg    string `json:"msg"`
+			Snooze
+		}{n.Type, n.Player, n.Msg, stamp})
 	}
 	return nil, fmt.Errorf("unknown need type %q", n.Type)
 }
@@ -175,7 +179,7 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 	if o.Posts <= 0 {
 		o.Posts = DefaultSnapshotPosts
 	}
-	snap := &Snapshot{V: 2, Me: You, Ensembles: []EnsembleRef{}, Players: []PlayerView{}, NeedsYou: []Need{}, Posts: []PostView{}, Tasks: []TaskView{}, Leases: []Lease{}}
+	snap := &Snapshot{V: 2, Me: You, Ensembles: []EnsembleRef{}, Players: []PlayerView{}, NeedsYou: []Need{}, Snoozed: []Need{}, Posts: []PostView{}, Tasks: []TaskView{}, Leases: []Lease{}}
 	c, err := s.PanelEnsemble(ctx, o.Ensemble, o.Terminal)
 	if err != nil {
 		return nil, err
@@ -338,6 +342,7 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 		}
 		snap.Tasks = append(snap.Tasks, view)
 	}
+	snap.splitSnoozed(c.Snoozes, now)
 	if len(posts) > 0 {
 		snap.LastSeq = posts[len(posts)-1].Seq
 	}

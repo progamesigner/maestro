@@ -956,3 +956,12 @@ test("stalled tasks use actual quiet time and go first only while stalled", () =
   assert.deepEqual(changes.stalled,["#4 Test the cart"]);
   assert.deepEqual(L.changesSince(L.viewOf(snap),snap).stalled,[]);
 });
+
+test("snooze uses the server key and only offers the three timers for unblocked items", () => {
+  const n = {type:"error",player:"pm",key:"lease:pm",since_ms:7};
+  assert.equal(L.needKey(n),"lease:pm");
+  assert.deepEqual(L.snoozeArgs("abc",n,"2"),["snooze","lease:pm","--for","1h","--ensemble","abc"]);
+  assert.deepEqual(L.snoozeArgs("abc",n,"clear"),["snooze","--clear","lease:pm","--ensemble","abc"]);
+  assert.equal(L.snoozeArgs("abc",n,"4"),null);
+  assert.equal(L.snoozeArgs("abc",{type:"blocked",key:"blocked:qa"},"1"),null);
+});

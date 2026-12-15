@@ -44,6 +44,7 @@ var (
 
 // Ensemble is the maestro-v2-<id> document.
 type Ensemble struct {
+	Snoozes   []Snooze           `json:"snoozes,omitempty"`
 	ID        string             `json:"id"`
 	Title     string             `json:"title"`
 	Goal      string             `json:"goal,omitempty"`
@@ -187,8 +188,18 @@ func readDoc[T any](ctx context.Context, core hc.Core, name string) (T, hc.Doc, 
 	return v, d, nil
 }
 
-func (s *Store) change(ctx context.Context, id string, fn func(*Ensemble) error) (Ensemble, error) {
+func (s *Store) updateEnsemble(ctx context.Context, id string, fn func(*Ensemble, bool) error) (Ensemble, error) {
 	return update(ctx, s.Core, ensembleDoc(id), func(c *Ensemble, exists bool) error {
+		if len(c.Snoozes) > 0 {
+			now := s.now()
+			c.Snoozes = slices.DeleteFunc(c.Snoozes, func(x Snooze) bool { return !now.Before(x.Until) })
+		}
+		return fn(c, exists)
+	})
+}
+
+func (s *Store) change(ctx context.Context, id string, fn func(*Ensemble) error) (Ensemble, error) {
+	return s.updateEnsemble(ctx, id, func(c *Ensemble, exists bool) error {
 		if !exists {
 			return fmt.Errorf("no ensemble %s on this core", id)
 		}
