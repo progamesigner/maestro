@@ -665,7 +665,11 @@ func (r *runner) status(args []string) error {
 			lead = "\t<- conductor"
 		}
 		st := "-"
-		if m.Terminal != "" {
+		if m.Interrupted(r.now()) {
+			st = "gone"
+		} else if m.Starting != nil {
+			st = "starting"
+		} else if m.Terminal != "" {
 			if s, err := r.core.Status(r.ctx, m.Terminal); err != nil {
 				st = "gone"
 			} else {

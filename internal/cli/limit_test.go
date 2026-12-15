@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -72,4 +73,15 @@ func TestAStartingPlayerCannotBeRevived(t *testing.T) {
 	}
 	h.env["HC_TERMINAL_ID"] = ""
 	h.fails("dev is still starting; wait for its start to end, or remove it once it is interrupted", "revive", "dev")
+}
+
+func TestStatusShowsAStartingPlayer(t *testing.T) {
+	h := newHarness(t)
+	id := h.crew()
+	if _, err := (&crew.Store{Core: h.core}).Reserve(t.Context(), id, crew.Member{Name: "dev", Agent: "codex"}); err != nil {
+		t.Fatal(err)
+	}
+	if out := h.ok("status"); !regexp.MustCompile(`(?m)^  dev +codex .* - +starting `).MatchString(out) {
+		t.Fatalf("status:\n%s", out)
+	}
 }
