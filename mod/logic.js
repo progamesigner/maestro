@@ -507,7 +507,7 @@ export function validateSnapshot(s) {
   if (typeof s.last_seq !== "number") bad.push("last_seq is not a number");
   else if (s.posts.length && s.last_seq < seq) bad.push("last_seq behind posts");
   for (const l of s.leases) {
-    if (typeof l.glob !== "string" || !(names.has(l.player) || l.player === "you") || typeof l.expires !== "string") bad.push(`lease ${l.glob}: fields`);
+    if (typeof l.glob !== "string" || !(names.has(l.player) || l.player === "you") || typeof l.since !== "string" || typeof l.expires !== "string") bad.push(`lease ${l.glob}: fields`);
   }
   for (const t of s.tasks) {
     if (!["open", "claimed", "done"].includes(t.state)) bad.push(`task ${t.id}: state ${t.state}`);
@@ -682,6 +682,11 @@ export function taskActions(task) {
 }
 
 // Time left on a lease: two units, seconds padded once minutes show.
+export function leaseShare({ since, expires }, now = Date.now()) {
+  const end = Date.parse(expires), duration = end - Date.parse(since);
+  return duration > 0 ? Math.max(0, Math.min(1, (end - now) / duration)) : 0;
+}
+
 export function leaseLeft(expires, now = Date.now()) {
   const s = Math.floor((Date.parse(expires) - now) / 1000);
   if (!(s > 0)) return "ending";

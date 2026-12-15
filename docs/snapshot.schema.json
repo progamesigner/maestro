@@ -193,10 +193,11 @@
     "lease": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["glob", "player", "expires"],
+      "required": ["glob", "player", "since", "expires"],
       "properties": {
         "glob": { "type": "string", "minLength": 1 },
         "player": { "$ref": "#/$defs/name" },
+        "since": { "$ref": "#/$defs/time" },
         "expires": { "$ref": "#/$defs/time" }
       }
     },

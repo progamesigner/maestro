@@ -775,3 +775,9 @@ test("an edge stays on the stage, bending the other way or crossing fewest seats
     }
   }
 });
+
+test("lease bars clamp remaining time to the current renewal", () => {
+  const l = { since: "2026-12-13T10:00:00Z", expires: "2026-12-13T11:00:00Z" };
+  const start = Date.parse(l.since);
+  assert.deepEqual([-1, 15, 60, 61].map(m => L.leaseShare(l, start + m * 60000)), [1, .75, 0, 0]);
+});

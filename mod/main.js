@@ -1892,6 +1892,13 @@ export default class MaestroPanel extends View {
   }
 
   // Each lock with its holder and a countdown; Break asks first, and the holder's name opens its card.
+  leaseMeter(t, lease) {
+    return v_flex().w(110).flex_none().gap(3)
+      .child(div().text_size(12).text_color(t.muted).child(`${L.leaseLeft(lease.expires)} left`))
+      .child(div().h(4).w_full().rounded(2).bg(t.border)
+        .child(div().h_full().rounded(2).bg(t.accent).w(`${L.leaseShare(lease) * 100}%`)));
+  }
+
   leasesView(t) {
     const live = this.snap.leases;
     if (!live.length) return div().p(12).text_size(12.5).text_color(t.dim).child("No file locks. Players take one with baton lease before editing shared files.");
@@ -1906,7 +1913,7 @@ export default class MaestroPanel extends View {
           .on_click((_e, cx) => { this.select({ kind: "player", key: l.player }); this.showTab("players"); cx.notify(); })
           .when(!!holder, (el) => el.child(this.mark(t, holder.status, 11.5)))
           .child(div().text_size(12).text_color(t.foreground).child(l.player)))
-        .child(div().w(110).flex_none().text_size(12).text_color(t.muted).child(`ends in ${L.leaseLeft(l.expires)}`))
+        .child(this.leaseMeter(t, l))
         .child(this.btn(t, `lease-break-${i}`, "Break…", (cx) => { this.confirmBreak = this.confirmBreak === l.glob ? null : l.glob; cx.notify(); }, { color: t.ansi1, always: true, h: 22 }));
       if (this.confirmBreak !== l.glob) return [row];
       return [row, h_flex().id(`lease-confirm-${i}`).px(12).py(8).gap(8).items_center().bg(t.raised).border_b(1).border_color(t.border)

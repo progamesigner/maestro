@@ -14,6 +14,7 @@ import (
 type Lease struct {
 	Glob    string    `json:"glob"`
 	Player  string    `json:"player"`
+	Since   time.Time `json:"since"`
 	Expires time.Time `json:"expires"`
 }
 
@@ -167,7 +168,7 @@ func (s *Store) Lease(ctx context.Context, id, player, glob string, ttl time.Dur
 		return Lease{}, errors.New("a lease needs a positive --ttl")
 	}
 	now := s.now()
-	l := Lease{Glob: cleanPath(glob), Player: player, Expires: now.Add(ttl)}
+	l := Lease{Glob: cleanPath(glob), Player: player, Since: now, Expires: now.Add(ttl)}
 	_, err := s.change(ctx, id, func(c *Ensemble) error {
 		if err := c.canLease(player, l.Glob, now); err != nil {
 			return err

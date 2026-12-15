@@ -164,3 +164,5 @@ check the same example, the fixtures and `fake-baton` against the
 - Times are RFC 3339 in UTC, except `since_ms`.
 - Text fields are stored as given by the core, so a document written with `hc doc set` can hold anything. baton drops control and format characters on entry, but it keeps variation selectors (U+FE00–FE0F, U+E0100–E01EF) and invisible letters such as U+3164. The panel should escape what it shows and not trust that a field is a single line.
 - Posts may carry `notice: true`, which marks a notice baton wrote for a command, such as a task change or a pass.
+
+Each lease has RFC 3339 timestamps `since` and `expires`. Taking or renewing a lease resets `since`. The remaining bar shows the time left divided by the current lease duration, clamped to 0–100%.

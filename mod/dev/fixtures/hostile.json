@@ -142,11 +142,13 @@
     {
       "glob": "src/**/\u001b[5maaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "player": "backend",
+      "since": "2026-12-13T10:30:00Z",
       "expires": "2026-12-13T11:00:00Z"
     },
     {
       "glob": "docs/**",
       "player": "you",
+      "since": "2026-12-13T10:30:00Z",
       "expires": "2026-12-13T11:00:00Z"
     }
   ]

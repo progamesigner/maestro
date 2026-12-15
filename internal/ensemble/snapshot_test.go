@@ -373,3 +373,22 @@ func TestUndeliveredReadsOnlyPastTheLowestCursor(t *testing.T) {
 		t.Errorf("Undelivered read %d log segments for posts in the last one", core.n)
 	}
 }
+
+func TestSnapshotLeaseStartsAtEachRenewal(t *testing.T) {
+	s, core, c, clock := snapshotEnsemble(t)
+	for range 2 {
+		if _, err := s.Lease(t.Context(), c.ID, "pm", "src/**", time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		snap, err := s.Snapshot(t.Context(), core, SnapshotOptions{Ensemble: c.ID})
+		if err != nil || len(snap.Leases) != 1 {
+			t.Fatalf("snapshot = %+v, %v", snap, err)
+		}
+		raw, _ := json.Marshal(snap.Leases[0])
+		var l struct{ Since, Expires time.Time }
+		if err := json.Unmarshal(raw, &l); err != nil || !l.Since.Equal(clock.t) || !l.Expires.Equal(clock.t.Add(time.Hour)) {
+			t.Fatalf("lease at %s = %s", clock.t, raw)
+		}
+		clock.t = clock.t.Add(15 * time.Minute)
+	}
+}

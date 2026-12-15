@@ -211,6 +211,7 @@
     {
       "glob": "src/ui/**",
       "player": "engineer",
+      "since": "2026-12-13T10:25:00Z",
       "expires": "2026-12-13T11:00:00Z"
     }
   ]
