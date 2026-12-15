@@ -3,16 +3,21 @@
 export const NARROW = 640;
 export const SNAPSHOT_VERSION = 1;
 
-// Symbol, word and theme color name for each member status; color is never the only signal.
+// Symbol, word and theme color name for each player status; color is never the only signal.
+// herdr's "done" only means a turn ended, so it rests like idle.
 export const STATUS = {
-  working: { symbol: "◐", word: "working", color: "working" },
-  blocked: { symbol: "!", word: "waiting for you", color: "blocked" },
-  done: { symbol: "✓", word: "done", color: "done" },
-  idle: { symbol: "○", word: "idle", color: "idle" },
+  working: { symbol: "◐", word: "playing", color: "working" },
+  blocked: { symbol: "!", word: "needs you", color: "blocked" },
+  done: { symbol: "○", word: "resting", color: "idle" },
+  idle: { symbol: "○", word: "resting", color: "idle" },
   error: { symbol: "✕", word: "error", color: "ansi1" },
-  gone: { symbol: "⌀", word: "terminal ended", color: "dim" },
-  "": { symbol: "·", word: "no status", color: "dim" },
+  gone: { symbol: "⌀", word: "exited", color: "dim" },
+  starting: { symbol: "◌", word: "starting", color: "dim" },
+  "": { symbol: "?", word: "no status", color: "dim" },
 };
+
+// After this long a start that still beats is slow, not broken.
+export const SLOW_START_MS = 2 * 60_000;
 
 export const SPINNER = ["◐", "◓", "◑", "◒"];
 
@@ -25,17 +30,22 @@ export function memberLine(m, idleSince, now = Date.now()) {
   const msg = (m.msg ?? "").trim();
   switch (m.status) {
     case "working":
-      return msg || "working";
+      return msg || "playing";
     case "blocked":
-      return "waiting for you";
+      return "needs you";
     case "idle":
-      return idleSince ? `idle ${ago(idleSince, now)}` : "idle";
+      return idleSince ? `resting ${ago(idleSince, now)}` : "resting";
     case "done":
-      return msg ? `done: ${msg}` : "done";
+      return msg ? `resting: ${msg}` : "resting";
     case "error":
       return msg || "error";
     case "gone":
-      return "terminal ended";
+      return "exited";
+    case "starting": {
+      const t = Number.isFinite(m.starting_ms) ? m.starting_ms : null;
+      if (t === null) return "starting";
+      return now - t > SLOW_START_MS ? `taking longer than expected (${ago(t, now)})` : `starting ${ago(t, now)}`;
+    }
     default:
       return m.terminal ? "no status" : "no terminal";
   }
@@ -115,7 +125,7 @@ export function needText(n, now = Date.now(), tasks = []) {
   switch (n.type) {
     case "blocked": {
       const what = [n.kind && n.kind !== "permission" ? n.kind : "", n.msg].filter(Boolean).join(": ");
-      return n.kind === "permission" ? `${n.member} wants permission${what ? `: ${what}` : ""}` : `${n.member} is waiting for you${what ? `: ${what}` : ""}`;
+      return n.kind === "permission" ? `${n.member} wants permission${what ? `: ${what}` : ""}` : `${n.member} needs you${what ? `: ${what}` : ""}`;
     }
     case "post":
       return `${n.from}: ${stripMentions(n.text)}`;
@@ -123,7 +133,7 @@ export function needText(n, now = Date.now(), tasks = []) {
     {
       const t = nextOpenTask(tasks);
       const t0 = needSince(n);
-      return `${n.member} is idle${t0 !== null ? ` for ${ago(t0, now)}` : ""}, ${t ? `#${t.id} ${t.title} is open` : "nothing queued"}`;
+      return `${n.member} is resting${t0 !== null ? ` for ${ago(t0, now)}` : ""}, ${t ? `#${t.id} ${t.title} is open` : "nothing queued"}`;
     }
     default:
       return `${n.member}: ${n.msg || "error"}`;
@@ -178,7 +188,7 @@ export function recipients(p, me) {
 
 // A name for a new member from its role: the role itself, or role-2, role-3 … when taken.
 export function suggestName(role, taken) {
-  const base = String(role ?? "").toLowerCase().trim().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "member";
+  const base = String(role ?? "").toLowerCase().trim().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "player";
   const used = new Set(taken);
   if (!used.has(base)) return base;
   for (let i = 2; ; i++) if (!used.has(`${base}-${i}`)) return `${base}-${i}`;
@@ -186,9 +196,10 @@ export function suggestName(role, taken) {
 
 // The baton commands that start an ensemble from the panel, in order. You conduct an empty one and add
 // players yourself; an agent conductor needs a goal and adds the players it wants.
-export function startCommands({ title, goal, leader, agent }) {
-  if (leader !== "me") return [["init", "--conductor", agent, "--title", title, "--goal", goal, "--json"]];
-  return [["init", "--title", title, ...(goal ? ["--goal", goal] : [])]];
+export function startCommands({ title, goal, repo, leader, agent }) {
+  const where = repo ? ["--cwd", repo] : [];
+  if (leader !== "me") return [["init", "--conductor", agent, "--title", title, "--goal", goal, ...where, "--json"]];
+  return [["init", "--title", title, ...(goal ? ["--goal", goal] : []), ...where]];
 }
 
 // The new ensemble's id from baton init: its --json object, or the line "Ensemble <id> (<title>) started…".

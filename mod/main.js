@@ -10,12 +10,13 @@ import * as L from "./logic.js";
 const MOD = "maestro";
 const AGENTS = ["claude", "codex", "agy", "pi"];
 const MODES = ["shared", "worktree", "readonly"];
+const MODE_LABEL = { shared: "Shared checkout", worktree: "Own worktree", readonly: "Read-only" };
 const ROW = 26;
 const KEYS = [
-  ["/", "write a post"],
-  ["j / k", "move through Needs you and the crew"],
+  ["/", "write a cue"],
+  ["j / k", "move through Needs you and the players"],
   ["Enter", "open the selected item's terminal, or do its action"],
-  ["r", "reply to the selected post's author"],
+  ["r", "reply to the selected cue's author"],
   ["Esc", "leave the composer, close a drawer"],
   ["?", "show or hide these keys"],
 ];
@@ -57,9 +58,10 @@ export default class MaestroPanel extends View {
     this.crewScroll = ScrollHandle.new();
     this.needsScroll = ScrollHandle.new();
 
-    this.composer = this.input("@name message, Enter to send", (cx) => this.send(cx));
+    this.composer = this.input("@name cue, Enter to send", (cx) => this.send(cx));
     this.titleIn = this.input("Title, e.g. Checkout revamp", (cx) => this.startCrew(cx));
-    this.goalIn = this.input("Goal: what the crew should get done", (cx) => this.startCrew(cx));
+    this.goalIn = this.input("Goal: what the ensemble should get done", (cx) => this.startCrew(cx));
+    this.repoIn = this.input("Repository: a folder on that machine, e.g. ~/src/shop", (cx) => this.startCrew(cx));
     this.roleIn = this.input("Role, e.g. engineer", (cx) => this.addMember(cx));
     this.roleIn.on("change", (_e, cx) => cx.notify());
     this.nameIn = this.input("Name (suggested from the role)", (cx) => this.addMember(cx));
@@ -395,7 +397,7 @@ export default class MaestroPanel extends View {
     const text = this.composer.value().trim();
     if (!text) return;
     if (!L.hasMention(text) || !L.stripMentions(text).trim()) {
-      this.notice = L.hasMention(text) ? "Write a message after the name." : "Start the post with @name, or @all for everyone.";
+      this.notice = L.hasMention(text) ? "Write a cue after the name." : "Start the cue with @name, or @all for everyone.";
       cx.notify();
       return;
     }
@@ -490,14 +492,16 @@ export default class MaestroPanel extends View {
   startCrew(cx) {
     const title = this.titleIn.value().trim();
     const goal = this.goalIn.value().trim();
-    const missing = !title ? [this.titleIn, "Give the crew a title first."]
-      : this.form.leader !== "me" && !goal ? [this.goalIn, "An agent-led crew needs a goal: its lead's first post carries it."] : null;
+    const repo = this.repoIn.value().trim();
+    const missing = !title ? [this.titleIn, "Give the ensemble a title first."]
+      : !repo ? [this.repoIn, "Name the repository the players work in."]
+      : this.form.leader !== "me" && !goal ? [this.goalIn, "An agent conductor needs a goal: its first cue carries it."] : null;
     if (missing) {
       this.notice = missing[1];
       missing[0].focus();
       return cx.notify();
     }
-    const [init, ...rest] = L.startCommands({ title, goal, ...this.form });
+    const [init, ...rest] = L.startCommands({ title, goal, repo, ...this.form });
     // A new crew is not the only open one, so later commands name it.
     let made = null;
     const cmds = [init, ...rest.map((args) => (out) => {
@@ -641,6 +645,7 @@ export default class MaestroPanel extends View {
     let el = div().w(14).flex_none().text_size(size).font_semibold().text_color(t[s.color] ?? t.dim).child(s.symbol);
     if (status === "working") el = el.frames(L.SPINNER, 180);
     if (status === "blocked") el = el.loop("opacity", { from: 0.35, to: 1, period: 1100 });
+    if (status === "starting") el = el.loop("opacity", { from: 0.3, to: 0.9, period: 1600 });
     return el;
   }
 
@@ -654,7 +659,7 @@ export default class MaestroPanel extends View {
   header(t) {
     const s = this.snap;
     const crew = s?.crew;
-    const lead = crew ? (crew.lead === s.me ? "you lead" : `${crew.lead} leads`) : "";
+    const lead = crew ? (crew.lead === s.me ? "you conduct" : `${crew.lead} conducts`) : "";
     const many = (s?.crews?.length ?? 0) > 1;
     return h_flex().id("hdr").px(10).h(34).gap(6).items_center().border_b(1).border_color(t.border).flex_none()
       .child(h_flex().id("hdr-title").min_w(0).gap(4).items_center()
@@ -668,7 +673,7 @@ export default class MaestroPanel extends View {
       .child(this.btn(t, "hdr-menu", "⋯", (cx) => { this.drawer = this.drawer === "menu" ? null : "menu"; cx.notify(); }, { tip: "Menu", always: true }));
   }
 
-  // What baton doctor found while the panel cannot read the crew: each failing check and its fix.
+  // What baton doctor found while the panel cannot read the ensemble: each failing check and its fix.
   doctorView(t) {
     return v_flex().id("doctor").px(10).py(5).gap(3).bg(t.raised).border_b(1).border_color(t.border).flex_none()
       .child(div().text_size(10.5).font_semibold().text_color(t.dim).child("BATON DOCTOR"))
@@ -698,12 +703,12 @@ export default class MaestroPanel extends View {
       .hover((s) => s.bg(t.hover)).on_click((_e, cx) => { this.drawer = null; fn(cx); cx.notify(); }).child(label);
     if (d === "menu") {
       return box("dr-menu",
-        item("mi-start", "Start a crew", () => { this.drawer = "start"; }),
+        item("mi-start", "Start an ensemble", () => { this.drawer = "start"; }),
         item("mi-settings", "Settings", () => { this.batonIn.set_value(localStorage.getItem(this.batonKey()) ?? ""); this.drawer = "settings"; }),
         item("mi-help", "Keyboard shortcuts  ?", () => { this.drawer = "help"; }),
         item("mi-refresh", "Refresh now", (cx) => cx.spawn(async (cx) => this.refresh(cx))),
-        ...(this.snap?.crew ? [item("mi-close", "Close crew…", () => {
-          // Pinned now: the crew confirmed is the crew closed, even if the panel moves to another.
+        ...(this.snap?.crew ? [item("mi-close", "Close ensemble…", () => {
+          // Pinned now: the ensemble confirmed is the one closed, even if the panel moves to another.
           this.closing = { id: this.snap.crew.id, title: this.snap.crew.title };
           this.drawer = "close";
         })] : []));
@@ -712,9 +717,9 @@ export default class MaestroPanel extends View {
       const c = this.closing;
       return box("dr-close",
         div().text_size(12.5).font_semibold().text_color(t.foreground).child(`Close ${c.title}?`),
-        div().text_size(12).text_color(t.muted).child("This stops its courier. Members keep running until you stop them, and baton lists the worktrees to remove once their work is saved."),
+        div().text_size(12).text_color(t.muted).child("This stops its courier. Players keep running until you stop them, and baton lists the worktrees to remove once their work is saved."),
         h_flex().gap(6)
-          .child(this.btn(t, "close-go", "Close crew", (cx) => this.act([L.withCrew(["close"], c.id, ["--cleanup"])], cx, (out) => {
+          .child(this.btn(t, "close-go", "Close ensemble", (cx) => this.act([L.withCrew(["close"], c.id, ["--cleanup"])], cx, (out) => {
             this.closed = { title: c.title, text: L.clean(out).trim() };
             this.drawer = "closed";
             this.closing = null;
@@ -730,7 +735,7 @@ export default class MaestroPanel extends View {
         h_flex().child(this.btn(t, "closed-ok", "Done", (cx) => { this.drawer = null; this.closed = null; cx.notify(); }, { always: true })));
     }
     if (d === "crews") {
-      return box("dr-crews", div().text_size(10.5).font_semibold().text_color(t.dim).child("CREWS"),
+      return box("dr-crews", div().text_size(10.5).font_semibold().text_color(t.dim).child("ENSEMBLES"),
         ...this.snap.crews.map((c) => item(`cr-${c.id}`, `${c.id === this.snap.crew?.id ? "● " : "○ "}${c.title}`, (cx) => {
           this.crewId = c.id;
           cx.spawn(async (cx) => this.refresh(cx));
@@ -746,7 +751,7 @@ export default class MaestroPanel extends View {
       const key = (c) => c ?? "*";
       const where = this.hub ?? "this computer";
       return box("dr-settings",
-        div().text_size(12.5).font_semibold().text_color(t.foreground).child("Hub: the machine whose crews this panel shows"),
+        div().text_size(12.5).font_semibold().text_color(t.foreground).child("Machine: where the ensembles this panel shows run"),
         this.chips(t, "hub", hubs.map((h) => key(h.choice)), key(this.hubChoice), (v, cx) => this.chooseHub(v === "*" ? null : v, cx),
           (v) => { const h = hubs.find((x) => key(x.choice) === v); return h.offline ? `${h.label} (offline)` : h.label; }),
         div().text_size(12).text_color(t.muted).child(`baton on ${where}: ${this.batonPath ?? "not found"}`),
@@ -764,12 +769,13 @@ export default class MaestroPanel extends View {
     const taken = this.snap.members.map((m) => m.name);
     const role = this.roleIn.value().trim() || "engineer";
     return box("dr-add",
-      div().text_size(12.5).font_semibold().text_color(t.foreground).child("Add a member"),
+      div().text_size(12.5).font_semibold().text_color(t.foreground).child("Add player"),
       this.chips(t, "add-agent", AGENTS, this.form.addAgent, (v) => { this.form.addAgent = v; }),
       this.field(t, this.roleIn, false),
       this.field(t, this.nameIn, false),
       div().text_size(11.5).text_color(t.dim).child(`Name if left empty: ${L.suggestName(role, taken)}`),
-      this.chips(t, "add-mode", MODES, this.form.mode, (v) => { this.form.mode = v; }),
+      this.chips(t, "add-mode", MODES, this.form.mode, (v) => { this.form.mode = v; }, (v) => MODE_LABEL[v]),
+      ...(this.snap.crew?.repo ? [div().text_size(11.5).text_color(t.dim).child(`Starts in ${this.snap.crew.repo}`)] : []),
       h_flex().gap(6).child(this.btn(t, "add-go", "Add and start", (cx) => this.addMember(cx), { solid: true }))
         .child(this.btn(t, "add-cancel", "Cancel", (cx) => { this.drawer = null; cx.notify(); }, { always: true })));
   }
@@ -777,25 +783,27 @@ export default class MaestroPanel extends View {
   startForm(t) {
     const f = this.form;
     return v_flex().gap(8)
+      .child(div().text_size(12).text_color(t.muted).child(`Machine: ${this.hub ?? "this computer"} (change it in ⋯ → Settings)`))
+      .child(this.field(t, this.repoIn, false))
       .child(this.field(t, this.titleIn, false))
       .child(this.field(t, this.goalIn, false))
       .child(div().text_size(11.5).text_color(t.muted)
-        .child(f.leader === "me" ? "Goal is optional when you lead." : "Goal is required: the lead's first post carries it."))
-      .child(h_flex().gap(8).items_center().child(div().w(64).text_size(12).text_color(t.muted).child("Who leads"))
+        .child(f.leader === "me" ? "Goal is optional when you conduct." : "Goal is required: the conductor's first cue carries it. It adds the players it needs."))
+      .child(h_flex().gap(8).items_center().child(div().w(64).text_size(12).text_color(t.muted).child("Conductor"))
         .child(this.chips(t, "lead", ["me", "agent"], f.leader, (v) => { f.leader = v; }, (v) => (v === "me" ? "You" : "An agent"))))
       .when(f.leader !== "me", (el) => el.child(h_flex().gap(8).items_center().child(div().w(64).text_size(12).text_color(t.muted).child("Agent"))
         .child(this.chips(t, "agent", AGENTS, f.agent, (v) => { f.agent = v; }))))
-      .child(h_flex().child(this.btn(t, "start-go", "Start a crew", (cx) => this.startCrew(cx), { solid: true, h: 26 })));
+      .child(h_flex().child(this.btn(t, "start-go", "Start an ensemble", (cx) => this.startCrew(cx), { solid: true, h: 26 })));
   }
 
   emptyView(t) {
     const s = this.snap;
     return v_flex().id("empty").flex_1().min_h(0).max_w(560).p(14).gap(10).overflow_y_scrollbar()
-      .child(div().text_size(15).font_semibold().text_color(t.foreground).child("No crew yet"))
+      .child(div().text_size(15).font_semibold().text_color(t.foreground).child("No ensemble yet"))
       .child(div().text_size(12.5).line_height("18px").text_color(t.muted)
-        .child("A crew is a few coding agents on one board. They post to each other with @name, and this panel tells you when one needs you. You can lead it, or let an agent lead."))
+        .child("An ensemble is a few coding agents on one board. They cue each other with @name, and this panel tells you when one needs you. You can conduct it, or let an agent conduct."))
       .when(s.crews.length > 0, (el) => el.child(v_flex().gap(4)
-        .child(div().text_size(10.5).font_semibold().text_color(t.dim).child("OPEN CREWS"))
+        .child(div().text_size(10.5).font_semibold().text_color(t.dim).child("OPEN ENSEMBLES"))
         .children(s.crews.map((c) => this.btn(t, `open-${c.id}`, c.title, (cx) => { this.crewId = c.id; cx.spawn(async (cx) => this.refresh(cx)); })))))
       .child(this.startForm(t));
   }
@@ -870,15 +878,15 @@ export default class MaestroPanel extends View {
     const s = this.snap;
     const rows = this.stable("crew", s.members, (m) => m.name);
     const idle = new Map(s.needs_you.filter((n) => n.type === "idle").map((n) => [n.member, L.needSince(n)]));
-    const add = this.btn(t, "crew-add", "+", (cx) => { this.drawer = this.drawer === "add" ? null : "add"; cx.notify(); }, { tip: "Add a member", always: true, h: 18 });
+    const add = this.btn(t, "crew-add", "+", (cx) => { this.drawer = this.drawer === "add" ? null : "add"; cx.notify(); }, { tip: "Add player", always: true, h: 18 });
     const list = v_flex().id("crew-list").track_scroll(this.crewScroll).overflow_y_scrollbar()
       .when(narrow, (el) => el.max_h(ROW * 6.5))
       .when(!narrow, (el) => el.flex_1().min_h(0))
       .children(rows.flatMap((r) => this.memberRows(t, r, idle, narrow)));
     return v_flex().when(!narrow, (el) => el.flex_1().min_h(0)).when(narrow, (el) => el.flex_none())
       .border_t(1).border_color(t.border)
-      .child(this.section(t, "sec-crew", `CREW (${s.members.length})`, add))
-      .child(s.members.length ? list : div().px(10).pb(6).text_size(12).text_color(t.dim).child("No members yet. + adds one."));
+      .child(this.section(t, "sec-crew", `PLAYERS (${s.members.length})`, add))
+      .child(s.members.length ? list : div().px(10).pb(6).text_size(12).text_color(t.dim).child("No players yet. + adds one."));
   }
 
   memberRows(t, r, idle, narrow) {
@@ -892,29 +900,31 @@ export default class MaestroPanel extends View {
       .child(this.mark(t, m.status))
       .child(h_flex().w(narrow ? 86 : 80).flex_none().gap(3).items_center()
         .child(div().min_w(0).truncate().text_size(12.5).font_semibold().text_color(m.status === "gone" ? t.dim : t.foreground).child(m.name))
-        .when(m.lead, (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).tooltip("Leads the crew").child("♪"))))
+        .when(m.lead, (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).tooltip("Conductor").child("♪"))))
       .when(narrow || !this.compact, (el) => el.child(div().w(44).flex_none().truncate().text_size(11.5).text_color(t.dim).child(m.agent)))
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(m.status === "blocked" ? t.blocked : t.muted).child(line))
       .when(m.status === "working" && m.progress != null, (el) => el.child(div().flex_none().text_size(11.5).text_color(t.muted).child(L.progressText(m.progress))))
       .when(m.undelivered > 0, (el) => el.child(div().flex_none().px(4).rounded(6).bg(t.raised).border(1).border_color(t.border)
-        .text_size(10.5).text_color(t.muted).tooltip(`${m.undelivered} post${m.undelivered > 1 ? "s" : ""} not delivered yet`).child(String(m.undelivered))));
+        .text_size(10.5).text_color(t.muted).tooltip(`${m.undelivered} cue${m.undelivered > 1 ? "s" : ""} not delivered yet`).child(String(m.undelivered))));
     if (!(narrow && sel)) return [row];
     return [row, v_flex().id(`mem-${m.name}-actions`).on_hover((h) => this.rowHover("crew", `${r.key}+`, h)).px(10).pb(6).pl(30).gap(6).bg(t.selected).child(this.memberActions(t, m))];
   }
 
   memberActions(t, m) {
-    const gone = m.status === "gone" || !m.terminal;
+    const starting = m.status === "starting"; // no terminal yet, and nothing to revive or kill
+    const gone = !starting && (m.status === "gone" || !m.terminal);
+    const live = !starting && !gone;
     const lead = this.snap.crew.lead === m.name;
     const row = h_flex().gap(4).flex_wrap()
-      .when(!gone, (el) => el.child(this.btn(t, `ma-open-${m.name}`, "Open terminal ⏎", () => this.openTerminal(m.name), { always: true })))
-      .child(this.btn(t, `ma-assign-${m.name}`, "Assign task", (cx) => { this.assignFor = this.assignFor === m.name ? null : m.name; if (this.assignFor) this.taskIn.focus(); cx.notify(); }, { always: true }))
-      .when(!lead, (el) => el.child(this.btn(t, `ma-pass-${m.name}`, "Pass the baton", (cx) => this.act([this.crewArgs(["pass"], ["--", m.name])], cx), { tip: `${m.name} leads the crew` })))
+      .when(live, (el) => el.child(this.btn(t, `ma-open-${m.name}`, "Open terminal ⏎", () => this.openTerminal(m.name), { always: true })))
+      .child(this.btn(t, `ma-assign-${m.name}`, "Give task…", (cx) => { this.assignFor = this.assignFor === m.name ? null : m.name; if (this.assignFor) this.taskIn.focus(); cx.notify(); }, { always: true }))
+      .when(!lead, (el) => el.child(this.btn(t, `ma-pass-${m.name}`, "Pass the baton", (cx) => this.act([this.crewArgs(["pass"], ["--", m.name])], cx), { tip: `${m.name} conducts next` })))
       .when(gone, (el) => el.child(this.btn(t, `ma-revive-${m.name}`, "Revive", (cx) => this.act([this.crewArgs(["revive"], ["--", m.name])], cx))))
-      .when(!gone, (el) => el.child(this.btn(t, `ma-kill-${m.name}`, "Kill", (cx) => { this.confirmKill = m.name; cx.notify(); }, { color: t.ansi1, always: true })));
+      .when(live, (el) => el.child(this.btn(t, `ma-kill-${m.name}`, "Kill", (cx) => { this.confirmKill = m.name; cx.notify(); }, { color: t.ansi1, always: true })));
     const kids = [row];
     if (this.confirmKill === m.name) {
       kids.push(v_flex().gap(4)
-        .child(div().text_size(12).text_color(t.foreground).child(`End ${m.name}'s terminal? It stays in the crew.`))
+        .child(div().text_size(12).text_color(t.foreground).child(`End ${m.name}'s terminal? It stays in the ensemble.`))
         .child(h_flex().gap(6).child(this.btn(t, `ma-kill-yes-${m.name}`, "Kill", (cx) => { this.confirmKill = null; this.act([this.crewArgs(["kill"], ["--", m.name])], cx); }, { solid: true }))
           .child(this.btn(t, `ma-kill-no-${m.name}`, "Cancel", (cx) => { this.confirmKill = null; cx.notify(); }, { always: true }))));
     }
@@ -934,7 +944,7 @@ export default class MaestroPanel extends View {
       .hover((st) => st.text_color(t.foreground))
       .on_click((_e, cx) => { this.filter = key; this.scrollToEnd = true; this.unseen = 0; cx.notify(); }).child(label);
     const head = h_flex().id("sec-board").px(10).pt(8).pb(4).gap(4).items_center()
-      .child(div().text_size(10.5).font_semibold().text_color(t.dim).child("BOARD"))
+      .child(div().text_size(10.5).font_semibold().text_color(t.dim).child("CUES"))
       .child(div().w(6))
       .child(chip("all", "All")).child(div().text_size(11).text_color(t.dim).child("·"))
       .child(chip("me", toMe ? `To me ${toMe}` : "To me")).child(div().text_size(11).text_color(t.dim).child("·"))
@@ -952,7 +962,7 @@ export default class MaestroPanel extends View {
         ? v_flex().id("board").flex_1().min_h(0).track_scroll(this.boardScroll).overflow_y_scrollbar()
           .on_scroll_wheel((_e, cx) => { if (this.unseen) cx.notify(); })
           .children(posts.map((p) => this.postRow(t, p)))
-        : div().flex_1().px(10).text_size(12).text_color(t.dim).child(this.filter === "me" ? "Nothing addressed to you yet." : "No posts yet. Write one below: @name …");
+        : div().flex_1().px(10).text_size(12).text_color(t.dim).child(this.filter === "me" ? "Nothing addressed to you yet." : "No cues yet. Write one below: @name …");
     }
     return v_flex().flex_1().min_h(0).border_t(1).border_color(t.border)
       .child(head)
@@ -960,7 +970,7 @@ export default class MaestroPanel extends View {
       .when(this.unseen > 0, (el) => el.child(h_flex().id("new-pill").justify_center().py(3).cursor_pointer().bg(t.raised)
         .border_t(1).border_color(t.border).text_size(12).text_color(t.accent)
         .on_click((_e, cx) => { this.scrollToEnd = true; this.unseen = 0; cx.notify(); })
-        .child(`↓ ${this.unseen} new post${this.unseen > 1 ? "s" : ""}`)));
+        .child(`↓ ${this.unseen} new cue${this.unseen > 1 ? "s" : ""}`)));
   }
 
   postRow(t, p) {
@@ -997,7 +1007,7 @@ export default class MaestroPanel extends View {
 
   tasksView(t) {
     const tasks = this.snap.tasks;
-    if (!tasks.length) return div().flex_1().px(10).text_size(12).text_color(t.dim).child("No tasks. Assign one from a member's row.");
+    if (!tasks.length) return div().flex_1().px(10).text_size(12).text_color(t.dim).child("No tasks. Give one from a player's row.");
     const mark = { open: "○", claimed: "◐", done: "✓" };
     return v_flex().id("tasks").flex_1().min_h(0).overflow_y_scrollbar().children(tasks.map((k) =>
       h_flex().id(`task-${k.id}`).h(ROW).px(10).gap(6).items_center()
@@ -1051,7 +1061,7 @@ export default class MaestroPanel extends View {
     this.previewing = false;
     if (!m) {
       return v_flex().p(12).gap(6).child(div().text_size(12).text_color(t.dim)
-        .child("Select a member to see its terminal, task, leases and diff."));
+        .child("Select a player to see its terminal, task, leases and diff."));
     }
     const s = this.snap;
     const st = L.statusOf(m.status);
@@ -1073,8 +1083,8 @@ export default class MaestroPanel extends View {
       .child(h_flex().gap(6).items_center()
         .child(this.mark(t, m.status, 15))
         .child(div().text_size(15).font_semibold().text_color(t.foreground).child(m.name))
-        .when(m.lead, (el) => el.child(div().px(5).rounded(4).bg(t.selected).text_size(11).text_color(t.accent).child("♪ lead"))))
-      .child(div().text_size(12).text_color(t.muted).child([m.agent, m.role, m.mode, m.terminal || "no terminal"].filter(Boolean).join(" · ")))
+        .when(m.lead, (el) => el.child(div().px(5).rounded(4).bg(t.selected).text_size(11).text_color(t.accent).child("♪ conductor"))))
+      .child(div().text_size(12).text_color(t.muted).child([m.agent, m.role, MODE_LABEL[m.mode] ?? m.mode, m.terminal || "no terminal"].filter(Boolean).join(" · ")))
       .child(div().text_size(12.5).text_color(m.status === "blocked" ? t.blocked : t.foreground)
         .child([st.word, m.kind && m.status === "blocked" ? m.kind : "", m.status === "gone" ? "" : m.msg, m.status === "working" ? L.progressText(m.progress) : ""].filter(Boolean).join(" · ")))
       .child(this.memberActions(t, m))
@@ -1089,7 +1099,7 @@ export default class MaestroPanel extends View {
       .children(leases.length ? leases.map((l) => div().text_size(12).text_color(t.muted).child(`${l.glob} · ends in ${L.ago(new Date().toISOString(), Date.parse(l.expires))}`))
         : [div().text_size(12).text_color(t.dim).child("None.")])
       .when(m.undelivered > 0, (el) => el.child(div().text_size(12).text_color(t.muted)
-        .child(`${m.undelivered} post${m.undelivered > 1 ? "s" : ""} waiting until ${m.name} is free.`)))
+        .child(`${m.undelivered} cue${m.undelivered > 1 ? "s" : ""} waiting until ${m.name} is free.`)))
       .child(h_flex().gap(6).items_center().child(head("DIFF")).child(div().flex_1())
         .child(this.btn(t, "diff", this.diff?.name === m.name ? "Refresh" : "Show diff", (cx) => this.loadDiff(m.name, cx), { always: true, h: 20, size: 11.5 })))
       .when(this.diff?.name === m.name, (el) => el.child(this.diff.loading ? div().text_size(12).text_color(t.dim).child("Reading the diff…") : mono("diff-text", this.diff.text)));
@@ -1104,9 +1114,9 @@ export default class MaestroPanel extends View {
     // Wide, forms open in the right column so the lists keep their place.
     const formOpen = ["add", "settings"].includes(this.drawer) && !narrow && !!s?.crew;
     let body;
-    if (!s && !this.err) body = div().p(14).text_size(12.5).text_color(t.dim).child("Reading the crew…");
+    if (!s && !this.err) body = div().p(14).text_size(12.5).text_color(t.dim).child("Reading the ensemble…");
     else if (!s) body = div().p(14).text_size(12.5).text_color(t.dim).child("The panel will fill in once baton answers.");
-    else if (!s.crew && this.err) body = div().p(14).text_size(12.5).text_color(t.dim).child("The crew shows here again once baton answers.");
+    else if (!s.crew && this.err) body = div().p(14).text_size(12.5).text_color(t.dim).child("The ensemble shows here again once baton answers.");
     else if (!s.crew) body = this.emptyView(t);
     else if (narrow) {
       body = v_flex().flex_1().min_h(0)

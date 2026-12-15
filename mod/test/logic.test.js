@@ -3,10 +3,26 @@ import assert from "node:assert/strict";
 import * as L from "../logic.js";
 
 test("every status has a symbol and a word, and unknown ones fall back", () => {
-  for (const s of ["working", "blocked", "done", "idle", "error", "gone", ""]) {
+  for (const s of ["working", "blocked", "done", "idle", "error", "gone", "starting", ""]) {
     assert.ok(L.statusOf(s).symbol && L.statusOf(s).word, s);
   }
   assert.equal(L.statusOf("weird"), L.STATUS[""]);
+  const words = Object.fromEntries(Object.entries(L.STATUS).map(([k, v]) => [k, `${v.symbol} ${v.word}`]));
+  assert.deepEqual(words, { working: "◐ playing", blocked: "! needs you", done: "○ resting", idle: "○ resting",
+    error: "✕ error", gone: "⌀ exited", starting: "◌ starting", "": "? no status" });
+});
+
+test("a player's line says what it is doing in the ensemble's words", () => {
+  const now = Date.parse("2026-12-13T11:00:00Z");
+  assert.equal(L.memberLine({ status: "working", msg: "" }, null, now), "playing");
+  assert.equal(L.memberLine({ status: "working", msg: "running tests" }, null, now), "running tests");
+  assert.equal(L.memberLine({ status: "blocked" }, null, now), "needs you");
+  assert.equal(L.memberLine({ status: "done", msg: "" }, null, now), "resting");
+  assert.equal(L.memberLine({ status: "done", msg: "cart ready" }, null, now), "resting: cart ready");
+  assert.equal(L.memberLine({ status: "gone" }, null, now), "exited");
+  assert.equal(L.memberLine({ status: "starting", starting_ms: now - 30_000 }, null, now), "starting 30s");
+  assert.equal(L.memberLine({ status: "starting", starting_ms: now - 150_000 }, null, now), "taking longer than expected (2m)");
+  assert.equal(L.memberLine({ status: "", terminal: "" }, null, now), "no terminal");
 });
 
 test("a frozen list keeps rows in place, leaves a gap and appends new ones", () => {
@@ -59,8 +75,8 @@ test("an idle member is given the oldest open task in one step, else the task fi
   assert.deepEqual([a.act, a.task.id, a.label], ["give", 3, "Give #3"]);
   assert.equal(L.needAction(n, [], tasks.filter((t) => t.state !== "open")).act, "assign");
   const now = Date.parse("2026-12-13T10:14:00Z");
-  assert.equal(L.needText(n, now, tasks), "design is idle for 14m, #3 Empty states is open");
-  assert.equal(L.needText(n, now, []), "design is idle for 14m, nothing queued");
+  assert.equal(L.needText(n, now, tasks), "design is resting for 14m, #3 Empty states is open");
+  assert.equal(L.needText(n, now, []), "design is resting for 14m, nothing queued");
 });
 
 test("needs show how long they have waited", () => {
@@ -90,13 +106,14 @@ test("needs text reads like the design", () => {
 test("names are suggested from the role and never collide", () => {
   assert.equal(L.suggestName("Engineer", []), "engineer");
   assert.equal(L.suggestName("engineer", ["engineer", "engineer-2"]), "engineer-3");
-  assert.equal(L.suggestName("  ", []), "member");
+  assert.equal(L.suggestName("  ", []), "player");
 });
 
 test("starting an ensemble: you conduct an empty one; an agent conductor starts with init --conductor", () => {
-  assert.deepEqual(L.startCommands({ title: "T", goal: "", leader: "me", agent: "codex" }), [["init", "--title", "T"]]);
-  assert.deepEqual(L.startCommands({ title: "T", goal: "G", leader: "agent", agent: "pi" }),
-    [["init", "--conductor", "pi", "--title", "T", "--goal", "G", "--json"]]);
+  assert.deepEqual(L.startCommands({ title: "T", goal: "", repo: "~/src/shop", leader: "me", agent: "codex" }),
+    [["init", "--title", "T", "--cwd", "~/src/shop"]]);
+  assert.deepEqual(L.startCommands({ title: "T", goal: "G", repo: "/r", leader: "agent", agent: "pi" }),
+    [["init", "--conductor", "pi", "--title", "T", "--goal", "G", "--cwd", "/r", "--json"]]);
 });
 
 test("the new crew's id comes from init --json, or from its text before --json exists", () => {
@@ -191,8 +208,8 @@ test("waits read since_ms, and idle falls back to its RFC 3339 since", () => {
   assert.equal(L.needWait({ type: "blocked", member: "qa", since_ms: ms("2026-12-13T10:48:00Z") }, now), "waiting 12m");
   assert.equal(L.needWait({ type: "error", member: "ops", since_ms: 0 }, now), "", "0 means unknown");
   assert.equal(L.needSince({ type: "idle", member: "d", since: "2026-12-13T10:46:00Z", since_ms: 0 }), ms("2026-12-13T10:46:00Z"));
-  assert.match(L.needText({ type: "idle", member: "d", since_ms: ms("2026-12-13T10:46:00Z") }, now), /idle for 14m/);
-  assert.equal(L.memberLine({ name: "d", status: "idle" }, L.needSince({ since_ms: ms("2026-12-13T10:30:00Z") }), now), "idle 30m");
+  assert.match(L.needText({ type: "idle", member: "d", since_ms: ms("2026-12-13T10:46:00Z") }, now), /resting for 14m/);
+  assert.equal(L.memberLine({ name: "d", status: "idle" }, L.needSince({ since_ms: ms("2026-12-13T10:30:00Z") }), now), "resting 30m");
 });
 
 test("via is shown as 'via t7' only when baton sent one", () => {
@@ -374,4 +391,9 @@ test("a missing baton on a hub says where to install it", () => {
   assert.match(L.explainFailure({ missing: true }, "garchomp").text, /garchomp/);
   assert.match(L.explainFailure({ missing: true }, "garchomp").fix, /garchomp/);
   assert.match(L.explainFailure({ missing: true }).fix, /mods\/maestro\/bin/);
+});
+
+test("a blocked player needs you, in the status's own words", () => {
+  assert.equal(L.needText({ type: "blocked", member: "qa", kind: "question", msg: "which flag?" }), "qa needs you: question: which flag?");
+  assert.equal(L.needText({ type: "blocked", member: "qa", kind: "permission", msg: "run npm test" }), "qa wants permission: run npm test");
 });

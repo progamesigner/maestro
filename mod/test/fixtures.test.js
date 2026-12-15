@@ -25,7 +25,7 @@ test("the fixtures cover what the panel must draw", () => {
   const all = readdirSync(fixtures).map((f) => load(join(fixtures, f)));
   assert.ok(all.some((s) => s.crew === null), "no crew");
   const statuses = new Set(all.flatMap((s) => s.members.map((m) => m.status)));
-  for (const s of ["working", "blocked", "done", "idle", "error", "gone", ""]) assert.ok(statuses.has(s), `status ${JSON.stringify(s)}`);
+  for (const s of ["working", "blocked", "done", "idle", "error", "gone", "starting", ""]) assert.ok(statuses.has(s), `status ${JSON.stringify(s)}`);
   assert.ok(all.some((s) => s.posts.some((p) => p.att && p.size > 600)), "a long post");
   assert.ok(all.some((s) => new Set(s.needs_you.map((n) => n.type)).size >= 3), "three needs-you kinds");
   assert.ok(all.some((s) => s.members.length >= 12), "overflow");

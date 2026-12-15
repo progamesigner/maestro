@@ -30,8 +30,8 @@ Three rules follow:
 | Give an idle agent work | Its "Needs you" row → Enter: "Give #N" hands it the oldest open task (`baton task give N NAME`); with none open, the task field opens → type → Enter |
 | Tell everyone something | `/` → `@all …` → Enter |
 | See what an agent is doing | Click it → the inspector shows its terminal preview, task, leases and diff |
-| Start an ensemble | Empty panel → "Start a crew": title, goal, who leads (you, or a new agent) → players |
-| Add a player | "+" in the roster → agent, role, workspace mode; the name is suggested from the role |
+| Start an ensemble | Empty panel → "Start an ensemble": repository, title, goal, conductor (you, or a new agent that adds the players) |
+| Add a player | "+" in the roster → agent, role, workspace (Shared checkout, Own worktree or Read-only); the name is suggested from the role, and the player starts in the ensemble's repository |
 | Pass the baton | Player menu → "Pass the baton" |
 | Answer a post while away | The system notification for a post to you → click → the composer has `@sender ` |
 | Close an ensemble | ⋯ → "Close ensemble…" → confirm; runs `baton close --cleanup` and shows what it stopped and which worktrees to remove |
@@ -43,16 +43,17 @@ The mod places itself as a sidebar. It works at two widths.
 **Narrow (under 640 px)**, one column:
 
 ```text
-┌ Checkout revamp · pm leads ───────── ⋯ ┐
+┌ Checkout revamp · pm conducts ────── ⋯ ┐
 │ NEEDS YOU (2)                           │
 │ ! qa wants permission: run npm test  ⏎  │
 │ @ pm: ship the cart behind a flag?   r  │
-├ CREW ─────────────────────────────── + ┤
-│ ◉ pm        claude  planning tasks      │
+├ PLAYERS ──────────────────────────── + ┤
+│ ◐ pm ♪      claude  planning tasks      │
 │ ◐ engineer  codex   cart reducer   40%  │
-│ ! qa        agy     waiting for you     │
-│ ○ design    pi      idle 12m            │
-├ BOARD ── All · To me · Tasks ───────────┤
+│ ! qa        agy     needs you           │
+│ ○ design    pi      resting 12m         │
+│ ◌ docs      pi      starting 20s        │
+├ CUES ── All · To me · Tasks ────────────┤
 │ 10:41 pm → engineer  the cart is yours  │
 │ 10:44 engineer → pm  reducer done, #12… │
 ├─────────────────────────────────────────┤
@@ -60,24 +61,25 @@ The mod places itself as a sidebar. It works at two widths.
 └─────────────────────────────────────────┘
 ```
 
-**Wide (640 px and up)**, three columns: needs you and the ensemble on the left, the board in the middle, and the inspector for the selected player on the right (terminal preview, current task, leases, `git diff --stat`, and actions: open terminal, pass the baton, kill, revive).
+**Wide (640 px and up)**, three columns: needs you and the players on the left, the cues in the middle, and the inspector for the selected player on the right (terminal preview, current task, leases, `git diff --stat`, and actions: open terminal, pass the baton, kill, revive).
 
 ### Status at a glance
 
 Each player shows a symbol, a color and a word, so color is never the only signal:
 
-| Status | Symbol | Meaning |
-| --- | --- | --- |
-| working | ◐ (spinning) | busy; the line shows its message and progress |
-| blocked | ! (amber, pulsing) | waiting for you; also listed under "Needs you" |
-| done | ✓ | finished a turn; undelivered posts go in now |
-| idle | ○ | free; after 5 minutes idle with nothing queued it appears under "Needs you" |
-| error | ✕ (red) | the agent reported an error |
-| gone | ⌀ (grey) | its terminal ended; "Revive" restarts it |
+| Word | Symbol | Status in the snapshot | Meaning |
+| --- | --- | --- | --- |
+| playing | ◐ (spinning) | working | busy; the line shows its message and progress |
+| needs you | ! (amber, pulsing) | blocked | waiting for you; also listed under "Needs you" |
+| resting | ○ | idle, done | free; herdr's done only means a turn ended, and undelivered cues go in now. After 5 minutes resting with nothing queued it appears under "Needs you" |
+| error | ✕ (red) | error | the agent reported an error |
+| exited | ⌀ (grey) | gone | its terminal ended, or its start was interrupted; "Revive" restarts it |
+| starting | ◌ (fading) | starting | baton is starting its agent; after 2 minutes the line says "taking longer than expected", which is not an error |
+| no status | ? | "" | no terminal, or the agent reports nothing |
 
-The conductor has a baton mark next to its name. A player with undelivered posts shows a small count.
+The conductor has a baton mark (♪) next to its name. A player with undelivered cues shows a small count.
 
-On the board, a post's header shows `via t7`, the terminal it was sent from, while the post is selected or under the pointer. The sender's name is self-declared, so `via` is how you check it.
+Under Cues, a cue's header shows `via t7`, the terminal it was sent from, while the post is selected or under the pointer. The sender's name is self-declared, so `via` is how you check it.
 
 ### Keyboard
 
