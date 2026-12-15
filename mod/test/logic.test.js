@@ -584,3 +584,93 @@ test("a lease counts down to its end", () => {
   assert.equal(L.leaseLeft("2026-12-15T09:59:00Z", now), "ending");
   assert.equal(L.leaseLeft("2026-12-17T11:00:00Z", now), "2d 1h");
 });
+
+test("stage seats stay inside the stage, apart, with the conductor before the players and you in front", () => {
+  const { w: SW, h: SH } = L.SEAT;
+  for (const n of [0, 1, 2, 5, 7, 8, 12, 20]) {
+    const players = Array.from({ length: n }, (_, i) => `p${i}`);
+    const at = L.seatLayout(["lead", ...players], "lead", 1100, 620);
+    const seats = Object.entries(at);
+    assert.equal(seats.length, n + 2, `${n}: every player, the conductor and you`);
+    for (const [name, p] of seats) {
+      assert.ok(p.x >= SW / 2 && p.x <= 1100 - SW / 2 && p.y >= SH / 2 && p.y <= 620 - SH / 2, `${n}: ${name} inside`);
+    }
+    for (let i = 0; i < seats.length; i++) for (let j = i + 1; j < seats.length; j++) {
+      const [a, b] = [seats[i][1], seats[j][1]];
+      assert.ok(Math.abs(a.x - b.x) >= SW || Math.abs(a.y - b.y) >= SH, `${n}: ${seats[i][0]} and ${seats[j][0]} overlap`);
+    }
+    assert.ok(at.you.y > at.lead.y, `${n}: you sit in front of the conductor`);
+    for (const p of players) assert.ok(at[p].y < at.lead.y, `${n}: ${p} sits behind the conductor`);
+    assert.equal(L.seatShape(n), n >= 8 ? "grid" : "arc");
+  }
+});
+
+test("a narrow stage still keeps seats apart", () => {
+  const at = L.seatLayout(["lead", "a", "b", "c", "d", "e", "f"], "lead", 520, 420);
+  const seats = Object.values(at);
+  for (let i = 0; i < seats.length; i++) for (let j = i + 1; j < seats.length; j++) {
+    assert.ok(Math.abs(seats[i].x - seats[j].x) >= L.SEAT.w || Math.abs(seats[i].y - seats[j].y) >= L.SEAT.h);
+  }
+});
+
+test("stage edges put players blocked on you first, then cue counts per pair from the last 30 minutes", () => {
+  const now = Date.parse("2026-12-15T10:00:00Z");
+  const at = (min) => new Date(now - min * 60000).toISOString();
+  const snap = {
+    needs_you: [{ type: "blocked", member: "qa" }, { type: "post", seq: 9, from: "pm" }],
+    posts: [
+      { seq: 1, from: "pm", to: ["api"], at: at(45) },
+      { seq: 2, from: "pm", to: ["api", "qa"], at: at(20) },
+      { seq: 3, from: "pm", to: ["api"], at: at(5) },
+      { seq: 4, from: "api", to: ["pm"], at: at(4) },
+      { seq: 5, from: "you", to: ["all"], at: at(3) },
+      { seq: 6, from: "you", to: ["design"], at: at(2) },
+    ],
+  };
+  assert.deepEqual(L.stageEdges(snap, { now }), [
+    { from: "qa", to: "you", count: 0, blocked: true },
+    { from: "pm", to: "api", count: 2, blocked: false },
+    { from: "pm", to: "qa", count: 1, blocked: false },
+    { from: "api", to: "pm", count: 1, blocked: false },
+    { from: "you", to: "design", count: 1, blocked: false },
+  ]);
+  assert.deepEqual(L.stageEdges(snap, { now, only: "api" }).map((e) => `${e.from}>${e.to}`), ["pm>api", "api>pm"]);
+  assert.equal(L.stageEdges(snap, { now, cap: 2 }).length, 2);
+});
+
+test("new cues fly from sender to each recipient, at most three a pair, and none on a first look", () => {
+  const posts = [
+    { seq: 4, from: "pm", to: ["api"] },
+    ...[5, 6, 7, 8].map((seq) => ({ seq, from: "pm", to: ["api", "qa"] })),
+    { seq: 9, from: "you", to: ["all"] },
+  ];
+  assert.deepEqual(L.flightsFor(null, posts), []);
+  const f = L.flightsFor(4, posts);
+  assert.deepEqual(f.map((x) => `${x.seq}:${x.from}>${x.to}`), ["5:pm>api", "5:pm>qa", "6:pm>api", "6:pm>qa", "7:pm>api", "7:pm>qa"]);
+});
+
+test("motion is Full unless set to Reduced or Off", () => {
+  assert.deepEqual(L.MOTIONS, ["full", "reduced", "off"]);
+  assert.equal(L.motionOf(null), "full");
+  assert.equal(L.motionOf("off"), "off");
+  assert.equal(L.motionOf("weird"), "full");
+});
+
+test("an edge bends around the seats between its ends and leaves each seat at its border", () => {
+  const at = L.seatLayout(["pm", "engineer", "api", "qa"], "pm", 1100, 620);
+  const others = Object.entries(at).filter(([n]) => n !== "engineer" && n !== "you").map(([, p]) => p);
+  const c = L.edgeCurve(at.engineer, at.you, others);
+  const point = (t) => ({
+    x: (1 - t) ** 2 * c.sx + 2 * (1 - t) * t * c.cx + t * t * c.ex,
+    y: (1 - t) ** 2 * c.sy + 2 * (1 - t) * t * c.cy + t * t * c.ey,
+  });
+  for (let i = 0; i <= 40; i++) {
+    const p = point(i / 40);
+    for (const o of others) assert.ok(Math.abs(p.x - o.x) > L.SEAT.w / 2 || Math.abs(p.y - o.y) > L.SEAT.h / 2, `crosses a seat at ${i}`);
+  }
+  for (const [end, seat] of [[{ x: c.sx, y: c.sy }, at.engineer], [{ x: c.ex, y: c.ey }, at.you]]) {
+    assert.ok(Math.abs(end.x - seat.x) >= L.SEAT.w / 2 || Math.abs(end.y - seat.y) >= L.SEAT.h / 2, "ends outside the seat");
+  }
+  const back = L.edgeCurve(at.you, at.engineer, others);
+  assert.ok((c.cx - (c.sx + c.ex) / 2) * (back.cx - (back.sx + back.ex) / 2) <= 0 || c.cx !== back.cx, "the two directions bend apart");
+});

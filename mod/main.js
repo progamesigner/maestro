@@ -2,7 +2,7 @@
 // It only reads `baton snapshot --json`, sleeps in `baton wait`, and runs baton for every action.
 // The same mod is the full view when a tab opens it with props {view: "full", hub, ensemble}.
 
-import { View, div } from "gpui-kit";
+import { View, div, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, VirtualListScrollHandle, v_virtual_list, Scrollbar } from "gpui-base";
 import { exec, appHome, checking, run, theme, panes, terminalRows, props as hostProps, nextCommand, window as appWindow } from "herdr";
 import * as herdr from "herdr";
@@ -85,6 +85,9 @@ export default class MaestroPanel extends View {
     this.taskIn = this.input("Task title", (cx) => this.assignTask(cx));
     this.newTaskIn = this.input("New task title, Enter to add", (cx) => this.addTask(cx));
     this.giveFor = null; // the task whose Give to… chips are open
+    this.motion = L.motionOf(localStorage.getItem("maestro.motion"));
+    this.flights = []; // cue dots in the air: {id, from, to, phase}
+    this.flightSeen = null; // the last cue the stage saw while shown; null flies nothing
     this.confirmBreak = null; // the lease glob a Break waits to confirm
     this.batonIn = this.input("Path to baton", (cx) => this.saveSettings(cx));
 
@@ -327,6 +330,7 @@ export default class MaestroPanel extends View {
     this.doc = doc;
     if (ask !== null) cx.spawn(async (cx) => this.runDoctor(cx, ask, crew));
     if (!err) this.apply(next);
+    if (!err) this.launchFlights(cx);
     if (!err && this.gap != null) this.readLog(["--since", String(this.gap), "-n", "0"], cx);
     cx.notify();
     return !err;
@@ -694,8 +698,8 @@ export default class MaestroPanel extends View {
     if (e.key_char === "?") this.drawer = this.drawer === "help" ? null : "help";
     else if (this.full && L.tabForKey(k)) this.showTab(L.tabForKey(k));
     else if (k === "/") { if (this.full && this.tab !== "cues") this.showTab("cues"); this.composer.focus(); }
-    else if (k === "j" || k === "down") this.move(1);
-    else if (k === "k" || k === "up") this.move(-1);
+    else if (k === "j" || k === "down" || (k === "right" && this.full && this.tab === "stage")) this.move(1);
+    else if (k === "k" || k === "up" || (k === "left" && this.full && this.tab === "stage")) this.move(-1);
     else if (k === "enter") {
       const n = this.selectedNeed() ?? (this.full && !this.sel ? L.needsHead(this.snap?.needs_you, this.stripHeld) : null);
       if (n) this.doNeed(n, cx);
@@ -866,6 +870,9 @@ export default class MaestroPanel extends View {
         div().text_size(12).text_color(t.muted).child(`baton on ${where}: ${this.batonPath ?? "not found"}`),
         this.field(t, this.batonIn, false),
         div().text_size(11.5).text_color(t.dim).child(this.hub ? `Empty: baton on ${this.hub}'s PATH, then ~/.local/bin/baton there.` : `Empty: mods/${MOD}/bin/baton, then PATH.`),
+        div().text_size(12.5).font_semibold().text_color(t.foreground).child("Motion on the stage"),
+        this.chips(t, "motion", L.MOTIONS, this.motion, (v) => { this.motion = v; localStorage.setItem("maestro.motion", v); },
+          (v) => ({ full: "Full", reduced: "Reduced: no pulses or flying cues", off: "Off" })[v]),
         h_flex().gap(6).child(this.btn(t, "set-save", "Save", (cx) => this.saveSettings(cx), { solid: true, always: true }))
           .child(this.btn(t, "set-cancel", "Cancel", (cx) => { this.drawer = null; cx.notify(); }, { always: true })));
     }
@@ -1489,6 +1496,118 @@ export default class MaestroPanel extends View {
       .child(v_flex().id("ov-right").flex_1().min_w(0).h_full().overflow_y_scrollbar().p(10).gap(8).child(about));
   }
 
+  // New cues fly only on a shown Stage with full motion; coming back shows the final state.
+  launchFlights(cx) {
+    const posts = this.snap?.posts ?? [];
+    const last = posts.length ? posts[posts.length - 1].seq : 0;
+    const live = this.full && this.tab === "stage" && this.motion === "full" && this.shown();
+    const fresh = live ? L.flightsFor(this.flightSeen, posts) : [];
+    this.flightSeen = live ? last : null;
+    if (!fresh.length) return;
+    const born = fresh.map((f) => ({ ...f, id: `fl-${f.seq}-${f.from}-${f.to}`, phase: 0 }));
+    this.flights.push(...born);
+    // Drawn once at the sender, then sent: the native transition carries the dot to the recipient.
+    cx.timer.after(40, (cx) => { for (const f of born) f.phase = 1; cx.notify(); });
+    cx.timer.after(900, (cx) => { this.flights = this.flights.filter((f) => !born.includes(f)); cx.notify(); });
+  }
+
+  stageView(t) {
+    const s = this.snap;
+    const rows = this.stable("crew", s.members, (m) => m.name); // seats keep their places while hovered
+    const lead = s.crew.lead;
+    const W = this.stageW || 900, H = this.stageH || 560;
+    const at = L.seatLayout(rows.map((r) => r.key), lead, W, H);
+    const players = rows.filter((r) => r.key !== lead).length;
+    const selName = this.sel?.kind === "member" ? this.sel.key : null;
+    const all = L.stageEdges(s);
+    const edges = players < 8 ? all : selName ? L.stageEdges(s, { only: selName }) : all.filter((e) => e.blocked);
+    const z = herdr.settings?.()?.zoom ?? 1; // elements scale with zoom, paint_path takes raw pixels
+    const full = this.motion === "full", still = this.motion === "off";
+    const kids = [];
+    for (const e of edges) {
+      const a = at[e.from], b = at[e.to];
+      if (!a || !b) continue;
+      const others = Object.entries(at).filter(([n]) => n !== e.from && n !== e.to).map(([, p]) => p);
+      const { sx, sy, cx: qx, cy: qy, ex, ey } = L.edgeCurve(a, b, others);
+      const tl = Math.hypot(ex - qx, ey - qy) || 1, ux = (ex - qx) / tl, uy = (ey - qy) / tl; // direction at the arrow
+      const color = e.blocked ? t.blocked : e.to === selName || e.from === selName ? t.accent : t.muted;
+      let line = PathBuilder.stroke((e.blocked ? 2 : 1.25 + Math.min(e.count, 6) * 0.25) * z);
+      if (e.blocked) line = line.dash_array([5 * z, 4 * z]);
+      kids.push(window.paint_path(line.move_to(sx * z, sy * z).curve_to(ex * z, ey * z, qx * z, qy * z).build(), color).absolute().top(0).left(0).size_full());
+      const head = [[ex, ey], [ex - ux * 9 - uy * 4.5, ey - uy * 9 + ux * 4.5], [ex - ux * 9 + uy * 4.5, ey - uy * 9 - ux * 4.5]];
+      kids.push(window.paint_path(PathBuilder.fill().add_polygon(head.map(([x, y]) => [x * z, y * z]), true).build(), color).absolute().top(0).left(0).size_full());
+      const label = e.blocked ? "needs you" : String(e.count);
+      kids.push(div().absolute().left(0.25 * sx + 0.5 * qx + 0.25 * ex - 30).top(0.25 * sy + 0.5 * qy + 0.25 * ey - 9).w(60).flex().justify_center()
+        .child(div().px(5).rounded(8).bg(t.surface ?? t.background).border(1).border_color(color).text_size(10.5).text_color(color).child(label)));
+    }
+    // Halos sit on their own layer that takes no clicks, so a pulse never moves a hit area.
+    for (const r of rows) {
+      const m = r.item, p = at[r.key];
+      if (!m || !p || (m.status !== "working" && m.status !== "blocked")) continue;
+      const blocked = m.status === "blocked";
+      let halo = div().id(`halo-${m.name}`).absolute().left(p.x - L.SEAT.w / 2 - 6).top(p.y - L.SEAT.h / 2 - 6).w(L.SEAT.w + 12).h(L.SEAT.h + 12)
+        .rounded(14).border(2).border_color(blocked ? t.blocked : t.accent).when(blocked, (el) => el.border_dashed());
+      if (full) halo = halo.loop("opacity", blocked ? { from: 0.25, to: 1, period: 900 } : { from: 0.15, to: 0.55, period: 2600 });
+      else halo = halo.opacity(blocked ? 0.8 : 0.35);
+      if (!still) halo = halo.spring("left").spring("top");
+      kids.push(halo);
+    }
+    const seat = (name, p, body, extra) => {
+      let el = div().id(`seat-${name}`).absolute().left(p.x - L.SEAT.w / 2).top(p.y - L.SEAT.h / 2).w(L.SEAT.w).h(L.SEAT.h);
+      if (!still) el = el.spring("left", { response: 450, damping: 0.85 }).spring("top", { response: 450, damping: 0.85 });
+      return extra(el.child(body));
+    };
+    for (const r of rows) {
+      const m = r.item, p = at[r.key];
+      if (!p) continue;
+      if (!m) {
+        kids.push(seat(r.key, p, v_flex().size_full().items_center().justify_center().rounded(10).border(1).border_color(t.border).border_dashed()
+          .text_size(11.5).text_color(t.dim).child(`${r.key} left`), (el) => el.on_hover((h) => this.rowHover("crew", r.key, h))));
+        continue;
+      }
+      const sel = selName === m.name;
+      const st = L.statusOf(m.status);
+      const body = v_flex().size_full().px(8).py(6).gap(1).rounded(10).cursor_pointer()
+        .bg(sel ? t.selected : t.raised).border(1).border_color(sel ? t.accent : t.border).hover((x) => x.bg(sel ? t.selected : t.hover))
+        .child(h_flex().gap(5).items_center()
+          .child(this.mark(t, m.status, 12.5))
+          .child(div().min_w(0).truncate().text_size(12.5).font_semibold().text_color(m.status === "gone" ? t.dim : t.foreground).child(m.name))
+          .when(m.lead, (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).tooltip("Conductor").child("♪"))))
+        .child(div().min_w(0).truncate().text_size(11.5).text_color(m.status === "blocked" ? t.blocked : t.muted)
+          .child(m.lead ? `conductor · ${st.word}` : st.word));
+      kids.push(seat(m.name, p, body, (el) => el
+        .on_hover((h) => this.rowHover("crew", r.key, h))
+        .on_click((_e, cx) => { this.select({ kind: "member", key: m.name }); this.handle.focus(); cx.notify(); })
+        .when(m.undelivered > 0, (x) => x.child(div().absolute().top(-7).right(-7).px(5).rounded(8).bg(t.surface ?? t.background).border(1).border_color(t.border)
+          .text_size(10.5).text_color(t.muted).tooltip(`${m.undelivered} cue${m.undelivered > 1 ? "s" : ""} queued`).child(`${m.undelivered} queued`)))));
+    }
+    const asks = s.needs_you.length;
+    kids.push(seat("you", at.you, v_flex().size_full().items_center().justify_center().rounded(10).border(1).border_color(asks ? t.blocked : t.border)
+      .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child("You"))
+      .child(div().text_size(11).text_color(asks ? t.blocked : t.dim).child(asks ? `${asks} need${asks > 1 ? "" : "s"} you` : "nothing waiting")), (el) => el));
+    for (const f of this.flights) {
+      const a = at[f.from], b = at[f.to];
+      if (!a || !b) continue;
+      const p = f.phase ? b : a;
+      kids.push(div().id(f.id).absolute().left(p.x - 4).top(p.y - 4).size(8).rounded(4).bg(t.accent).opacity(f.phase ? 0 : 1)
+        .transition("left", { duration: 600, easing: "ease-out" }).transition("top", { duration: 600, easing: "ease-out" })
+        .transition("opacity", { duration: 200, delay: 500 }));
+    }
+    const stage = div().id("stage").relative().flex_1().min_w(0).h_full().overflow_hidden()
+      .on_size_change((size, cx) => {
+        if (Math.abs(size.width - this.stageW) <= 1 && Math.abs(size.height - this.stageH) <= 1) return;
+        this.stageW = size.width;
+        this.stageH = size.height;
+        cx.notify();
+      })
+      .children(s.members.length ? kids : [div().p(14).text_size(12.5).text_color(t.dim).child("No players yet. Add one from Players.")])
+      .child(div().absolute().left(12).top(10).text_size(11).text_color(t.dim)
+        .child(players >= 8 ? (selName ? `Cues to and from ${selName}, last 30 minutes` : "Select a seat to see its cues") : "Cues in the last 30 minutes"));
+    return h_flex().flex_1().min_h(0)
+      .child(stage)
+      .when(!!selName && !!this.member(selName), (el) => el.child(v_flex().w(440).h_full().flex_none().border_l(1).border_color(t.border).child(this.inspectorView(t))));
+  }
+
   // One card per player; the selected card's terminal, task, leases and diff show in the inspector.
   cardsView(t) {
     const s = this.snap;
@@ -1567,7 +1686,7 @@ export default class MaestroPanel extends View {
           .child(v_flex().w(440).h_full().flex_none().border_l(1).border_color(t.border).child(this.inspectorView(t)));
       case "tasks": return narrow ? v_flex().flex_1().min_h(0).child(this.tasksView(t)) : this.taskBoard(t);
       case "leases": return this.leasesView(t);
-      default: return div().p(12).text_size(12.5).text_color(t.dim).child("The stage draws the players and their cues. It is next in this build.");
+      default: return this.stageView(t);
     }
   }
 

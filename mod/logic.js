@@ -691,3 +691,130 @@ export function leaseLeft(expires, now = Date.now()) {
   if (m) return `${m}m ${String(sec).padStart(2, "0")}s`;
   return `${sec}s`;
 }
+
+// ---- stage ----
+
+export const SEAT = { w: 136, h: 56 };
+const GAP = 16;
+
+// Up to 7 players sit on an arc; 8 or more in rows.
+export function seatShape(players) {
+  return players >= 8 ? "grid" : "arc";
+}
+
+function apart(points) {
+  for (let i = 0; i < points.length; i++) for (let j = i + 1; j < points.length; j++) {
+    if (Math.abs(points[i].x - points[j].x) < SEAT.w && Math.abs(points[i].y - points[j].y) < SEAT.h) return false;
+  }
+  return true;
+}
+
+// Seat centres: you at the front, the conductor behind you, the players behind the conductor.
+export function seatLayout(names, lead, w, h) {
+  const at = {};
+  const you = { x: w / 2, y: h - SEAT.h / 2 - 8 };
+  const leadY = you.y - SEAT.h - 24;
+  const players = names.filter((n) => n !== lead);
+  if (names.includes(lead)) at[lead] = { x: w / 2, y: leadY };
+  at.you = you;
+  const top = SEAT.h / 2 + 8;
+  let spots = null;
+  if (seatShape(players.length) === "arc" && players.length) {
+    const rx = (w - SEAT.w) / 2 - 8, ry = leadY - top;
+    spots = players.map((_, i) => {
+      const a = Math.PI + (Math.PI * (i + 1)) / (players.length + 1);
+      return { x: w / 2 + rx * Math.cos(a), y: leadY + ry * Math.sin(a) };
+    });
+    if (!apart([...spots, ...Object.values(at)])) spots = null;
+  }
+  if (!spots) {
+    const cols = Math.max(1, Math.floor((w - GAP) / (SEAT.w + GAP)));
+    const rows = Math.ceil(players.length / cols);
+    const bottom = leadY - SEAT.h - GAP;
+    const step = rows > 1 ? Math.max(SEAT.h + 12, Math.min(SEAT.h * 2, (bottom - top) / (rows - 1))) : 0;
+    spots = players.map((_, i) => {
+      const r = Math.floor(i / cols), c = i % cols, k = Math.min(cols, players.length - r * cols);
+      return { x: w / 2 + (c - (k - 1) / 2) * (SEAT.w + GAP), y: Math.min(bottom, top + r * step) };
+    });
+  }
+  players.forEach((n, i) => { at[n] = spots[i]; });
+  return at;
+}
+
+// What the stage draws as arrows: who is blocked on you, then cues per sender and recipient lately.
+export function stageEdges(snap, { now = Date.now(), minutes = 30, only = null, cap = 12 } = {}) {
+  const edges = snap.needs_you.filter((n) => n.type === "blocked" && n.member)
+    .map((n) => ({ from: n.member, to: "you", count: 0, blocked: true }));
+  const counts = new Map();
+  for (const p of snap.posts) {
+    if (!(now - Date.parse(p.at) <= minutes * 60000)) continue;
+    for (const to of p.to ?? []) {
+      if (to === "all" || to === p.from) continue;
+      const key = `${p.from}>${to}`;
+      const e = counts.get(key) ?? { from: p.from, to, count: 0, blocked: false };
+      e.count++;
+      counts.set(key, e);
+    }
+  }
+  // A stable sort keeps first-seen order among equal counts.
+  const cues = [...counts.values()].sort((a, b) => b.count - a.count);
+  return [...edges, ...cues].filter((e) => !only || e.from === only || e.to === only).slice(0, cap);
+}
+
+// The cue dots to fly for posts after `seen`; none on a first look, three at most per pair.
+export function flightsFor(seen, posts, perPair = 3) {
+  if (seen == null) return [];
+  const used = new Map(), out = [];
+  for (const p of posts) {
+    if (p.seq <= seen) continue;
+    for (const to of p.to ?? []) {
+      if (to === "all" || to === p.from) continue;
+      const key = `${p.from}>${to}`;
+      if ((used.get(key) ?? 0) >= perPair) continue;
+      used.set(key, (used.get(key) ?? 0) + 1);
+      out.push({ seq: p.seq, from: p.from, to });
+    }
+  }
+  return out;
+}
+
+export const MOTIONS = ["full", "reduced", "off"];
+export function motionOf(v) {
+  return MOTIONS.includes(v) ? v : "full";
+}
+
+function inSeat(p, seat, pad = 0) {
+  return Math.abs(p.x - seat.x) < SEAT.w / 2 + pad && Math.abs(p.y - seat.y) < SEAT.h / 2 + pad;
+}
+
+// A quadratic curve from seat a to seat b, bent to its left (so a reverse edge bends the other way),
+// more when a seat in `others` is in the way, and trimmed to start and end at the seats' borders.
+export function edgeCurve(a, b, others) {
+  const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  const nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len;
+  const at = (c, t) => ({
+    x: (1 - t) ** 2 * a.x + 2 * (1 - t) * t * c.x + t * t * b.x,
+    y: (1 - t) ** 2 * a.y + 2 * (1 - t) * t * c.y + t * t * b.y,
+  });
+  const bends = [0.12, 0.25, 0.4, 0.6, 0.8];
+  let c = null;
+  for (const k of bends) {
+    // A quadratic reaches half its control offset at the middle, so k is twice the visible bend.
+    const cand = { x: (a.x + b.x) / 2 + nx * k * 2 * len, y: (a.y + b.y) / 2 + ny * k * 2 * len };
+    let clear = true;
+    for (let i = 1; i < 60 && clear; i++) {
+      const p = at(cand, i / 60);
+      if (inSeat(p, a, 4) || inSeat(p, b, 4)) continue;
+      clear = !others.some((o) => inSeat(p, o, 6));
+    }
+    c = cand;
+    if (clear) break;
+  }
+  let t0 = 0, t1 = 1;
+  while (t0 < 0.5 && inSeat(at(c, t0), a, 6)) t0 += 0.005;
+  while (t1 > 0.5 && inSeat(at(c, t1), b, 6)) t1 -= 0.005;
+  const s = at(c, t0), e = at(c, t1);
+  // The control point of the curve between t0 and t1.
+  const w0 = (1 - t0) * (1 - t1), w1 = (1 - t0) * t1 + t0 * (1 - t1), w2 = t0 * t1;
+  return { sx: s.x, sy: s.y, cx: w0 * a.x + w1 * c.x + w2 * b.x, cy: w0 * a.y + w1 * c.y + w2 * b.y, ex: e.x, ey: e.y };
+}
