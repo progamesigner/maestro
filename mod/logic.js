@@ -620,3 +620,33 @@ export function gapSince(kept, incoming) {
 export function olderWindow(have) {
   return have < 200 ? 200 : have * 2;
 }
+
+// The lines a Players card shows under the name: role and agent, task, leases, cues waiting for delivery.
+export function cardFacts(m, snap) {
+  const task = m.task ? snap.tasks.find((k) => k.id === m.task) : null;
+  const leases = snap.leases.filter((l) => l.member === m.name).map((l) => l.glob);
+  const n = m.undelivered ?? 0;
+  return {
+    sub: [m.role, m.agent].filter(Boolean).join(" · "),
+    task: m.task ? (task ? `#${task.id} ${task.title}` : `#${m.task}`) : null,
+    leases: leases.length ? leases.join(", ") : null,
+    queued: n > 0 ? `${n} cue${n > 1 ? "s" : ""} queued` : null,
+  };
+}
+
+// What Remove… does, said before it happens. The snapshot can't tell who started the terminal.
+export function removeNote(m) {
+  const parts = [`Remove ${m.name} from the ensemble? Its leases are freed.`];
+  if (m.terminal && m.status !== "gone") {
+    parts.push("If baton started its terminal, baton ends it; a terminal bound with --terminal keeps running.");
+  }
+  if (m.mode === "worktree") parts.push("Its worktree and branch stay.");
+  return parts.join(" ");
+}
+
+// The text rows of a terminal screen without trailing blanks; null when nothing is drawn yet.
+export function screenLines(rows) {
+  const lines = rows.map((row) => clean(row.cells.map((c) => c.text || " ").join("")).replace(/\n/g, " ").trimEnd());
+  while (lines.length && !lines[lines.length - 1]) lines.pop();
+  return lines.length ? lines : null;
+}

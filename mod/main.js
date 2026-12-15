@@ -13,7 +13,8 @@ const AGENTS = ["claude", "codex", "agy", "pi"];
 const MODES = ["shared", "worktree", "readonly"];
 const MODE_LABEL = { shared: "Shared checkout", worktree: "Own worktree", readonly: "Read-only" };
 const ROW = 26;
-const CUE_H = 46; // one Cues-tab row: a header line and one line of text
+const CUE_H = 46;
+const CARD_H = 130; // name, role, status, task, leases and queued cues, one line each // one Cues-tab row: a header line and one line of text
 const KEYS = [
   ["/", "write a cue"],
   ["j / k", "move through Needs you and the players"],
@@ -63,6 +64,7 @@ export default class MaestroPanel extends View {
     this.expanded = new Set();
     this.diff = null; // {name, text, loading}
     this.confirmKill = null;
+    this.confirmRemove = null;
     this.assignFor = null;
     this.typing = 0;
     this.form = { leader: "me", agent: "claude", addAgent: "claude", mode: "worktree" };
@@ -150,7 +152,7 @@ export default class MaestroPanel extends View {
     // Idle times on the roster, and the terminal preview, change without a snapshot.
     cx.timer.every(1000, (cx) => {
       if (this.full && this.fullTick(cx)) return;
-      if (appWindow()?.visible === false) return; // nothing to draw while hidden
+      if (!this.full && appWindow()?.visible === false) return; // nothing to draw while hidden; fullTick checked
       if (this.hubChoice == null) this.useHub(L.pickHub(null, herdr.spaces?.()), cx);
       this.refreshPeek(cx);
       const thaw = ["needs", "crew"].some((k) => this.order[k] && !this.frozen(k));
@@ -535,6 +537,7 @@ export default class MaestroPanel extends View {
     const now = this.selectedWho(sel);
     if (now !== was) {
       this.confirmKill = null;
+      this.confirmRemove = null;
       this.assignFor = null;
       this.diff = null;
       const draft = this.composer.value();
@@ -1014,8 +1017,15 @@ export default class MaestroPanel extends View {
       .child(this.btn(t, `ma-assign-${m.name}`, "Give task…", (cx) => { this.assignFor = this.assignFor === m.name ? null : m.name; if (this.assignFor) this.taskIn.focus(); cx.notify(); }, { always: true }))
       .when(!lead, (el) => el.child(this.btn(t, `ma-pass-${m.name}`, "Pass the baton", (cx) => this.act([this.crewArgs(["pass"], ["--", m.name])], cx), { tip: `${m.name} conducts next` })))
       .when(gone, (el) => el.child(this.btn(t, `ma-revive-${m.name}`, "Revive", (cx) => this.act([this.crewArgs(["revive"], ["--", m.name])], cx))))
-      .when(live, (el) => el.child(this.btn(t, `ma-kill-${m.name}`, "Kill", (cx) => { this.confirmKill = m.name; cx.notify(); }, { color: t.ansi1, always: true })));
+      .when(live, (el) => el.child(this.btn(t, `ma-kill-${m.name}`, "Kill", (cx) => { this.confirmKill = m.name; this.confirmRemove = null; cx.notify(); }, { color: t.ansi1, always: true })))
+      .child(this.btn(t, `ma-rm-${m.name}`, "Remove…", (cx) => { this.confirmRemove = m.name; this.confirmKill = null; cx.notify(); }, { color: t.ansi1, always: true }));
     const kids = [row];
+    if (this.confirmRemove === m.name) {
+      kids.push(v_flex().gap(4)
+        .child(div().text_size(12).text_color(t.foreground).child(L.removeNote(m)))
+        .child(h_flex().gap(6).child(this.btn(t, `ma-rm-yes-${m.name}`, "Remove", (cx) => { this.confirmRemove = null; this.act([this.crewArgs(["remove"], ["--", m.name])], cx); }, { solid: true }))
+          .child(this.btn(t, `ma-rm-no-${m.name}`, "Cancel", (cx) => { this.confirmRemove = null; cx.notify(); }, { always: true }))));
+    }
     if (this.confirmKill === m.name) {
       kids.push(v_flex().gap(4)
         .child(div().text_size(12).text_color(t.foreground).child(`End ${m.name}'s terminal? It stays in the ensemble.`))
@@ -1121,7 +1131,7 @@ export default class MaestroPanel extends View {
 
   refreshPeek(cx) {
     const name = this.peekWant;
-    if (!L.shouldPeek({ want: name, visible: appWindow()?.visible, peeking: this.peeking, peeked: this.peeked })) return;
+    if (!L.shouldPeek({ want: name, visible: this.full ? this.shown() : appWindow()?.visible, peeking: this.peeking, peeked: this.peeked })) return;
     this.peeking = true;
     cx.spawn(async (cx) => {
       let lines = null;
@@ -1141,9 +1151,7 @@ export default class MaestroPanel extends View {
       if (!head) return null;
       const n = Math.min(14, head.total);
       const r = terminalRows(terminal, Math.max(0, head.total - n), n);
-      const lines = (r?.rows ?? []).map((row) => L.clean(row.cells.map((c) => c.text || " ").join("")).replace(/\n/g, " ").trimEnd());
-      while (lines.length && !lines[lines.length - 1]) lines.pop();
-      return lines;
+      return L.screenLines(r?.rows ?? []);
     } catch {
       return null;
     }
@@ -1434,6 +1442,48 @@ export default class MaestroPanel extends View {
       .child(v_flex().id("ov-right").flex_1().min_w(0).h_full().overflow_y_scrollbar().p(10).gap(8).child(about));
   }
 
+  // One card per player; the selected card's terminal, task, leases and diff show in the inspector.
+  cardsView(t) {
+    const s = this.snap;
+    const rows = this.stable("crew", s.members, (m) => m.name);
+    const idle = new Map(s.needs_you.filter((n) => n.type === "idle").map((n) => [n.member, L.needSince(n)]));
+    const add = this.btn(t, "cards-add", "+ Add player", (cx) => { this.drawer = this.drawer === "add" ? null : "add"; cx.notify(); }, { always: true, h: 22 });
+    const card = (r) => {
+      const m = r.item;
+      if (!m) {
+        return div().id(`card-${r.key}`).w(250).h(CARD_H).p(10).rounded(8).border(1).border_color(t.border).on_hover((h) => this.rowHover("crew", r.key, h))
+          .text_size(12).text_color(t.dim).child(`${r.key} left the ensemble`);
+      }
+      const sel = this.sel?.kind === "member" && this.sel.key === m.name;
+      const f = L.cardFacts(m, s);
+      const line = (text, color) => div().flex_none().h(17).min_w(0).truncate().text_size(12).text_color(color).child(text);
+      return v_flex().id(`card-${m.name}`).w(250).h(CARD_H).p(10).gap(1).rounded(8).cursor_pointer()
+        .border(1).border_color(sel ? t.accent : t.border).bg(sel ? t.selected : t.raised).hover((st) => st.bg(sel ? t.selected : t.hover))
+        .on_hover((h) => this.rowHover("crew", r.key, h))
+        .on_click((_e, cx) => { this.select({ kind: "member", key: m.name }); this.compose(m.name, cx, true); })
+        .child(h_flex().flex_none().h(20).gap(6).items_center()
+          .child(this.mark(t, m.status, 14))
+          .child(div().min_w(0).truncate().text_size(13.5).font_semibold().text_color(m.status === "gone" ? t.dim : t.foreground).child(m.name))
+          .when(m.lead, (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).child("♪ conductor"))))
+        .child(line(f.sub, t.dim))
+        .child(h_flex().flex_none().h(17).gap(6).items_center()
+          .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(m.status === "blocked" ? t.blocked : t.muted)
+            .child(L.memberLine(m, idle.get(m.name))))
+          .when(m.status === "working" && m.progress != null, (el) => el.child(div().flex_none().text_size(11.5).text_color(t.muted).child(L.progressText(m.progress)))))
+        .child(line(f.task ?? "No task", f.task ? t.foreground : t.dim))
+        .child(line(f.leases ? `Holds ${f.leases}` : "No leases", f.leases ? t.muted : t.dim))
+        .when(!!f.queued, (el) => el.child(line(f.queued, t.muted)));
+    };
+    return v_flex().flex_1().min_h(0)
+      .child(h_flex().flex_none().px(12).pt(10).pb(6).gap(8).items_center()
+        .child(div().text_size(10.5).font_semibold().text_color(t.dim).child(`PLAYERS (${s.members.length} of ${s.crew.max_players ?? 4})`))
+        .child(div().flex_1()).child(add))
+      .child(s.members.length
+        ? div().id("cards").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.crewScroll)
+          .child(h_flex().flex_wrap().items_start().gap(10).px(12).pb(12).children(rows.map(card)))
+        : v_flex().px(12).gap(8).items_start().child(div().text_size(12.5).text_color(t.dim).child("No players yet.")).child(add));
+  }
+
   leasesView(t) {
     const live = this.snap.leases;
     if (!live.length) return div().p(12).text_size(12.5).text_color(t.dim).child("No file locks. Players take one with baton lease before editing shared files.");
@@ -1452,8 +1502,8 @@ export default class MaestroPanel extends View {
       case "players":
         if (narrow) return v_flex().flex_1().min_h(0).child(this.crewView(t, true)).child(this.inspectorView(t));
         return h_flex().flex_1().min_h(0).items_start()
-          .child(v_flex().w(360).h_full().flex_none().border_r(1).border_color(t.border).child(this.crewView(t, false)))
-          .child(v_flex().flex_1().min_w(0).h_full().child(v_flex().flex_1().min_h(0).child(this.inspectorView(t))).child(this.composerView(t)));
+          .child(v_flex().flex_1().min_w(0).h_full().child(this.cardsView(t)).child(this.composerView(t)))
+          .child(v_flex().w(440).h_full().flex_none().border_l(1).border_color(t.border).child(this.inspectorView(t)));
       case "tasks": return v_flex().flex_1().min_h(0).child(this.tasksView(t));
       case "leases": return this.leasesView(t);
       default: return div().p(12).text_size(12.5).text_color(t.dim).child("The stage draws the players and their cues. It is next in this build.");

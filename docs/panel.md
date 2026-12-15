@@ -61,7 +61,7 @@ The mod places itself as a sidebar. It works at two widths.
 └─────────────────────────────────────────┘
 ```
 
-**Wide (640 px and up)**, three columns: needs you and the players on the left, the cues in the middle, and the inspector for the selected player on the right (terminal preview, current task, leases, `git diff --stat`, and actions: open terminal, pass the baton, kill, revive).
+**Wide (640 px and up)**, three columns: needs you and the players on the left, the cues in the middle, and the inspector for the selected player on the right (terminal preview, current task, leases, `git diff --stat`, and actions: open terminal, pass the baton, kill, revive, remove).
 
 ### Full view
 
@@ -80,7 +80,8 @@ The mod places itself as a sidebar. It works at two widths.
 - The Needs you strip shows the oldest item of the most urgent kind and its one action, which Enter runs when nothing is selected. It holds its item while the pointer is on it. "N more" opens the whole list.
 - Overview: the Needs you list, "Since your last view", the goal and task progress, and the cues since that view (the latest ones on a first visit). "Since your last view" compares the snapshot saved the last time this tab was shown, per machine and ensemble, with the current one: tasks done, leases held or let go, players who joined, exited or left. Anything that came and went in between is not listed.
 - Cues: filters All, To me, Unanswered (to you, and you have not cued its sender since; an `@all` answers no one), Tasks (cues that name `task #N`) and one player. The list is virtual, one header line and one text line a cue, so thousands stay cheap; the reader on the right shows the selected cue in full, with Read all and Reply. "Load older" asks `baton log -n 200`, then 400 and so on, and keeps the row you were reading in place. When the snapshot's newest cues skip past what the view holds, it reads the gap with `baton log --since N -n 0`.
-- Players (with the inspector) and Tasks reuse the sidebar's parts; Leases lists each lock, its holder and when it ends.
+- Players: one card per player with its status, role and agent, task, leases, and "N cues queued" while cues wait for delivery. Selecting a card opens the inspector on the right: the terminal preview (a `baton peek` every 3 s for the selected player only, when herdr does not draw that terminal), its task and leases, `diff --stat` on request, and the actions Open terminal, Give task…, Pass the baton, Revive, Kill and Remove…. Remove… first says what happens: the player leaves and its leases are freed; a terminal baton started ends, one bound with `--terminal` keeps running, and a worktree stays with its branch. "+ Add player" opens the same form as the sidebar.
+- Tasks reuses the sidebar's list; Leases lists each lock, its holder and when it ends.
 - The full view polls only while its tab is the shown tab of the shown space, and it raises no notifications or badge: the sidebar does. With the full view in front, the sidebar leaves `maestro.compose` and `maestro.help` to it.
 
 ### Status at a glance

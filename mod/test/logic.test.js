@@ -515,3 +515,32 @@ test("a baton too old for the panel's flags is named as such", () => {
   assert.equal(L.explainFailure({ code: 2, stderr: "flag provided but not defined: -ensemble" }).text, "baton is older than this panel.");
   assert.equal(L.explainFailure({ code: 1, stderr: "flag provided but not defined: -bogus" }).text, "flag provided but not defined: -bogus");
 });
+
+test("a player card names its role, task, leases and queued cues", () => {
+  const snap = {
+    tasks: [{ id: 1, title: "Cart reducer", state: "claimed", owner: "api" }],
+    leases: [{ member: "api", glob: "src/cart/**" }, { member: "qa", glob: "test/**" }, { member: "api", glob: "docs/**" }],
+  };
+  assert.deepEqual(L.cardFacts({ name: "api", role: "backend", agent: "claude", task: 1, undelivered: 3 }, snap),
+    { sub: "backend · claude", task: "#1 Cart reducer", leases: "src/cart/**, docs/**", queued: "3 cues queued" });
+  assert.deepEqual(L.cardFacts({ name: "pm", agent: "pi", undelivered: 1 }, snap),
+    { sub: "pi", task: null, leases: null, queued: "1 cue queued" });
+  assert.equal(L.cardFacts({ name: "x", agent: "pi", task: 9 }, snap).task, "#9", "a task the snapshot lacks still shows its number");
+});
+
+test("the remove confirmation says what happens to leases, terminal and worktree", () => {
+  const live = L.removeNote({ name: "api", mode: "shared", status: "working", terminal: "t1" });
+  assert.match(live, /^Remove api from the ensemble\? Its leases are freed\./);
+  assert.match(live, /If baton started its terminal, baton ends it; a terminal bound with --terminal keeps running\./);
+  assert.doesNotMatch(live, /worktree/);
+  const gone = L.removeNote({ name: "qa", mode: "worktree", status: "gone", terminal: "t2" });
+  assert.doesNotMatch(gone, /--terminal/, "an exited terminal has nothing to end");
+  assert.match(gone, /Its worktree and branch stay\./);
+});
+
+test("a terminal screen with no text counts as unread, so the panel peeks instead", () => {
+  const row = (s) => ({ cells: [...s].map((text) => ({ text })) });
+  assert.deepEqual(L.screenLines([row("hi  "), row("there"), row("   "), row("")]), ["hi", "there"]);
+  assert.equal(L.screenLines([row("  "), row("")]), null);
+  assert.equal(L.screenLines([]), null);
+});
