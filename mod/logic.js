@@ -796,7 +796,7 @@ export function edgeCurve(a, b, others) {
     x: (1 - t) ** 2 * a.x + 2 * (1 - t) * t * c.x + t * t * b.x,
     y: (1 - t) ** 2 * a.y + 2 * (1 - t) * t * c.y + t * t * b.y,
   });
-  const bends = [0.12, 0.25, 0.4, 0.6, 0.8];
+  const bends = [0.05, 0.12, 0.2, 0.3, 0.45, 0.6];
   let c = null;
   for (const k of bends) {
     // A quadratic reaches half its control offset at the middle, so k is twice the visible bend.

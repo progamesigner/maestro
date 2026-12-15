@@ -1513,6 +1513,8 @@ export default class MaestroPanel extends View {
 
   stageView(t) {
     const s = this.snap;
+    // Drawn means shown: cues after this one fly, even if they arrive with the next refresh.
+    if (this.flightSeen == null && this.motion === "full") this.flightSeen = s.posts.length ? s.posts[s.posts.length - 1].seq : 0;
     const rows = this.stable("crew", s.members, (m) => m.name); // seats keep their places while hovered
     const lead = s.crew.lead;
     const W = this.stageW || 900, H = this.stageH || 560;
