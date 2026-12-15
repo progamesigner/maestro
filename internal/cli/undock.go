@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -34,7 +35,7 @@ func undockFile(f, mod string) (bool, error) {
 		return false, nil // not a layout we can read; leave it alone
 	}
 	u := undocker{mod: mod, gone: map[string]bool{}}
-	out := u.strip(b)
+	out := u.strip(b, false)
 	if !u.changed {
 		return false, nil
 	}
@@ -43,26 +44,7 @@ func undockFile(f, mod string) (bool, error) {
 		return false, err
 	}
 	buf.WriteByte('\n')
-	fi, err := os.Stat(f)
-	if err != nil {
-		return false, err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(f), ".maestro-undock-*")
-	if err != nil {
-		return false, err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(buf.Bytes()); err != nil {
-		tmp.Close()
-		return false, err
-	}
-	if err := tmp.Close(); err != nil {
-		return false, err
-	}
-	if err := os.Chmod(tmp.Name(), fi.Mode().Perm()); err != nil {
-		return false, err
-	}
-	return true, os.Rename(tmp.Name(), f)
+	return true, writeAtomic(f, buf.Bytes())
 }
 
 type undocker struct {
@@ -72,102 +54,59 @@ type undocker struct {
 }
 
 // strip returns raw without the mod's blocks, keeping the order of every object's keys.
-func (u *undocker) strip(raw json.RawMessage) json.RawMessage {
+func (u *undocker) strip(raw json.RawMessage, blocks bool) json.RawMessage {
 	raw = bytes.TrimSpace(raw)
-	switch {
-	case len(raw) > 0 && raw[0] == '[':
+	if len(raw) == 0 {
+		return raw
+	}
+	switch raw[0] {
+	case '[':
 		var items []json.RawMessage
 		if json.Unmarshal(raw, &items) != nil {
 			return raw
 		}
-		return u.join('[', ']', items, nil)
-	case len(raw) > 0 && raw[0] == '{':
-		keys, vals := objectFields(raw)
-		if keys == nil {
+		if blocks {
+			items = slices.DeleteFunc(items, u.remove)
+		}
+		var buf bytes.Buffer
+		buf.WriteByte('[')
+		for i, item := range items {
+			if i > 0 {
+				buf.WriteByte(',')
+			}
+			buf.Write(u.strip(item, false))
+		}
+		buf.WriteByte(']')
+		return buf.Bytes()
+	case '{':
+		var fields object
+		if fields.UnmarshalJSON(raw) != nil {
 			return raw
 		}
-		for i, k := range keys {
-			if k == "children" || k == "floating" {
-				vals[i] = u.dropBlocks(vals[i])
-			} else {
-				vals[i] = u.strip(vals[i])
-			}
+		for i, f := range fields {
+			fields[i].Val = u.strip(f.Val, f.Key == "children" || f.Key == "floating")
 		}
-		var kept []json.RawMessage
-		var names []string
-		for i, k := range keys {
-			var active string
-			if k == "active" && json.Unmarshal(vals[i], &active) == nil && u.gone[active] {
-				continue // a stack must not stay on a block that is gone
-			}
-			names = append(names, k)
-			kept = append(kept, vals[i])
-		}
-		return u.join('{', '}', kept, names)
+		// The active key may precede the children it refers to.
+		fields = slices.DeleteFunc(fields, func(f field) bool {
+			var id string
+			return f.Key == "active" && json.Unmarshal(f.Val, &id) == nil && u.gone[id]
+		})
+		out, _ := fields.MarshalJSON()
+		return out
 	}
 	return raw
 }
 
-func (u *undocker) dropBlocks(raw json.RawMessage) json.RawMessage {
-	var items []json.RawMessage
-	if json.Unmarshal(raw, &items) != nil {
-		return u.strip(raw)
+func (u *undocker) remove(item json.RawMessage) bool {
+	var b struct {
+		ID      string `json:"id"`
+		Content struct {
+			Mod string `json:"mod"`
+		} `json:"content"`
 	}
-	var kept []json.RawMessage
-	for _, it := range items {
-		var b struct {
-			ID      string `json:"id"`
-			Content struct {
-				Mod string `json:"mod"`
-			} `json:"content"`
-		}
-		if json.Unmarshal(it, &b) == nil && b.Content.Mod == u.mod {
-			u.gone[b.ID], u.changed = true, true
-			continue
-		}
-		kept = append(kept, it)
+	if json.Unmarshal(item, &b) != nil || b.Content.Mod != u.mod {
+		return false
 	}
-	return u.join('[', ']', kept, nil)
-}
-
-// join writes items between open and close: after their keys if names is set, else stripped.
-func (u *undocker) join(open, close byte, items []json.RawMessage, names []string) json.RawMessage {
-	var b bytes.Buffer
-	b.WriteByte(open)
-	for i, it := range items {
-		if i > 0 {
-			b.WriteByte(',')
-		}
-		if names != nil {
-			k, _ := json.Marshal(names[i])
-			b.Write(k)
-			b.WriteByte(':')
-			b.Write(it)
-		} else {
-			b.Write(u.strip(it))
-		}
-	}
-	b.WriteByte(close)
-	return b.Bytes()
-}
-
-// objectFields returns the keys of a JSON object in order, with their values.
-func objectFields(raw json.RawMessage) ([]string, []json.RawMessage) {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
-		return nil, nil
-	}
-	keys, vals := []string{}, []json.RawMessage{}
-	for dec.More() {
-		t, err := dec.Token()
-		if err != nil {
-			return nil, nil
-		}
-		var v json.RawMessage
-		if err := dec.Decode(&v); err != nil {
-			return nil, nil
-		}
-		keys, vals = append(keys, t.(string)), append(vals, v)
-	}
-	return keys, vals
+	u.gone[b.ID], u.changed = true, true
+	return true
 }

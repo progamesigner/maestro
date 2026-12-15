@@ -1,24 +1,28 @@
 # Maestro design notes
 
-This is for people working on `baton`. The README covers how to use it.
+For setup and examples, see the [user guide](guide.md).
 
 ## State in herdr-core documents
 
-The board lives in herdr-core shared documents (`doc.get` and `doc.set`), not in a database file. A document is versioned JSON of at most 1 MiB. A write must carry the version it read, so two writers never overwrite each other silently, and every write emits an event that `hc events --doc` can follow. Maestro needs no daemon of its own and no database file.
+herdr-core stores the board as shared JSON documents of up to 1 MiB each.
+`baton` reads a document with `doc.get` and sends its version back with
+`doc.set`. If another writer changed the document, `baton` reads it again
+and retries the edit. Each successful write emits an event that
+`hc events --doc` can follow.
 
 One ensemble uses these documents:
 
 | Document | Holds |
 | --- | --- |
-| `maestro-index` | The ensembles on this core, with their title and whether each is closed |
-| `maestro-<id>` | Goal, folder, player limit, players, conductor, tasks and leases |
-| `maestro-<id>-log-0001`, `-0002`, … | Posts, at most 200 posts or 512 KB per segment |
-| `maestro-<id>-att-<key>` | The full body of a long post; the key is random |
-| `maestro-<id>-cur` | How far delivery has got for each player, and which deliverer holds each player's claim |
+| `maestro-ensembles` | The ensembles on this core, with their title and whether each is closed |
+| `maestro-v2-<id>` | Goal, folder, player limit, players, conductor, tasks and leases |
+| `maestro-v2-<id>-log-0001`, `-0002`, … | Posts, at most 200 posts or 512 KB per segment |
+| `maestro-v2-<id>-att-<key>` | The full body of a long post; the key is random |
+| `maestro-v2-<id>-cur` | How far delivery has got for each player, and which deliverer holds each player's claim |
 
 Splitting the log keeps each write small: a new post rewrites only the last segment.
 
-Stored names predate the words the commands use. The documents, the JSON keys (`crew`, `members`, `lead`, `member`), the terminal labels (`maestro.crew`, `maestro.member`) and the Go packages say crew, member and lead; the commands, help and posts say ensemble, player and conductor. Renaming the stored names would break ensembles that are already open and panels that read them, for no gain to the person.
+Snapshot version 2 uses the same names as the CLI.
 
 `baton add --spawn` first reserves a seat for the player: a write that checks the player limit and marks the player `starting` with a random token. Only then does it prepare the folder and start the agent, so a refused add starts nothing. While it works it renews the seat's heartbeat every 15 seconds; a worktree checkout can take minutes. The start then seats the player with its terminal, or on failure frees the seat; both need the token, so a late step from an old start cannot touch a seat reserved again under the same name. A seat whose heartbeat is older than 60 seconds counts as interrupted: the snapshot shows it gone, and `baton remove` frees it. `baton remove` refuses a seat that is still starting.
 
@@ -26,7 +30,7 @@ Player status is not stored. herdr-core already knows whether each agent is idle
 
 ## Delivery
 
-A post is written by reading the last segment, assigning the next sequence number and writing the segment back with the version it read, retrying on conflict. The writer then tries to deliver to each recipient that is idle or done, and the courier delivers the rest when they become idle or done. Before typing into a player, a deliverer claims it in `maestro-<id>-cur` with a versioned write. It sends, moves that player's cursor past what went in, and keeps going until nothing new is left. While the claim lasts, the writer, the courier and any other `baton` leave that player alone, so its posts go in once and in order. A failed send leaves the cursor where it was. A claim whose deliverer died runs out after 2 minutes, longer than the slowest send, and then someone else delivers those posts; any it had typed before dying go in a second time. An idle player is sent to with `if: idle`; for a done player, which `terminal.send`'s `if` cannot express, `baton` reads its status again and sends with no condition.
+A post is written by reading the last segment, assigning the next sequence number and writing the segment back with the version it read, retrying on conflict. The writer then tries to deliver to each recipient that is idle or done, and the courier delivers the rest when they become idle or done. Before typing into a player, a deliverer claims it in `maestro-v2-<id>-cur` with a versioned write. It sends, moves that player's cursor past what went in, and keeps going until nothing new is left. While the claim lasts, the writer, the courier and any other `baton` leave that player alone, so its posts go in once and in order. A failed send leaves the cursor where it was. A claim whose deliverer died runs out after 2 minutes, longer than the slowest send, and then someone else delivers those posts; any it had typed before dying go in a second time. An idle player is sent to with `if: idle`; for a done player, which `terminal.send`'s `if` cannot express, `baton` reads its status again and sends with no condition.
 
 ## Lease hooks: details
 
@@ -39,4 +43,4 @@ A post is written by reading the last segment, assigning the next sequence numbe
 
 ## Talking to herdr-core
 
-`baton` starts `hc connect`, which speaks JSON-RPC on standard input and output, so it does not depend on the core's socket protocol. Unit tests run against an in-memory fake of the core (`internal/hctest`). End-to-end checks run a real core in its own `HC_SESSION` with scratch XDG paths, so they never touch your running session; stop that core with `hc server stop` when done.
+`baton` starts `hc connect`, which speaks JSON-RPC on standard input and output, so it does not depend on the core's socket protocol. Unit tests run against an in-memory fake of the core (`internal/hctest`). End-to-end checks run a real core in its own `HC_SESSION` with scratch XDG paths, and stop the temporary core when each test ends.

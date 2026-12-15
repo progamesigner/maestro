@@ -8,14 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/progamesigner/maestro/internal/crew"
+	"github.com/progamesigner/maestro/internal/ensemble"
 	"github.com/progamesigner/maestro/internal/hc"
 )
-
-func init() {
-	commands["wait"] = (*runner).wait
-	commands["courier"] = (*runner).courier
-}
 
 // exitError ends baton with a specific exit code.
 type exitError struct {
@@ -29,7 +24,7 @@ func (e exitError) Unwrap() error { return e.err }
 // errTimeout is how a wait that ran out of time ends: exit 3, so scripts can tell it from a failure.
 var errTimeout = exitError{3, errors.New("timed out")}
 
-// courierSweep is how often a courier re-checks every member in case an event was lost.
+// courierSweep is how often a courier re-checks every player in case an event was lost.
 var courierSweep = 30 * time.Second
 
 func (r *runner) wait(args []string) error {
@@ -67,12 +62,12 @@ func (r *runner) wait(args []string) error {
 		fmt.Fprintln(r.Stdout, tok)
 		return nil
 	}
-	c, err := r.crew(*id)
+	c, err := r.ensemble(*id)
 	if err != nil {
 		return err
 	}
 	me := r.me(c)
-	posts, err := r.st.WaitPosts(ctx, r.core, c, *since, func(p crew.Post) bool { return !*mine || p.Addressed(me) })
+	posts, err := r.st.WaitPosts(ctx, r.core, c, *since, func(p ensemble.Post) bool { return !*mine || p.Addressed(me) })
 	if err != nil {
 		return timedOut(err)
 	}
@@ -82,29 +77,17 @@ func (r *runner) wait(args []string) error {
 	return nil
 }
 
-// panelToken picks the crew the way baton snapshot does: the given one, else this terminal's, else the newest
-// open crew. With no crew open the panel's token is the index token.
+// panelToken picks the ensemble the way baton snapshot does: the given one, else this terminal's, else the newest
+// open ensemble. With no ensemble open the panel's token is the index token.
 func (r *runner) panelToken(id string) (hc.Watch, func(context.Context) (string, error), error) {
-	c, err := r.crew(id)
-	if err != nil && id == "" {
-		ids, oerr := r.st.Open(r.ctx)
-		switch {
-		case oerr != nil:
-			return hc.Watch{}, nil, oerr
-		case len(ids) == 0:
-			return crew.IndexWatch(), r.indexToken, nil
-		}
-		c, err = r.st.Load(r.ctx, ids[0])
-	}
+	c, err := r.st.PanelEnsemble(r.ctx, id, r.terminalID())
 	if err != nil {
 		return hc.Watch{}, nil, err
 	}
-	return crew.CrewWatch(c.ID), r.st.CrewToken(c.ID), nil
-}
-
-// indexToken is the token baton snapshot reports when no crew is open; it must stay equal to Store.IndexToken.
-func (r *runner) indexToken(ctx context.Context) (string, error) {
-	return r.st.IndexToken(ctx)
+	if c == nil {
+		return ensemble.IndexWatch(), r.st.IndexToken, nil
+	}
+	return ensemble.EnsembleWatch(c.ID), r.st.EnsembleToken(c.ID), nil
 }
 
 func timedOut(err error) error {
@@ -116,30 +99,27 @@ func timedOut(err error) error {
 
 func (r *runner) courier(args []string) error {
 	fs, id := r.flags("courier")
-	if _, err := parse(fs, args); err != nil {
-		return err
-	}
-	c, err := r.crew(*id)
+	c, _, err := r.target(fs, id, args, "")
 	if err != nil {
 		return err
 	}
 	logf := func(format string, a ...any) {
 		fmt.Fprintf(r.Stdout, r.now().Local().Format("15:04:05")+"  "+format+"\n", a...)
 	}
-	fmt.Fprintf(r.Stdout, "Courier for ensemble %s (%s). It delivers posts when players are idle or done; Ctrl-C stops it.\n", c.ID, crew.Flat(c.Title))
-	failed := map[string]string{} // the last error logged for each member, so a gone terminal is not logged every sweep
-	err = r.st.Courier(r.ctx, r.core, c.ID, courierSweep, func(d crew.Delivery) {
+	fmt.Fprintf(r.Stdout, "Courier for ensemble %s (%s). It delivers posts when players are idle or done; Ctrl-C stops it.\n", c.ID, ensemble.Flat(c.Title))
+	failed := map[string]string{} // the last error logged for each player, so a gone terminal is not logged every sweep
+	err = r.st.Courier(r.ctx, r.core, c.ID, courierSweep, func(d ensemble.Delivery) {
 		switch {
 		case d.Err != nil:
-			if msg := d.Err.Error(); failed[d.Member] != msg {
-				failed[d.Member] = msg
-				logf("%s: %s", crew.Flat(orName(d.Member)), crew.Flat(msg))
+			if msg := d.Err.Error(); failed[d.Player] != msg {
+				failed[d.Player] = msg
+				logf("%s: %s", ensemble.Flat(orName(d.Player)), ensemble.Flat(msg))
 			}
 		case d.Posts > 0:
-			delete(failed, d.Member)
-			logf("delivered %d post(s) to %s", d.Posts, crew.Flat(d.Member))
+			delete(failed, d.Player)
+			logf("delivered %d post(s) to %s", d.Posts, ensemble.Flat(d.Player))
 		default:
-			delete(failed, d.Member)
+			delete(failed, d.Player)
 		}
 	})
 	if err != nil {
@@ -151,19 +131,19 @@ func (r *runner) courier(args []string) error {
 	return nil
 }
 
-func orName(member string) string {
-	if member == "" {
+func orName(player string) string {
+	if player == "" {
 		return "courier"
 	}
-	return member
+	return player
 }
 
-// startCourier runs `baton courier` for a crew in its own herdr terminal, which outlives the one that started it.
+// startCourier runs `baton courier` for an ensemble in its own herdr terminal, which outlives the one that started it.
 func (r *runner) startCourier(id, baton string) (hc.Terminal, error) {
 	spec := hc.RunSpec{
 		Argv:          []string{baton, "courier", "--ensemble", id},
-		Labels:        map[string]string{crew.LabelCrew: id, crew.LabelKind: "courier"},
-		Name:          crew.CourierName(id),
+		Labels:        map[string]string{ensemble.LabelEnsemble: id, ensemble.LabelKind: "courier"},
+		Name:          ensemble.CourierName(id),
 		OutliveParent: true,
 	}
 	if v := r.Getenv("BATON_HC"); v != "" {
@@ -172,7 +152,7 @@ func (r *runner) startCourier(id, baton string) (hc.Terminal, error) {
 	return r.core.Run(r.ctx, spec)
 }
 
-// launchCourier starts a crew's courier and says where it runs, or how to start it by hand.
+// launchCourier starts an ensemble's courier and says where it runs, or how to start it by hand.
 // It returns the courier's terminal, or "" when none started.
 func (r *runner) launchCourier(id string) string {
 	t, err := r.startCourier(id, r.Executable)
@@ -184,16 +164,16 @@ func (r *runner) launchCourier(id string) string {
 	return t.Address
 }
 
-// courierCommand is how a person starts a crew's courier by hand.
+// courierCommand is how a person starts an ensemble's courier by hand.
 func (r *runner) courierCommand(id, baton string) string {
-	return strings.Join([]string{"hc run --bg --outlive-parent --name", crew.CourierName(id),
-		"--label", crew.LabelCrew + "=" + id, "--label", crew.LabelKind + "=courier",
+	return strings.Join([]string{"hc run --bg --outlive-parent --name", ensemble.CourierName(id),
+		"--label", ensemble.LabelEnsemble + "=" + id, "--label", ensemble.LabelKind + "=courier",
 		shellQuote(baton), "courier --ensemble", id}, " ")
 }
 
-// courierStatus says whether a crew's courier is live and, if not, how to start one.
+// courierStatus says whether an ensemble's courier is live and, if not, how to start one.
 func (r *runner) courierStatus(id string) string {
-	live, err := crew.Couriers(r.ctx, r.core, id)
+	live, err := ensemble.Couriers(r.ctx, r.core, id)
 	switch {
 	case err != nil:
 		return fmt.Sprintf("Courier: unknown (%v)", err)

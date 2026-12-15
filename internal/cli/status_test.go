@@ -5,12 +5,12 @@ import (
 	"regexp"
 	"testing"
 
-	"github.com/progamesigner/maestro/internal/crew"
+	"github.com/progamesigner/maestro/internal/ensemble"
 )
 
 func TestStatusShowsTasksAndUndeliveredLikeTheSnapshot(t *testing.T) {
 	h := newHarness(t)
-	h.crew() // pm working at t1, engineer idle at t2
+	h.ensemble() // pm working at t1, engineer idle at t2
 	h.env["HC_TERMINAL_ID"] = ""
 	h.ok("cue", "@pm first")
 	h.ok("cue", "@pm second")
@@ -22,11 +22,11 @@ func TestStatusShowsTasksAndUndeliveredLikeTheSnapshot(t *testing.T) {
 			t.Errorf("status lacks %s:\n%s", re, st)
 		}
 	}
-	var snap crew.Snapshot
+	var snap ensemble.Snapshot
 	if err := json.Unmarshal([]byte(h.ok("snapshot", "--json")), &snap); err != nil {
 		t.Fatal(err)
 	}
-	for _, m := range snap.Members {
+	for _, m := range snap.Players {
 		task := 0
 		if m.Task != nil {
 			task = *m.Task

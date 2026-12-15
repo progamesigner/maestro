@@ -25,15 +25,15 @@ test("baton's own testdata/snapshot.json follows docs/snapshot.schema.json", () 
 
 test("the checker catches what the schema forbids", () => {
   const s = load(join(fixtures, "busy.json"));
-  const m0 = s.members[0];
+  const m0 = s.players[0];
   const cases = {
     "posts null": { ...s, posts: null },
-    "unknown status": { ...s, members: [{ ...m0, status: "sleeping" }] },
-    "missing key": { ...s, members: [Object.fromEntries(Object.entries(m0).filter(([k]) => k !== "undelivered"))] },
-    "extra key": { ...s, members: [{ ...m0, mood: "fine" }] },
-    "fractional task": { ...s, members: [{ ...m0, task: 1.5 }] },
-    "local time": { ...s, crew: { ...s.crew, created: "2026-12-13T10:00:00+08:00" } },
-    "no crew but members": { ...s, crew: null },
+    "unknown status": { ...s, players: [{ ...m0, status: "sleeping" }] },
+    "missing key": { ...s, players: [Object.fromEntries(Object.entries(m0).filter(([k]) => k !== "undelivered"))] },
+    "extra key": { ...s, players: [{ ...m0, mood: "fine" }] },
+    "fractional task": { ...s, players: [{ ...m0, task: 1.5 }] },
+    "local time": { ...s, ensemble: { ...s.ensemble, created: "2026-12-13T10:00:00+08:00" } },
+    "no ensemble but players": { ...s, ensemble: null },
     "need of no type": { ...s, needs_you: [{ type: "lunch" }] },
   };
   for (const [name, doc] of Object.entries(cases)) assert.ok(check("#", doc).length, name);
@@ -69,9 +69,9 @@ test("fake-baton's --json outputs follow docs/snapshot.schema.json", { skip: !py
       spawnSync("python3", [join(here, "..", "dev", "fake-baton"), "use", f], { env: { ...process.env, FAKE_BATON_STATE: state } });
       const snap = run("snapshot", "--json");
       assert.deepEqual(check("#", snap), [], `snapshot after use ${f}`);
-      for (const m of snap.members) {
+      for (const m of snap.players) {
         if (m.status === "gone" || !m.terminal) {
-          // baton peek refuses a gone member and one with no terminal; the panel shows that error, so the fake must too.
+          // baton peek refuses a gone player and one with no terminal; the panel shows that error, so the fake must too.
           const r = spawnSync("python3", [join(here, "..", "dev", "fake-baton"), "peek", "--json", "--", m.name], { env: { ...process.env, FAKE_BATON_STATE: state }, encoding: "utf8" });
           assert.equal(r.status, 1, `peek of ${m.name} in ${f}: ${r.stdout}`);
           assert.match(r.stderr, m.terminal ? /is gone/ : /has no terminal/);
@@ -83,11 +83,11 @@ test("fake-baton's --json outputs follow docs/snapshot.schema.json", { skip: !py
     assert.deepEqual(check("#/$defs/init", run("init", "--json", "--conductor", "claude", "--title", "T", "--goal", "G")), [], "init --conductor");
     const snap = run("snapshot", "--json");
     assert.deepEqual(check("#", snap), [], "snapshot after init");
-    assert.deepEqual(check("#/$defs/peek", run("peek", snap.members[0].name, "--json", "--lines", "3")), [], "peek");
+    assert.deepEqual(check("#/$defs/peek", run("peek", snap.players[0].name, "--json", "--lines", "3")), [], "peek");
     assert.deepEqual(check("#/$defs/init", run("init", "--json", "--title", "Plain")), [], "plain init");
     // Every action the panel runs must leave a snapshot that still follows the contract.
     spawnSync("python3", [join(here, "..", "dev", "fake-baton"), "use", "busy"], { env: { ...process.env, FAKE_BATON_STATE: state } });
-    const [a, b] = run("snapshot", "--json").members.filter((m) => m.terminal && m.status !== "gone").map((m) => m.name);
+    const [a, b] = run("snapshot", "--json").players.filter((m) => m.terminal && m.status !== "gone").map((m) => m.name);
     for (const next of [
       ["cue", "--", `@${a} hello`], ["tutti", "--", "standup"], ["say", b, "@you a question"],
       ["task", "add", "--", "open one"], ["task", "add", "--to", a, "--", "given one"], () => ["task", "give", String(run("snapshot", "--json").tasks.find((t) => t.state === "open").id), "--", b],
@@ -98,7 +98,7 @@ test("fake-baton's --json outputs follow docs/snapshot.schema.json", { skip: !py
       assert.equal(r.status, 0, `fake-baton ${action.join(" ")}: ${r.stderr}`);
       assert.deepEqual(check("#", run("snapshot", "--json")), [], `snapshot after ${action.join(" ")}`);
     }
-    for (const mode of ["off", "core", "missing-crew"]) {
+    for (const mode of ["off", "core", "missing-ensemble"]) {
       spawnSync("python3", [join(here, "..", "dev", "fake-baton"), "fail", mode], { env: { ...process.env, FAKE_BATON_STATE: state } });
       // doctor exits 1 when a check fails, as baton does, and prints the same shape either way.
       const r = spawnSync("python3", [join(here, "..", "dev", "fake-baton"), "doctor", "--json"], { env: { ...process.env, FAKE_BATON_STATE: state }, encoding: "utf8" });

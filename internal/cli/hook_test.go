@@ -142,7 +142,7 @@ func TestPrePushHookChainsAndPassesRefs(t *testing.T) {
 
 func TestLeaseBlocksPush(t *testing.T) {
 	h := newHarness(t)
-	h.crew()
+	h.ensemble()
 	h.pushRepo()
 	base := h.gitOut("rev-parse", "HEAD")
 	h.commit("cart", "src/ui/cart.tsx")
@@ -191,7 +191,7 @@ func TestLeaseBlocksPush(t *testing.T) {
 	if _, errs, code := h.runIn(del, "lease", "check", "--push"); code != 0 {
 		t.Fatalf("deletion was blocked: %s", errs)
 	}
-	// Outside the crew, nothing is checked.
+	// Outside the ensemble, nothing is checked.
 	h.env["HC_TERMINAL_ID"] = "t9"
 	if _, _, code := h.runIn(update, "lease", "check", "--push"); code != 0 {
 		t.Fatal("blocked a terminal outside the ensemble")
@@ -208,7 +208,7 @@ func toolInput(tool, key, path, cwd string) string {
 
 func TestLeaseBlocksClaudeEdit(t *testing.T) {
 	h := newHarness(t)
-	h.crew()
+	h.ensemble()
 	h.pushRepo()
 	h.write("src/ui/cart.tsx", "x")
 	h.env["CLAUDE_PROJECT_DIR"] = h.dir

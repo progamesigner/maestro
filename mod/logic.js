@@ -1,7 +1,7 @@
 // Pure helpers for the Maestro panel: no herdr or gpui imports, so node --test can load them.
 
 export const NARROW = 640;
-export const SNAPSHOT_VERSION = 1;
+export const SNAPSHOT_VERSION = 2;
 
 // Symbol, word and theme color name for each player status; color is never the only signal.
 // herdr's "done" only means a turn ended, so it rests like idle.
@@ -26,7 +26,7 @@ export function statusOf(status) {
 }
 
 // The line a roster row shows after the agent name.
-export function memberLine(m, idleSince, now = Date.now()) {
+export function playerLine(m, idleSince, now = Date.now()) {
   const msg = (m.msg ?? "").trim();
   switch (m.status) {
     case "working":
@@ -81,17 +81,17 @@ export function size(bytes) {
 }
 
 export function needKey(n) {
-  return n.type === "post" ? `post:${n.seq}` : `${n.type}:${n.member}`;
+  return n.type === "post" ? `post:${n.seq}` : `${n.type}:${n.player}`;
 }
 
 // The one action that resolves a "needs you" item, and its key hint.
-// The open task an idle member would get next: the oldest one.
+// The open task an idle player would get next: the oldest one.
 export function nextOpenTask(tasks) {
   return (tasks ?? []).filter((t) => t.state === "open").sort((a, b) => a.id - b.id)[0] ?? null;
 }
 
-export function needAction(n, members, tasks = []) {
-  const m = members.find((x) => x.name === n.member);
+export function needAction(n, players, tasks = []) {
+  const m = players.find((x) => x.name === n.player);
   switch (n.type) {
     case "blocked":
       return { act: "open", hint: "⏎", label: "Open" };
@@ -125,7 +125,7 @@ export function needText(n, now = Date.now(), tasks = []) {
   switch (n.type) {
     case "blocked": {
       const what = [n.kind && n.kind !== "permission" ? n.kind : "", n.msg].filter(Boolean).join(": ");
-      return n.kind === "permission" ? `${n.member} wants permission${what ? `: ${what}` : ""}` : `${n.member} needs you${what ? `: ${what}` : ""}`;
+      return n.kind === "permission" ? `${n.player} wants permission${what ? `: ${what}` : ""}` : `${n.player} needs you${what ? `: ${what}` : ""}`;
     }
     case "post":
       return `${n.from}: ${stripMentions(n.text)}`;
@@ -133,10 +133,10 @@ export function needText(n, now = Date.now(), tasks = []) {
     {
       const t = nextOpenTask(tasks);
       const t0 = needSince(n);
-      return `${n.member} is resting${t0 !== null ? ` for ${ago(t0, now)}` : ""}, ${t ? `#${t.id} ${t.title} is open` : "nothing queued"}`;
+      return `${n.player} is resting${t0 !== null ? ` for ${ago(t0, now)}` : ""}, ${t ? `#${t.id} ${t.title} is open` : "nothing queued"}`;
     }
     default:
-      return `${n.member}: ${n.msg || "error"}`;
+      return `${n.player}: ${n.msg || "error"}`;
   }
 }
 
@@ -186,7 +186,7 @@ export function recipients(p, me) {
   return to.map((n) => (n === me ? "you" : n)).join(", ");
 }
 
-// A name for a new member from its role: the role itself, or role-2, role-3 … when taken.
+// A name for a new player from its role: the role itself, or role-2, role-3 … when taken.
 export function suggestName(role, taken) {
   const base = String(role ?? "").toLowerCase().trim().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "player";
   const used = new Set(taken);
@@ -196,23 +196,23 @@ export function suggestName(role, taken) {
 
 // The baton commands that start an ensemble from the panel, in order. You conduct an empty one and add
 // players yourself; an agent conductor needs a goal and adds the players it wants.
-export function startCommands({ title, goal, repo, leader, agent }) {
+export function startCommands({ title, goal, repo, conductor, agent }) {
   const where = repo ? ["--cwd", repo] : [];
-  if (leader !== "me") return [["init", "--conductor", agent, "--title", title, "--goal", goal, ...where, "--json"]];
+  if (conductor !== "me") return [["init", "--conductor", agent, "--title", title, "--goal", goal, ...where, "--json"]];
   return [["init", "--title", title, ...(goal ? ["--goal", goal] : []), ...where]];
 }
 
 // The new ensemble's id from baton init: its --json object, or the line "Ensemble <id> (<title>) started…".
-export function crewFromInit(out) {
+export function ensembleFromInit(out) {
   const text = String(out ?? "").trim();
   if (text.startsWith("{")) {
     try {
       const j = JSON.parse(text);
-      const id = j.crew?.id ?? j.id ?? (typeof j.crew === "string" ? j.crew : null);
+      const id = j.ensemble?.id ?? j.id ?? (typeof j.ensemble === "string" ? j.ensemble : null);
       if (typeof id === "string" && id) return id;
     } catch {}
   }
-  return text.match(/\b(?:ensemble|crew)\s+([0-9a-z]+)\b/i)?.[1] ?? null;
+  return text.match(/\b(?:ensemble|ensemble)\s+([0-9a-z]+)\b/i)?.[1] ?? null;
 }
 
 // A baton that predates --json rejects the flag before doing anything; returns the command without it.
@@ -222,20 +222,20 @@ export function withoutJson(args, result) {
   return args.filter((a) => a !== "--json");
 }
 
-// A draft that is only "@name " follows the selection to the next member. A draft with words stays
+// A draft that is only "@name " follows the selection to the next player. A draft with words stays
 // addressed as written: moving the selection must never change who a message goes to.
 export function retarget(draft, name) {
   return hasMention(draft) && !stripMentions(draft).trim() ? prefill(draft, name) : draft;
 }
 
-// What clicking a member does to the draft: no recipient yet gets "@name", an empty "@x " moves to
+// What clicking a player does to the draft: no recipient yet gets "@name", an empty "@x " moves to
 // "@name", and words already written to someone stay theirs.
 export function addressTo(draft, name) {
   return hasMention(draft) ? retarget(draft, name) : prefill(draft, name);
 }
 
-// A draft written for one crew keeps its words but loses names that belonged to that crew.
-export function draftForNewCrew(text) {
+// A draft written for one ensemble keeps its words but loses names that belonged to that ensemble.
+export function draftForNewEnsemble(text) {
   return stripMentions(text).trimStart();
 }
 
@@ -268,8 +268,8 @@ export function pruneHovered(hovered, rowKeys, live = () => false) {
   return new Set([...hovered].filter((k) => keys.has(k) || live(k)));
 }
 
-// Whether to run `baton peek` now: only for the member an inspector drawn this frame asked for,
-// only with the window visible, one at a time, and at most every 3 seconds per member.
+// Whether to run `baton peek` now: only for the player an inspector drawn this frame asked for,
+// only with the window visible, one at a time, and at most every 3 seconds per player.
 export function shouldPeek({ want, visible, peeking, peeked, now = Date.now() }) {
   if (!want || visible === false || peeking) return false;
   return !(peeked?.name === want && now - peeked.at < 3000);
@@ -291,19 +291,19 @@ export function shouldPoll({ visible, canNotify }) {
   return visible !== false || !!canNotify;
 }
 
-// Notification tags are "post-<crew>-<seq>"; null for anything else.
+// Notification tags are "post-<ensemble>-<seq>"; null for anything else.
 export function parseTag(tag) {
   const m = /^post-([0-9a-z]+)-(\d+)$/.exec(String(tag ?? ""));
-  return m ? { crew: m[1], seq: Number(m[2]) } : null;
+  return m ? { ensemble: m[1], seq: Number(m[2]) } : null;
 }
 
-// Tags to take down: those of crews no longer open, and the shown crew's posts that no longer need you.
-export function staleTags(tags, openCrews, shown, openSeqs) {
-  const crews = new Set(openCrews), seqs = new Set(openSeqs);
+// Tags to take down: those of ensembles no longer open, and the shown ensemble's posts that no longer need you.
+export function staleTags(tags, openEnsembles, shown, openSeqs) {
+  const ensembles = new Set(openEnsembles), seqs = new Set(openSeqs);
   return [...tags].filter((tag) => {
     const t = parseTag(tag);
-    if (!t || !crews.has(t.crew)) return true;
-    return t.crew === shown && !seqs.has(t.seq);
+    if (!t || !ensembles.has(t.ensemble)) return true;
+    return t.ensemble === shown && !seqs.has(t.seq);
   });
 }
 
@@ -318,15 +318,15 @@ export function viaText(p) {
   return typeof p?.via === "string" && p.via ? `via ${p.via}` : "";
 }
 
-// What baton doctor said about the failure on screen. key names the failure (crew and text); gen counts
+// What baton doctor said about the failure on screen. key names the failure (ensemble and text); gen counts
 // failures, so an answer about an earlier one, even with the same text, is dropped.
 export const DOCTOR_IDLE = { key: null, gen: 0, problems: null };
 
-// After a refresh: the next state, and ask, the gen of a doctor run to start for crew, or null.
+// After a refresh: the next state, and ask, the gen of a doctor run to start for ensemble, or null.
 // No failure, or a missing baton (no doctor to ask), clears it; the same failure again asks nothing.
-export function doctorOnRefresh(d, err, text, crew) {
+export function doctorOnRefresh(d, err, text, ensemble) {
   if (!err || err.missing || !text) return { next: { key: null, gen: d.gen + 1, problems: null }, ask: null };
-  const key = `${crew ?? ""}\n${text}`;
+  const key = `${ensemble ?? ""}\n${text}`;
   if (key === d.key) return { next: d, ask: null };
   return { next: { key, gen: d.gen + 1, problems: null }, ask: d.gen + 1 };
 }
@@ -368,7 +368,7 @@ export function execFailure(err) {
 
 // Runs the first baton that starts. Only a program that could not start passes on to the next path:
 // once one has run, even past its timeout, its action may have happened and must not run twice.
-// The hub's crew names its terminals as that machine does (t3); this window reaches them as hub/t3.
+// The hub's ensemble names its terminals as that machine does (t3); this window reaches them as hub/t3.
 export function hubAddress(hub, terminal) {
   return hub && terminal && !terminal.includes("/") ? `${hub}/${terminal}` : terminal;
 }
@@ -415,26 +415,26 @@ export async function runFirst(paths, run) {
 
 // Argument lists for actions that carry the user's own text: flags first, then --, then the text,
 // so a title or post that starts with "-" never reads as a flag.
-export function cueArgs(crew, text) {
-  return withCrew(["cue"], crew, ["--", text]);
+export function cueArgs(ensemble, text) {
+  return withEnsemble(["cue"], ensemble, ["--", text]);
 }
-export function taskAddArgs(crew, to, title) {
-  return withCrew(["task", "add"], crew, [...(to ? ["--to", to] : []), "--", title]);
+export function taskAddArgs(ensemble, to, title) {
+  return withEnsemble(["task", "add"], ensemble, [...(to ? ["--to", to] : []), "--", title]);
 }
 // give N NAME, drop N, reopen N.
-export function taskArgs(crew, verb, n, ...rest) {
-  return withCrew(["task", verb], crew, ["--", String(n), ...rest]);
+export function taskArgs(ensemble, verb, n, ...rest) {
+  return withEnsemble(["task", verb], ensemble, ["--", String(n), ...rest]);
 }
-export function leaseBreakArgs(crew, glob) {
-  return withCrew(["lease", "break"], crew, ["--glob", "--", glob]);
+export function leaseBreakArgs(ensemble, glob) {
+  return withEnsemble(["lease", "break"], ensemble, ["--glob", "--", glob]);
 }
-export function addArgs(crew, name, { agent, role, mode }) {
-  return withCrew(["add"], crew, ["--agent", agent, "--role", role, "--mode", mode, "--spawn", "--", name]);
+export function addArgs(ensemble, name, { agent, role, mode }) {
+  return withEnsemble(["add"], ensemble, ["--agent", agent, "--role", role, "--mode", mode, "--spawn", "--", name]);
 }
 
 // Puts --ensemble right after the subcommand words, before any positional argument.
-export function withCrew(words, crew, rest) {
-  return crew ? [...words, "--ensemble", crew, ...rest] : [...words, ...rest];
+export function withEnsemble(words, ensemble, rest) {
+  return ensemble ? [...words, "--ensemble", ensemble, ...rest] : [...words, ...rest];
 }
 
 // One line for a failed baton run; never a stack trace.
@@ -464,34 +464,34 @@ export function validateSnapshot(s) {
   if (s.v !== SNAPSHOT_VERSION) bad.push(`v is ${s.v}`);
   if (typeof s.token !== "string" || !s.token) bad.push("token missing");
   if (typeof s.me !== "string") bad.push("me missing");
-  for (const k of ["crews", "members", "needs_you", "posts", "tasks", "leases"]) if (!Array.isArray(s[k])) bad.push(`${k} is not an array`);
+  for (const k of ["ensembles", "players", "needs_you", "posts", "tasks", "leases"]) if (!Array.isArray(s[k])) bad.push(`${k} is not an array`);
   if (bad.length) return bad;
-  if (s.crew === null) {
-    for (const k of ["members", "posts", "tasks", "leases", "needs_you"]) if (s[k].length) bad.push(`${k} not empty without a crew`);
+  if (s.ensemble === null) {
+    for (const k of ["players", "posts", "tasks", "leases", "needs_you"]) if (s[k].length) bad.push(`${k} not empty without an ensemble`);
     return bad;
   }
-  for (const k of ["id", "title", "lead", "created"]) if (typeof s.crew[k] !== "string") bad.push(`crew.${k} missing`);
-  const names = new Set(s.members.map((m) => m.name));
-  for (const m of s.members) {
+  for (const k of ["id", "title", "conductor", "created"]) if (typeof s.ensemble[k] !== "string") bad.push(`ensemble.${k} missing`);
+  const names = new Set(s.players.map((m) => m.name));
+  for (const m of s.players) {
     if (!(m.status in STATUS)) bad.push(`${m.name}: status ${m.status}`);
     for (const k of ["name", "agent", "role", "mode", "terminal", "kind", "msg"]) if (typeof m[k] !== "string") bad.push(`${m.name}: ${k} not a string`);
     if (m.progress !== null && typeof m.progress !== "number") bad.push(`${m.name}: progress`);
-    if (typeof m.lead !== "boolean") bad.push(`${m.name}: lead`);
+    if (typeof m.conductor !== "boolean") bad.push(`${m.name}: conductor`);
     if (m.task !== null && typeof m.task !== "number") bad.push(`${m.name}: task`);
     if (typeof m.undelivered !== "number" || typeof m.leases !== "number") bad.push(`${m.name}: counts`);
   }
-  const lead = s.members.filter((m) => m.lead).map((m) => m.name);
-  // When you lead, "you" is not a member row (even if `me` names one); otherwise exactly the lead is marked.
-  if (s.crew.lead === "you" || s.crew.lead === s.me) {
-    if (lead.length) bad.push(`${lead.join(", ")} marked lead, but ${s.crew.lead} leads`);
-  } else if (!(lead.length === 1 && lead[0] === s.crew.lead)) bad.push(`lead ${s.crew.lead} not marked`);
+  const conductor = s.players.filter((m) => m.conductor).map((m) => m.name);
+  // When you conduct, "you" is not a player row (even if `me` names one); otherwise exactly the conductor is marked.
+  if (s.ensemble.conductor === "you" || s.ensemble.conductor === s.me) {
+    if (conductor.length) bad.push(`${conductor.join(", ")} marked conductor, but ${s.ensemble.conductor} leads`);
+  } else if (!(conductor.length === 1 && conductor[0] === s.ensemble.conductor)) bad.push(`conductor ${s.ensemble.conductor} not marked`);
   const rank = { blocked: 0, post: 1, idle: 2, error: 3 };
   let last = -1;
   for (const n of s.needs_you) {
     if (!(n.type in rank)) bad.push(`need type ${n.type}`);
     if (rank[n.type] < last) bad.push(`needs_you not sorted at ${needKey(n)}`);
     last = rank[n.type];
-    if (n.type !== "post" && !names.has(n.member)) bad.push(`need for unknown member ${n.member}`);
+    if (n.type !== "post" && !names.has(n.player)) bad.push(`need for unknown player ${n.player}`);
     if (n.since !== undefined && (typeof n.since !== "string" || !Number.isFinite(Date.parse(n.since)))) bad.push(`need ${needKey(n)}: since`);
     if (n.since_ms !== undefined && !(Number.isInteger(n.since_ms) && n.since_ms >= 0)) bad.push(`need ${needKey(n)}: since_ms`);
   }
@@ -507,7 +507,7 @@ export function validateSnapshot(s) {
   if (typeof s.last_seq !== "number") bad.push("last_seq is not a number");
   else if (s.posts.length && s.last_seq < seq) bad.push("last_seq behind posts");
   for (const l of s.leases) {
-    if (typeof l.glob !== "string" || !(names.has(l.member) || l.member === "you") || typeof l.expires !== "string") bad.push(`lease ${l.glob}: fields`);
+    if (typeof l.glob !== "string" || !(names.has(l.player) || l.player === "you") || typeof l.expires !== "string") bad.push(`lease ${l.glob}: fields`);
   }
   for (const t of s.tasks) {
     if (!["open", "claimed", "done"].includes(t.state)) bad.push(`task ${t.id}: state ${t.state}`);
@@ -527,7 +527,7 @@ export function tabLabel(key, snap) {
   const tasks = snap.tasks ?? [];
   const n = {
     cues: snap.last_seq,
-    players: snap.members?.length,
+    players: snap.players?.length,
     tasks: tasks.length ? `${tasks.filter((t) => t.state === "done").length}/${tasks.length}` : null, // done of all
     leases: snap.leases?.length,
   }[key];
@@ -550,8 +550,8 @@ export function needsHead(needs, held = null) {
   return first.reduce((a, b) => (at(b) < at(a) ? b : a));
 }
 
-export function viewKey(hub, crew) {
-  return `maestro.view@${hub ?? ""}/${crew}`;
+export function viewKey(hub, ensemble) {
+  return `maestro.view@${hub ?? ""}/${ensemble}`;
 }
 
 // What a later visit compares against: two views, not the events between them.
@@ -559,8 +559,8 @@ export function viewOf(snap) {
   return {
     seq: snap.last_seq ?? 0,
     tasks: Object.fromEntries((snap.tasks ?? []).map((t) => [t.id, t.state])),
-    leases: (snap.leases ?? []).map((l) => `${l.member} ${l.glob}`),
-    players: Object.fromEntries((snap.members ?? []).map((m) => [m.name, m.status])),
+    leases: (snap.leases ?? []).map((l) => `${l.player} ${l.glob}`),
+    players: Object.fromEntries((snap.players ?? []).map((m) => [m.name, m.status])),
   };
 }
 
@@ -631,7 +631,7 @@ export function olderWindow(have) {
 // The lines a Players card shows under the name: role and agent, task, leases, cues waiting for delivery.
 export function cardFacts(m, snap) {
   const task = m.task ? snap.tasks.find((k) => k.id === m.task) : null;
-  const leases = snap.leases.filter((l) => l.member === m.name).map((l) => l.glob);
+  const leases = snap.leases.filter((l) => l.player === m.name).map((l) => l.glob);
   const n = m.undelivered ?? 0;
   return {
     sub: [m.role, m.agent].filter(Boolean).join(" · "),
@@ -659,12 +659,12 @@ export function screenLines(rows) {
 }
 
 // The Tasks tab's columns. A claimed task whose owner exited or left says so, since nobody works on it.
-export function taskColumns(tasks, members) {
+export function taskColumns(tasks, players) {
   const cols = [["open", "Open"], ["claimed", "In progress"], ["done", "Done"]].map(([key, label]) => ({ key, label, items: [] }));
   for (const task of tasks) {
     const col = cols.find((c) => c.key === task.state);
     if (!col) continue;
-    const m = task.owner && task.owner !== "you" ? members.find((x) => x.name === task.owner) : null;
+    const m = task.owner && task.owner !== "you" ? players.find((x) => x.name === task.owner) : null;
     let stale = null;
     if (task.state === "claimed" && task.owner && task.owner !== "you") {
       if (!m) stale = `${task.owner} left the ensemble`;
@@ -716,26 +716,26 @@ export function unzoomed(size, zoom) {
 }
 
 // Seat centres: you at the front, the conductor behind you, the players behind the conductor.
-export function seatLayout(names, lead, w, h) {
+export function seatLayout(names, conductor, w, h) {
   const at = {};
   const you = { x: w / 2, y: h - SEAT.h / 2 - 8 };
-  const leadY = you.y - SEAT.h - 24;
-  const players = names.filter((n) => n !== lead);
-  if (names.includes(lead)) at[lead] = { x: w / 2, y: leadY };
+  const conductorY = you.y - SEAT.h - 24;
+  const players = names.filter((n) => n !== conductor);
+  if (names.includes(conductor)) at[conductor] = { x: w / 2, y: conductorY };
   at.you = you;
   const top = 40 + SEAT.h / 2; // the caption and the History button sit above the seats
   let spots = null;
   if (seatShape(players.length) === "arc" && players.length) {
-    const rx = (w - SEAT.w) / 2 - 8, ry = leadY - top;
+    const rx = (w - SEAT.w) / 2 - 8, ry = conductorY - top;
     spots = players.map((_, i) => {
       const a = Math.PI + (Math.PI * (i + 1)) / (players.length + 1);
-      return { x: w / 2 + rx * Math.cos(a), y: leadY + ry * Math.sin(a) };
+      return { x: w / 2 + rx * Math.cos(a), y: conductorY + ry * Math.sin(a) };
     });
     if (!apart([...spots, ...Object.values(at)])) spots = null;
   }
   if (!spots) {
     // A roughly 2:1 block in even rows, spread over the room the stage has and centred in it.
-    const n = players.length, bottom = leadY - SEAT.h - GAP;
+    const n = players.length, bottom = conductorY - SEAT.h - GAP;
     const maxCols = Math.max(1, Math.floor((w - GAP) / (SEAT.w + GAP)));
     const maxRows = Math.max(1, Math.floor((bottom - top) / (SEAT.h + 12)) + 1);
     const rows = Math.min(maxRows, Math.ceil(n / Math.min(maxCols, Math.ceil(Math.sqrt(n * 2)))));
@@ -754,8 +754,8 @@ export function seatLayout(names, lead, w, h) {
 
 // What the stage draws as arrows: who is blocked on you, then cues per sender and recipient lately.
 export function stageEdges(snap, { now = Date.now(), minutes = 30, only = null, cap = 12 } = {}) {
-  const edges = snap.needs_you.filter((n) => n.type === "blocked" && n.member)
-    .map((n) => ({ from: n.member, to: "you", count: 0, blocked: true }));
+  const edges = snap.needs_you.filter((n) => n.type === "blocked" && n.player)
+    .map((n) => ({ from: n.player, to: "you", count: 0, blocked: true }));
   const counts = new Map();
   for (const p of snap.posts) {
     if (!(now - Date.parse(p.at) <= minutes * 60000)) continue;
@@ -863,8 +863,8 @@ export function nextCueAfter(posts, t) {
 }
 
 // Seats for a replay: today's players first, then anyone else who sent or got a cue.
-export function historySeats(members, posts) {
-  const names = members.map((m) => m.name);
+export function historySeats(players, posts) {
+  const names = players.map((m) => m.name);
   const seen = new Set(names);
   for (const p of posts) {
     for (const n of [p.from, ...(p.to ?? [])]) {

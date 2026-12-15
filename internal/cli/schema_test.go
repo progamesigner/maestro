@@ -309,19 +309,19 @@ func TestSchemaCheckerCatchesWhatTheSchemaForbids(t *testing.T) {
 		b, _ := json.Marshal(c)
 		return b
 	}
-	member := func(m map[string]any) map[string]any { return m["members"].([]any)[0].(map[string]any) }
+	player := func(m map[string]any) map[string]any { return m["players"].([]any)[0].(map[string]any) }
 	for name, doc := range map[string][]byte{
 		"posts null":            mutate(func(m map[string]any) { m["posts"] = nil }),
-		"v 2":                   mutate(func(m map[string]any) { m["v"] = 2 }),
-		"unknown status":        mutate(func(m map[string]any) { member(m)["status"] = "sleeping" }),
-		"missing key":           mutate(func(m map[string]any) { delete(member(m), "undelivered") }),
-		"extra key":             mutate(func(m map[string]any) { member(m)["mood"] = "fine" }),
-		"fractional task":       mutate(func(m map[string]any) { member(m)["task"] = 1.5 }),
-		"local time":            mutate(func(m map[string]any) { m["crew"].(map[string]any)["created"] = "2026-12-13T10:00:00+08:00" }),
-		"not a time":            mutate(func(m map[string]any) { m["crew"].(map[string]any)["created"] = "yesterday" }),
-		"no ensemble but posts": mutate(func(m map[string]any) { m["crew"] = nil }),
+		"v 1":                   mutate(func(m map[string]any) { m["v"] = 1 }),
+		"unknown status":        mutate(func(m map[string]any) { player(m)["status"] = "sleeping" }),
+		"missing key":           mutate(func(m map[string]any) { delete(player(m), "undelivered") }),
+		"extra key":             mutate(func(m map[string]any) { player(m)["mood"] = "fine" }),
+		"fractional task":       mutate(func(m map[string]any) { player(m)["task"] = 1.5 }),
+		"local time":            mutate(func(m map[string]any) { m["ensemble"].(map[string]any)["created"] = "2026-12-13T10:00:00+08:00" }),
+		"not a time":            mutate(func(m map[string]any) { m["ensemble"].(map[string]any)["created"] = "yesterday" }),
+		"no ensemble but posts": mutate(func(m map[string]any) { m["ensemble"] = nil }),
 		"need of no type":       mutate(func(m map[string]any) { m["needs_you"] = []any{map[string]any{"type": "lunch"}} }),
-		"blocked need lacks":    mutate(func(m map[string]any) { m["needs_you"] = []any{map[string]any{"type": "blocked", "member": "qa"}} }),
+		"blocked need lacks":    mutate(func(m map[string]any) { m["needs_you"] = []any{map[string]any{"type": "blocked", "player": "qa"}} }),
 	} {
 		if bad := s.check("#", doc); len(bad) == 0 {
 			t.Errorf("%s passed", name)

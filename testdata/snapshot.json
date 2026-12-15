@@ -1,23 +1,23 @@
 {
-  "v": 1,
-  "token": "8470a9b83688e9fe",
+  "v": 2,
+  "token": "5b1b2b48e5ccd97a",
   "me": "you",
-  "crews": [
+  "ensembles": [
     {
       "id": "6e6ceb",
       "title": "Checkout revamp"
     }
   ],
-  "crew": {
+  "ensemble": {
     "id": "6e6ceb",
     "title": "Checkout revamp",
     "goal": "Ship the new cart behind a flag",
-    "lead": "pm",
+    "conductor": "pm",
     "created": "2026-12-13T10:00:00Z",
     "repo": "",
     "max_players": 4
   },
-  "members": [
+  "players": [
     {
       "name": "design",
       "agent": "pi",
@@ -28,7 +28,7 @@
       "kind": "",
       "msg": "",
       "progress": null,
-      "lead": false,
+      "conductor": false,
       "task": null,
       "undelivered": 0,
       "leases": 0,
@@ -44,7 +44,7 @@
       "kind": "",
       "msg": "",
       "progress": null,
-      "lead": false,
+      "conductor": false,
       "task": null,
       "undelivered": 1,
       "leases": 1,
@@ -53,14 +53,14 @@
     {
       "name": "pm",
       "agent": "claude",
-      "role": "lead",
+      "role": "conductor",
       "mode": "shared",
       "terminal": "t1",
       "status": "working",
       "kind": "",
       "msg": "planning tasks",
       "progress": 40,
-      "lead": true,
+      "conductor": true,
       "task": 1,
       "undelivered": 1,
       "leases": 0,
@@ -76,7 +76,7 @@
       "kind": "permission",
       "msg": "run npm test",
       "progress": null,
-      "lead": false,
+      "conductor": false,
       "task": 4,
       "undelivered": 1,
       "leases": 0,
@@ -86,7 +86,7 @@
   "needs_you": [
     {
       "type": "blocked",
-      "member": "qa",
+      "player": "qa",
       "kind": "permission",
       "msg": "run npm test",
       "since_ms": 1797158580000
@@ -100,13 +100,13 @@
     },
     {
       "type": "idle",
-      "member": "design",
+      "player": "design",
       "since": "2026-12-13T10:30:00Z",
       "since_ms": 1797157800000
     },
     {
       "type": "error",
-      "member": "engineer",
+      "player": "engineer",
       "msg": "exited",
       "since_ms": 0
     }
@@ -210,7 +210,7 @@
   "leases": [
     {
       "glob": "src/ui/**",
-      "member": "engineer",
+      "player": "engineer",
       "expires": "2026-12-13T11:00:00Z"
     }
   ]

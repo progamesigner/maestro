@@ -2,11 +2,11 @@
 """A stand-in for baton while developing the panel: serves fixture snapshots and accepts actions.
 
   fake-baton use busy|empty|needs|longpost|overflow   switch the fixture (times move to now)
-  fake-baton fail core|missing-crew|off               make snapshot fail like baton would
+  fake-baton fail core|missing-ensemble|off               make snapshot fail like baton would
   fake-baton fail no-give                             answer task give like a baton without it
-  (doctor answers from the fail mode: core and missing-crew each fail one check)
+  (doctor answers from the fail mode: core and missing-ensemble each fail one check)
   fake-baton log                                      the actions the panel ran
-  fake-baton say FROM "@you text"                     a member posts (a post to you becomes a need)
+  fake-baton say FROM "@you text"                     a player posts (a post to you becomes a need)
 
 Everything else follows the panel contract in docs/panel.md. State lives in $FAKE_BATON_STATE,
 else dev/.state next to this script.
@@ -97,11 +97,11 @@ def use(name):
     save(s)
 
 
-def member(s, name):
-    for m in s["members"]:
+def player(s, name):
+    for m in s["players"]:
         if m["name"] == name:
             return m
-    sys.exit(f"baton: no member {name} in crew {s['crew']['id'] if s['crew'] else '-'}")
+    sys.exit(f"baton: no player {name} in ensemble {s['ensemble']['id'] if s['ensemble'] else '-'}")
 
 
 def drop_needs(s, keep):
@@ -113,12 +113,12 @@ def cue(s, text, sender=None, say=True):
     if not to:
         sys.exit('baton: name someone: baton cue "@name text", or @all')
     if "all" in to:
-        to = [m["name"] for m in s["members"]]
+        to = [m["name"] for m in s["players"]]
     seq = s["last_seq"] + 1
     s["posts"].append({"seq": seq, "from": sender or s["me"], "to": to, "text": text, "att": "", "size": 0, "at": iso(now())})
     s["posts"] = s["posts"][-100:]
     s["last_seq"] = seq
-    for m in s["members"]:
+    for m in s["players"]:
         if m["name"] in to and m["status"] not in ("idle", "done"):
             m["undelivered"] += 1
     if sender:
@@ -129,7 +129,7 @@ def cue(s, text, sender=None, say=True):
             rank = {"blocked": 0, "post": 1, "idle": 2, "error": 3}
             s["needs_you"].sort(key=lambda n: rank[n["type"]])
     else:
-        drop_needs(s, lambda n: n["type"] != "post" and not (n["type"] == "idle" and n["member"] in to))
+        drop_needs(s, lambda n: n["type"] != "post" and not (n["type"] == "idle" and n["player"] in to))
     if say:
         print(f"posted #{seq}")
 
@@ -168,14 +168,14 @@ def main(argv):
         if mode == "core":
             print("baton: cannot reach herdr-core: hc connect: connection refused", file=sys.stderr)
             return 1
-        if mode == "missing-crew":
-            print("baton: no crew 9f9f9f", file=sys.stderr)
+        if mode == "missing-ensemble":
+            print("baton: no ensemble 9f9f9f", file=sys.stderr)
             return 1
         s = load()
-        want = flags.get("ensemble") or flags.get("crew")
-        if want and s["crew"] and want != s["crew"]["id"]:
+        want = flags.get("ensemble") or flags.get("ensemble")
+        if want and s["ensemble"] and want != s["ensemble"]["id"]:
             for name in sorted(os.listdir(FIXTURES)):
-                if json.loads(fixture_text(name[:-5])).get("crew", {}) and json.loads(fixture_text(name[:-5]))["crew"]["id"] == want:
+                if json.loads(fixture_text(name[:-5])).get("ensemble", {}) and json.loads(fixture_text(name[:-5]))["ensemble"]["id"] == want:
                     use(name[:-5])
                     s = load()
                     break
@@ -205,10 +205,10 @@ def main(argv):
                            "fix": "hc server start"})
         else:
             checks.append({"name": "core", "state": "ok", "detail": "herdr-core answers", "fix": ""})
-        if mode == "missing-crew":
-            checks.append({"name": "crew", "state": "fail", "detail": "no crew 9f9f9f on this core",
+        if mode == "missing-ensemble":
+            checks.append({"name": "ensemble", "state": "fail", "detail": "no ensemble 9f9f9f on this core",
                            "fix": "baton status, then baton init --title T"})
-        checks.append({"name": "courier", "state": "warn", "detail": "no courier runs for the crew",
+        checks.append({"name": "courier", "state": "warn", "detail": "no courier runs for the ensemble",
                        "fix": "hc run --bg --name maestro-courier baton courier"})
         if "json" in flags:
             json.dump({"checks": checks}, sys.stdout)
@@ -224,54 +224,54 @@ def main(argv):
         return 2
     if cmd == "init":
         cid = os.urandom(3).hex()
-        s.update(crew={"id": cid, "title": flags.get("title", "Crew"), "goal": flags.get("goal", ""), "lead": s["me"], "created": iso(now()),
+        s.update(ensemble={"id": cid, "title": flags.get("title", "Ensemble"), "goal": flags.get("goal", ""), "conductor": s["me"], "created": iso(now()),
                        "repo": flags.get("cwd", ""), "max_players": 4},
-                 members=[], needs_you=[], posts=[], last_seq=0, tasks=[], leases=[])
-        s["crews"] = [{"id": cid, "title": s["crew"]["title"]}] + s["crews"]
+                 players=[], needs_you=[], posts=[], last_seq=0, tasks=[], leases=[])
+        s["ensembles"] = [{"id": cid, "title": s["ensemble"]["title"]}] + s["ensembles"]
         conductor = flags.get("conductor")
         if conductor:
             if not flags.get("goal"):
                 print("baton: --conductor needs --goal (the conductor's first post carries it)", file=sys.stderr)
                 return 1
-            s["members"].append({"name": "conductor", "agent": conductor, "role": "conductor", "mode": "shared",
+            s["players"].append({"name": "conductor", "agent": conductor, "role": "conductor", "mode": "shared",
                                  "terminal": "t90", "status": "idle", "kind": "", "msg": "", "progress": None,
-                                 "lead": True, "task": None, "undelivered": 0, "leases": 0, "starting_ms": None})
-            s["crew"]["lead"] = "conductor"
+                                 "conductor": True, "task": None, "undelivered": 0, "leases": 0, "starting_ms": None})
+            s["ensemble"]["conductor"] = "conductor"
             cue(s, f"@conductor You conduct this ensemble. Goal: {flags['goal']}", say="json" not in flags)  # --json: one object
         if "json" in flags:
-            ms = [{k: m[k] for k in ("name", "agent", "role", "mode", "terminal")} for m in s["members"]]
-            print(json.dumps({"crew": cid, "title": s["crew"]["title"], "lead": s["crew"]["lead"], "members": ms, "courier": "t99"}))
+            ms = [{k: m[k] for k in ("name", "agent", "role", "mode", "terminal")} for m in s["players"]]
+            print(json.dumps({"ensemble": cid, "title": s["ensemble"]["title"], "conductor": s["ensemble"]["conductor"], "players": ms, "courier": "t99"}))
         else:
-            print(f"Ensemble {cid} ({s['crew']['title']}) started, conducted by {s['crew']['lead']}.")
-    elif s["crew"] is None:
-        print("baton: no crew is open; start one with baton init", file=sys.stderr)
+            print(f"Ensemble {cid} ({s['ensemble']['title']}) started, conducted by {s['ensemble']['conductor']}.")
+    elif s["ensemble"] is None:
+        print("baton: no ensemble is open; start one with baton init", file=sys.stderr)
         return 1
     elif cmd in ("cue", "tutti"):
         text = " ".join(pos)
         cue(s, text if cmd == "cue" else "@all " + text)
     elif cmd == "peek":
-        m = member(s, pos[0])
+        m = player(s, pos[0])
         if not m["terminal"]:  # as baton peek
             print(f"baton: {m['name']} has no terminal", file=sys.stderr)
             return 1
-        if m["status"] == "gone":  # as baton peek: a gone member has no screen to show
+        if m["status"] == "gone":  # as baton peek: a gone player has no screen to show
             print(f"baton: {m['name']} is gone ({m['terminal']} ended); start it again with baton revive {m['name']}", file=sys.stderr)
             return 1
         n = int(flags.get("lines", 40))
         lines = [f"\x1b[1m{m['agent']}\x1b[0m · {m['name']} ({m['terminal']})", "",
                  f"> {m['msg'] or m['status'] or 'ready'}", f"  step {int(time.time()) % 97}: reading src/cart/reducer.ts",
                  "  ✓ 12 tests passed", "\x1b]0;title\x07$ "]
-        print(json.dumps({"member": m["name"], "terminal": m["terminal"], "status": m["status"], "lines": lines[-n:]}))
+        print(json.dumps({"player": m["name"], "terminal": m["terminal"], "status": m["status"], "lines": lines[-n:]}))
         return 0
     elif cmd == "say":
         cue(s, " ".join(pos[1:]), sender=pos[0])
     elif cmd == "close":
-        cid, title = s["crew"]["id"], s["crew"]["title"]
-        s["crews"] = [c for c in s["crews"] if c["id"] != cid]
-        s.update(crew=None, members=[], needs_you=[], posts=[], last_seq=0, tasks=[], leases=[])
-        print(f"Crew {cid} ({title}) is closed.")
+        cid, title = s["ensemble"]["id"], s["ensemble"]["title"]
+        s["ensembles"] = [c for c in s["ensembles"] if c["id"] != cid]
+        s.update(ensemble=None, players=[], needs_you=[], posts=[], last_seq=0, tasks=[], leases=[])
+        print(f"Ensemble {cid} ({title}) is closed.")
         if "cleanup" in flags:
-            print("Stopped courier t99.\nWorktrees members used; remove each once its work is merged or saved:")
+            print("Stopped courier t99.\nWorktrees players used; remove each once its work is merged or saved:")
             print("  git worktree remove .worktrees/engineer")
         print("Left running: pm (t2), engineer (t3). Stop them yourself once their work is saved.")
     elif cmd == "task" and pos and pos[0] == "give" and os.path.exists(FAIL) and open(FAIL).read().strip() == "no-give":
@@ -283,35 +283,35 @@ def main(argv):
         if not t or t["state"] != "open":
             print(f"baton: task {tid} is not open", file=sys.stderr)
             return 1
-        member(s, name)
+        player(s, name)
         t.update(owner=name, state="claimed", updated=iso(now()))
-        member(s, name)["task"] = tid
-        drop_needs(s, lambda n: not (n["type"] == "idle" and n["member"] == name))
+        player(s, name)["task"] = tid
+        drop_needs(s, lambda n: not (n["type"] == "idle" and n["player"] == name))
         cue(s, f"@{name} task #{tid}: {t['title']}")
     elif cmd == "pass":
         name = pos[0]
         if name != s["me"]:
-            member(s, name)
-        s["crew"]["lead"] = name
-        for m in s["members"]:
-            m["lead"] = m["name"] == name
+            player(s, name)
+        s["ensemble"]["conductor"] = name
+        for m in s["players"]:
+            m["conductor"] = m["name"] == name
     elif cmd == "kill":
-        m = member(s, pos[0])
+        m = player(s, pos[0])
         m["status"] = "gone"
-        drop_needs(s, lambda n: n.get("member") != m["name"])
-        s["needs_you"].append({"type": "error", "member": m["name"], "msg": "terminal ended", "since_ms": 0})
+        drop_needs(s, lambda n: n.get("player") != m["name"])
+        s["needs_you"].append({"type": "error", "player": m["name"], "msg": "terminal ended", "since_ms": 0})
     elif cmd == "revive":
-        m = member(s, pos[0])
+        m = player(s, pos[0])
         m.update(status="idle", kind="", msg="")
-        drop_needs(s, lambda n: n.get("member") != m["name"])
+        drop_needs(s, lambda n: n.get("player") != m["name"])
     elif cmd == "add":
         name = pos[0]
-        if any(m["name"] == name for m in s["members"]):
+        if any(m["name"] == name for m in s["players"]):
             print(f"baton: {name} is already in the ensemble", file=sys.stderr)
             return 1
-        s["members"].append({"name": name, "agent": flags.get("agent", "claude"), "role": flags.get("role", name),
-                             "mode": flags.get("mode", "shared"), "terminal": "t9%d" % len(s["members"]), "status": "idle",
-                             "kind": "", "msg": "", "progress": None, "lead": False, "task": None, "undelivered": 0, "leases": 0,
+        s["players"].append({"name": name, "agent": flags.get("agent", "claude"), "role": flags.get("role", name),
+                             "mode": flags.get("mode", "shared"), "terminal": "t9%d" % len(s["players"]), "status": "idle",
+                             "kind": "", "msg": "", "progress": None, "conductor": False, "task": None, "undelivered": 0, "leases": 0,
                              "starting_ms": None})
     elif cmd == "task" and pos and pos[0] == "add":
         tid = max([t["id"] for t in s["tasks"]] + [0]) + 1
@@ -319,8 +319,8 @@ def main(argv):
         s["tasks"].append({"id": tid, "title": " ".join(pos[1:]), "owner": owner, "state": "claimed" if owner else "open",
                            "note": "", "created": iso(now()), "updated": iso(now())})
         if owner:
-            member(s, owner)["task"] = tid
-            drop_needs(s, lambda n: not (n["type"] == "idle" and n["member"] == owner))
+            player(s, owner)["task"] = tid
+            drop_needs(s, lambda n: not (n["type"] == "idle" and n["player"] == owner))
         print(f"task {tid}")
     elif cmd == "read":
         seq = int(pos[0])
@@ -332,7 +332,7 @@ def main(argv):
         print(f"#{seq} from {p['from']} to {', '.join(p['to'])}\n\n{body}")
         return 0
     elif cmd == "diff":
-        member(s, pos[0])
+        player(s, pos[0])
         print(" src/cart/reducer.ts       | 84 ++++++++++++++------\n src/cart/reducer.test.ts  | 41 ++++++++++\n src/cart/flags.ts         |  6 +-\n src/cart/components/checkout/summary/PromotionCodeBreakdownRow.stories.tsx | 27 +++++++++++++++\n 4 files changed, 139 insertions(+), 19 deletions(-)")
         return 0
     else:

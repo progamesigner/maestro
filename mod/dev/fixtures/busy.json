@@ -1,8 +1,8 @@
 {
-  "v": 1,
+  "v": 2,
   "token": "b0000000000000b1",
   "me": "you",
-  "crews": [
+  "ensembles": [
     {
       "id": "6e6ceb",
       "title": "Checkout revamp"
@@ -12,27 +12,27 @@
       "title": "Search latency"
     }
   ],
-  "crew": {
+  "ensemble": {
     "id": "6e6ceb",
     "title": "Checkout revamp",
     "goal": "Ship the new cart behind a flag",
-    "lead": "pm",
+    "conductor": "pm",
     "created": "2026-12-13T10:00:00Z",
     "repo": "",
     "max_players": 8
   },
-  "members": [
+  "players": [
     {
       "name": "pm",
       "agent": "claude",
-      "role": "lead",
+      "role": "conductor",
       "mode": "shared",
       "terminal": "t1",
       "status": "working",
       "kind": "",
       "msg": "planning tasks",
       "progress": null,
-      "lead": true,
+      "conductor": true,
       "task": 1,
       "undelivered": 0,
       "leases": 0,
@@ -48,7 +48,7 @@
       "kind": "",
       "msg": "cart reducer",
       "progress": 40,
-      "lead": false,
+      "conductor": false,
       "task": 2,
       "undelivered": 0,
       "leases": 1,
@@ -64,7 +64,7 @@
       "kind": "permission",
       "msg": "run npm test",
       "progress": null,
-      "lead": false,
+      "conductor": false,
       "task": 4,
       "undelivered": 1,
       "leases": 0,
@@ -80,7 +80,7 @@
       "kind": "",
       "msg": "",
       "progress": null,
-      "lead": false,
+      "conductor": false,
       "task": null,
       "undelivered": 0,
       "leases": 0,
@@ -96,7 +96,7 @@
       "kind": "",
       "msg": "reviewed #12",
       "progress": null,
-      "lead": false,
+      "conductor": false,
       "task": null,
       "undelivered": 0,
       "leases": 0,
@@ -112,7 +112,7 @@
       "kind": "",
       "msg": "API key rejected",
       "progress": null,
-      "lead": false,
+      "conductor": false,
       "task": null,
       "undelivered": 0,
       "leases": 0,
@@ -128,7 +128,7 @@
       "kind": "",
       "msg": "",
       "progress": null,
-      "lead": false,
+      "conductor": false,
       "task": null,
       "undelivered": 2,
       "leases": 0,
@@ -144,7 +144,7 @@
       "kind": "",
       "msg": "",
       "progress": null,
-      "lead": false,
+      "conductor": false,
       "task": null,
       "undelivered": 0,
       "leases": 0,
@@ -154,7 +154,7 @@
   "needs_you": [
     {
       "type": "blocked",
-      "member": "qa",
+      "player": "qa",
       "kind": "permission",
       "msg": "run npm test",
       "since_ms": 1797157800000
@@ -168,19 +168,19 @@
     },
     {
       "type": "idle",
-      "member": "design",
+      "player": "design",
       "since": "2026-12-13T10:32:00Z",
       "since_ms": 1797157920000
     },
     {
       "type": "error",
-      "member": "docs",
+      "player": "docs",
       "msg": "API key rejected",
       "since_ms": 1797159060000
     },
     {
       "type": "error",
-      "member": "ops",
+      "player": "ops",
       "msg": "exited",
       "since_ms": 1797159480000
     }
@@ -350,12 +350,12 @@
   "leases": [
     {
       "glob": "src/cart/**",
-      "member": "engineer",
+      "player": "engineer",
       "expires": "2026-12-13T11:20:00Z"
     },
     {
       "glob": "docs/cart.md",
-      "member": "pm",
+      "player": "pm",
       "expires": "2026-12-13T11:10:00Z"
     }
   ]

@@ -23,26 +23,26 @@ test("baton's own testdata/snapshot.json follows docs/panel.md", (t) => {
 
 test("the fixtures cover what the panel must draw", () => {
   const all = readdirSync(fixtures).map((f) => load(join(fixtures, f)));
-  assert.ok(all.some((s) => s.crew === null), "no crew");
-  const statuses = new Set(all.flatMap((s) => s.members.map((m) => m.status)));
+  assert.ok(all.some((s) => s.ensemble === null), "no ensemble");
+  const statuses = new Set(all.flatMap((s) => s.players.map((m) => m.status)));
   for (const s of ["working", "blocked", "done", "idle", "error", "gone", "starting", ""]) assert.ok(statuses.has(s), `status ${JSON.stringify(s)}`);
   assert.ok(all.some((s) => s.posts.some((p) => p.att && p.size > 600)), "a long post");
   assert.ok(all.some((s) => new Set(s.needs_you.map((n) => n.type)).size >= 3), "three needs-you kinds");
-  assert.ok(all.some((s) => s.members.length >= 12), "overflow");
-  assert.ok(all.some((s) => s.crews.length > 1), "several crews");
+  assert.ok(all.some((s) => s.players.length >= 12), "overflow");
+  assert.ok(all.some((s) => s.ensembles.length > 1), "several ensembles");
 });
 
 test("the validator catches what the contract forbids", () => {
   const s = load(join(fixtures, "busy.json"));
   assert.ok(validateSnapshot({ ...s, posts: null }).length);
   assert.ok(validateSnapshot({ ...s, needs_you: [...s.needs_you].reverse() }).length);
-  assert.ok(validateSnapshot({ ...s, members: [{ ...s.members[0], status: "sleeping" }, ...s.members.slice(1)] }).length);
+  assert.ok(validateSnapshot({ ...s, players: [{ ...s.players[0], status: "sleeping" }, ...s.players.slice(1)] }).length);
 });
 
-test("the validator takes a crew you lead while baton runs as a member", () => {
+test("the validator takes an ensemble you conduct while baton runs as a player", () => {
   const s = load(join(fixtures, "longpost.json"));
-  assert.equal(s.crew.lead, "you");
-  assert.deepEqual(validateSnapshot({ ...s, me: s.members[0].name }), []);
+  assert.equal(s.ensemble.conductor, "you");
+  assert.deepEqual(validateSnapshot({ ...s, me: s.players[0].name }), []);
 });
 
 test("the validator checks task states and notes, last_seq and leases", () => {
@@ -56,8 +56,8 @@ test("the validator checks task states and notes, last_seq and leases", () => {
   assert.ok(validateSnapshot({ ...s, needs_you: [{ ...s.needs_you[0], since_ms: "soon" }, ...s.needs_you.slice(1)] }).length);
   assert.ok(validateSnapshot({ ...s, posts: [{ ...s.posts[0], via: 7 }, ...s.posts.slice(1)] }).length, "via must be text");
   assert.deepEqual(validateSnapshot({ ...s, posts: [{ ...s.posts[0], via: "t7" }, ...s.posts.slice(1)] }), [], "via is optional text");
-  assert.deepEqual(validateSnapshot({ ...s, leases: [...s.leases, { glob: "docs/**", member: "you", expires: "2026-12-13T11:00:00Z" }] }), []);
-  assert.ok(validateSnapshot({ ...s, leases: [{ glob: "x", member: "nobody", expires: "2026-12-13T11:00:00Z" }] }).length);
+  assert.deepEqual(validateSnapshot({ ...s, leases: [...s.leases, { glob: "docs/**", player: "you", expires: "2026-12-13T11:00:00Z" }] }), []);
+  assert.ok(validateSnapshot({ ...s, leases: [{ glob: "x", player: "nobody", expires: "2026-12-13T11:00:00Z" }] }).length);
 });
 
 test("a hostile snapshot stays a valid snapshot and comes out as plain one-line text", () => {
@@ -72,6 +72,6 @@ test("a hostile snapshot stays a valid snapshot and comes out as plain one-line 
     assert.ok(!/[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/.test(v), `${k}: ${JSON.stringify(v)}`);
     if (k !== "text" && k !== "goal") assert.ok(!v.includes("\n"), `${k} is one line`);
   }
-  assert.equal(s.members.length, raw.members.length);
-  assert.match(s.members[1].msg, /^<script>alert\(1\)<\/script>/, "markup stays as literal text");
+  assert.equal(s.players.length, raw.players.length);
+  assert.match(s.players[1].msg, /^<script>alert\(1\)<\/script>/, "markup stays as literal text");
 });

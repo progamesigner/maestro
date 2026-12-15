@@ -5,12 +5,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/progamesigner/maestro/internal/crew"
+	"github.com/progamesigner/maestro/internal/ensemble"
 )
 
 func TestLimitIsThePersonsCall(t *testing.T) {
 	h := newHarness(t)
-	h.crew() // pm and engineer
+	h.ensemble() // pm and engineer
 	if out := h.ok("limit"); !strings.Contains(out, "has 2 of 4 players") {
 		t.Fatalf("limit said %q", out)
 	}
@@ -37,7 +37,7 @@ func (h *harness) roomFor(n string) {
 func TestAFullEnsembleStartsNothing(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
-	h.crew()
+	h.ensemble()
 	h.roomFor("2")
 	h.fails("The ensemble has 2 of 2 players. Ask @you to run: baton limit 3", "add", "dev", "--agent", "codex", "--spawn")
 	if len(h.core.Runs) != 0 {
@@ -48,7 +48,7 @@ func TestAFullEnsembleStartsNothing(t *testing.T) {
 func TestAFailedStartFreesItsSeat(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
-	h.crew()
+	h.ensemble()
 	h.roomFor("3")
 	h.fails("is not in a git repository", "add", "dev", "--agent", "codex", "--spawn", "--mode", "worktree")
 	h.ok("add", "dev", "--agent", "codex", "--spawn")
@@ -57,18 +57,18 @@ func TestAFailedStartFreesItsSeat(t *testing.T) {
 func TestASpawnedAgentGetsTheNewNames(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
-	id := h.crew()
+	id := h.ensemble()
 	h.ok("add", "dev", "--agent", "codex", "--spawn")
 	env := h.core.Runs[len(h.core.Runs)-1].Spec.Env
-	if env["MAESTRO_ENSEMBLE"] != id || env["MAESTRO_PLAYER"] != "dev" || env["MAESTRO_CREW"] != "" || env["MAESTRO_MEMBER"] != "" {
+	if env["MAESTRO_ENSEMBLE"] != id || env["MAESTRO_PLAYER"] != "dev" || len(env) != 2 {
 		t.Fatalf("env = %v", env)
 	}
 }
 
 func TestAStartingPlayerCannotBeRevived(t *testing.T) {
 	h := newHarness(t)
-	id := h.crew()
-	if _, err := (&crew.Store{Core: h.core}).Reserve(t.Context(), id, crew.Member{Name: "dev", Agent: "codex"}); err != nil {
+	id := h.ensemble()
+	if _, err := (&ensemble.Store{Core: h.core}).Reserve(t.Context(), id, ensemble.Player{Name: "dev", Agent: "codex"}); err != nil {
 		t.Fatal(err)
 	}
 	h.env["HC_TERMINAL_ID"] = ""
@@ -77,8 +77,8 @@ func TestAStartingPlayerCannotBeRevived(t *testing.T) {
 
 func TestStatusShowsAStartingPlayer(t *testing.T) {
 	h := newHarness(t)
-	id := h.crew()
-	if _, err := (&crew.Store{Core: h.core}).Reserve(t.Context(), id, crew.Member{Name: "dev", Agent: "codex"}); err != nil {
+	id := h.ensemble()
+	if _, err := (&ensemble.Store{Core: h.core}).Reserve(t.Context(), id, ensemble.Player{Name: "dev", Agent: "codex"}); err != nil {
 		t.Fatal(err)
 	}
 	if out := h.ok("status"); !regexp.MustCompile(`(?m)^  dev +codex .* - +starting `).MatchString(out) {

@@ -6,11 +6,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/progamesigner/maestro/internal/crew"
+	"github.com/progamesigner/maestro/internal/ensemble"
 	"github.com/progamesigner/maestro/internal/hc"
 )
-
-func init() { commands["close"] = (*runner).close }
 
 func (r *runner) close(args []string) error {
 	fs, id := r.flags("close")
@@ -27,9 +25,9 @@ func (r *runner) close(args []string) error {
 	if *yes && !*stop {
 		return errors.New("--yes goes with --stop")
 	}
-	c, err := r.crew(*id)
-	if errors.Is(err, crew.ErrNoCrew) && *id == "" && (*cleanup || *stop) {
-		// Cleaning up after a plain close: the crew is closed already, so take the last one closed here.
+	c, err := r.ensemble(*id)
+	if errors.Is(err, ensemble.ErrNoEnsemble) && *id == "" && (*cleanup || *stop) {
+		// Cleaning up after a plain close: the ensemble is closed already, so take the last one closed here.
 		var here bool
 		c, here, err = r.st.LastClosed(r.ctx, r.terminalID())
 		if err == nil && !here && *stop {
@@ -44,43 +42,43 @@ func (r *runner) close(args []string) error {
 	if err != nil {
 		return err
 	}
-	if me != c.Lead && me != crew.You {
-		return fmt.Errorf("only the conductor (%s) or you can close the ensemble", crew.Flat(c.Lead))
+	if me != c.Conductor && me != ensemble.You {
+		return fmt.Errorf("only the conductor (%s) or you can close the ensemble", ensemble.Flat(c.Conductor))
 	}
 
-	members := map[string]bool{}
-	var started, others []*crew.Member // running terminals baton started for this crew, and those it did not
-	var moved []string                 // terminals now in another crew: never stopped, never offered to kill
-	for _, n := range c.MemberNames() {
-		m := c.Members[n]
+	players := map[string]bool{}
+	var started, others []*ensemble.Player // running terminals baton started for this ensemble, and those it did not
+	var moved []string                     // terminals now in another ensemble: never stopped, never offered to kill
+	for _, n := range c.PlayerNames() {
+		m := c.Players[n]
 		if m.Terminal == "" {
 			continue
 		}
-		members[m.Terminal] = true
-		if !crew.Running(r.ctx, r.core, m) {
+		players[m.Terminal] = true
+		if !ensemble.Running(r.ctx, r.core, m) {
 			continue
 		}
-		ours, owner := crew.Ours(r.ctx, r.core, c.ID, m)
+		ours, owner := ensemble.Ours(r.ctx, r.core, c.ID, m)
 		switch {
 		case owner != "":
-			moved = append(moved, crew.Flat(fmt.Sprintf("%s (%s, now in ensemble %s)", m.Name, m.Terminal, owner)))
+			moved = append(moved, ensemble.Flat(fmt.Sprintf("%s (%s, now in ensemble %s)", m.Name, m.Terminal, owner)))
 		case *stop && ours:
 			started = append(started, m)
 		default:
 			others = append(others, m)
 		}
 	}
-	// This terminal goes last, so a lead closing from its own terminal still prints what it did.
+	// This terminal goes last, so a conductor closing from its own terminal still prints what it did.
 	here := r.terminalID()
-	slices.SortStableFunc(started, func(a, b *crew.Member) int { return cmpBool(a.Terminal == here, b.Terminal == here) })
+	slices.SortStableFunc(started, func(a, b *ensemble.Player) int { return cmpBool(a.Terminal == here, b.Terminal == here) })
 	if len(started) > 0 && !*yes {
-		question := fmt.Sprintf("Stop %s in ensemble %s (%s)? Their folders and uncommitted work stay.", listMembers(started), c.ID, crew.Flat(c.Title))
+		question := fmt.Sprintf("Stop %s in ensemble %s (%s)? Their folders and uncommitted work stay.", listPlayers(started), c.ID, ensemble.Flat(c.Title))
 		ok, err := false, errNoPrompt
-		if me == crew.You {
-			ok, err = r.confirm(question) // members are agents: a prompt could hang one, so they must say --yes
+		if me == ensemble.You {
+			ok, err = r.confirm(question) // players are agents: a prompt could hang one, so they must say --yes
 		}
 		if err != nil {
-			return fmt.Errorf("--stop ends %s; nobody can answer a prompt here, so run it again with --yes", listMembers(started))
+			return fmt.Errorf("--stop ends %s; nobody can answer a prompt here, so run it again with --yes", listPlayers(started))
 		}
 		if !ok {
 			return errors.New("nothing was stopped or closed")
@@ -90,7 +88,7 @@ func (r *runner) close(args []string) error {
 	var couriers []hc.Terminal
 	if *cleanup || *stop {
 		// Listed before the close: a courier that reads the close ends itself and would no longer be live.
-		if couriers, err = crew.Couriers(r.ctx, r.core, c.ID); err != nil {
+		if couriers, err = ensemble.Couriers(r.ctx, r.core, c.ID); err != nil {
 			return fmt.Errorf("list couriers: %w", err)
 		}
 	}
@@ -99,9 +97,9 @@ func (r *runner) close(args []string) error {
 		return err
 	}
 	if wasClosed {
-		fmt.Fprintf(r.Stdout, "Ensemble %s (%s) was already closed.\n", c.ID, crew.Flat(c.Title))
+		fmt.Fprintf(r.Stdout, "Ensemble %s (%s) was already closed.\n", c.ID, ensemble.Flat(c.Title))
 	} else {
-		fmt.Fprintf(r.Stdout, "Ensemble %s (%s) is closed.\n", c.ID, crew.Flat(c.Title))
+		fmt.Fprintf(r.Stdout, "Ensemble %s (%s) is closed.\n", c.ID, ensemble.Flat(c.Title))
 	}
 	if *cleanup || *stop {
 		var worktrees []string
@@ -109,8 +107,8 @@ func (r *runner) close(args []string) error {
 			worktrees = r.worktreeRemovals(c) // before --stop ends the terminals that say where they ran
 		}
 		for _, t := range couriers {
-			if members[t.Address] {
-				continue // never kill a member's agent, whatever its labels say
+			if players[t.Address] {
+				continue // never kill a player's agent, whatever its labels say
 			}
 			if err := r.core.Kill(r.ctx, t.Address); err != nil && !r.finished(t.Address) {
 				fmt.Fprintf(r.Stderr, "baton: could not stop courier %s: %v\n", t.Address, err)
@@ -121,7 +119,7 @@ func (r *runner) close(args []string) error {
 		if len(worktrees) > 0 {
 			fmt.Fprintln(r.Stdout, "Worktrees players used; remove each once its work is merged or saved:")
 			for _, cmd := range worktrees {
-				fmt.Fprintln(r.Stdout, "  "+crew.Flat(cmd))
+				fmt.Fprintln(r.Stdout, "  "+ensemble.Flat(cmd))
 			}
 		}
 	}
@@ -137,17 +135,17 @@ func (r *runner) close(args []string) error {
 		for _, m := range others {
 			kills = append(kills, "hc kill "+m.Terminal)
 		}
-		fmt.Fprintf(r.Stdout, "%s: %s. Stop %s once their work is saved: %s\n", what, listMembers(others), who, strings.Join(kills, "; "))
+		fmt.Fprintf(r.Stdout, "%s: %s. Stop %s once their work is saved: %s\n", what, listPlayers(others), who, strings.Join(kills, "; "))
 	}
 	for _, m := range started {
 		if m.Terminal == here {
-			fmt.Fprintf(r.Stdout, "Stopping %s, this terminal, last.\n", listMembers([]*crew.Member{m}))
+			fmt.Fprintf(r.Stdout, "Stopping %s, this terminal, last.\n", listPlayers([]*ensemble.Player{m}))
 		}
 		if err := r.core.Kill(r.ctx, m.Terminal); err != nil {
-			fmt.Fprintf(r.Stderr, "baton: could not stop %s: %s\n", listMembers([]*crew.Member{m}), crew.Flat(err.Error()))
+			fmt.Fprintf(r.Stderr, "baton: could not stop %s: %s\n", listPlayers([]*ensemble.Player{m}), ensemble.Flat(err.Error()))
 			continue
 		}
-		fmt.Fprintf(r.Stdout, "Stopped %s.\n", listMembers([]*crew.Member{m}))
+		fmt.Fprintf(r.Stdout, "Stopped %s.\n", listPlayers([]*ensemble.Player{m}))
 	}
 	return nil
 }
@@ -159,12 +157,12 @@ func (r *runner) confirm(question string) (bool, error) {
 	return r.Confirm(question)
 }
 
-func listMembers(ms []*crew.Member) string {
+func listPlayers(ms []*ensemble.Player) string {
 	var out []string
 	for _, m := range ms {
 		out = append(out, fmt.Sprintf("%s (%s)", m.Name, m.Terminal))
 	}
-	return crew.Flat(strings.Join(out, ", "))
+	return ensemble.Flat(strings.Join(out, ", "))
 }
 
 func cmpBool(a, b bool) int {
@@ -177,15 +175,15 @@ func cmpBool(a, b bool) int {
 	return -1
 }
 
-// worktreeRemovals returns a `git worktree remove` command for each linked worktree a worktree-mode member
-// runs in: the folder baton recorded when it started the member, else its terminal's.
-func (r *runner) worktreeRemovals(c *crew.Crew) []string {
+// worktreeRemovals returns a `git worktree remove` command for each linked worktree a worktree-mode player
+// runs in: the folder baton recorded when it started the player, else its terminal's.
+func (r *runner) worktreeRemovals(c *ensemble.Ensemble) []string {
 	var out []string
 	seen := map[string]bool{}
-	for _, n := range c.MemberNames() {
-		m := c.Members[n]
-		if m.Mode != crew.Worktree || (m.Terminal == "" && m.Cwd == "") {
-			continue // a shared checkout may be a worktree too, but it is not the member's to remove
+	for _, n := range c.PlayerNames() {
+		m := c.Players[n]
+		if m.Mode != ensemble.Worktree || (m.Terminal == "" && m.Cwd == "") {
+			continue // a shared checkout may be a worktree too, but it is not the player's to remove
 		}
 		cwd := m.Cwd
 		if cwd == "" {
@@ -195,7 +193,7 @@ func (r *runner) worktreeRemovals(c *crew.Crew) []string {
 				if err != nil {
 					why = fmt.Sprintf("terminal %s is gone", m.Terminal)
 				}
-				fmt.Fprintf(r.Stdout, "Could not find the worktree of %s (%s); check it by hand.\n", crew.Flat(n), crew.Flat(why))
+				fmt.Fprintf(r.Stdout, "Could not find the worktree of %s (%s); check it by hand.\n", ensemble.Flat(n), ensemble.Flat(why))
 				continue
 			}
 			cwd = t.Cwd

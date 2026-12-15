@@ -12,8 +12,6 @@ import (
 	"strings"
 )
 
-func init() { offline["mod"] = (*runner).mod }
-
 func (r *runner) mod(args []string) error {
 	if len(args) == 0 || (args[0] != "install" && args[0] != "uninstall") {
 		return errors.New("usage: baton mod install [--dir DIR] [--link] [--from MOD] | baton mod uninstall [--dir DIR]")

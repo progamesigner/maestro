@@ -14,15 +14,15 @@ test("every status has a symbol and a word, and unknown ones fall back", () => {
 
 test("a player's line says what it is doing in the ensemble's words", () => {
   const now = Date.parse("2026-12-13T11:00:00Z");
-  assert.equal(L.memberLine({ status: "working", msg: "" }, null, now), "playing");
-  assert.equal(L.memberLine({ status: "working", msg: "running tests" }, null, now), "running tests");
-  assert.equal(L.memberLine({ status: "blocked" }, null, now), "needs you");
-  assert.equal(L.memberLine({ status: "done", msg: "" }, null, now), "resting");
-  assert.equal(L.memberLine({ status: "done", msg: "cart ready" }, null, now), "resting: cart ready");
-  assert.equal(L.memberLine({ status: "gone" }, null, now), "exited");
-  assert.equal(L.memberLine({ status: "starting", starting_ms: now - 30_000 }, null, now), "starting 30s");
-  assert.equal(L.memberLine({ status: "starting", starting_ms: now - 150_000 }, null, now), "taking longer than expected (2m)");
-  assert.equal(L.memberLine({ status: "", terminal: "" }, null, now), "no terminal");
+  assert.equal(L.playerLine({ status: "working", msg: "" }, null, now), "playing");
+  assert.equal(L.playerLine({ status: "working", msg: "running tests" }, null, now), "running tests");
+  assert.equal(L.playerLine({ status: "blocked" }, null, now), "needs you");
+  assert.equal(L.playerLine({ status: "done", msg: "" }, null, now), "resting");
+  assert.equal(L.playerLine({ status: "done", msg: "cart ready" }, null, now), "resting: cart ready");
+  assert.equal(L.playerLine({ status: "gone" }, null, now), "exited");
+  assert.equal(L.playerLine({ status: "starting", starting_ms: now - 30_000 }, null, now), "starting 30s");
+  assert.equal(L.playerLine({ status: "starting", starting_ms: now - 150_000 }, null, now), "taking longer than expected (2m)");
+  assert.equal(L.playerLine({ status: "", terminal: "" }, null, now), "no terminal");
 });
 
 test("a frozen list keeps rows in place, leaves a gap and appends new ones", () => {
@@ -55,22 +55,22 @@ test("merging posts keeps old ones, replaces by seq and stays sorted", () => {
 });
 
 test("each needs-you kind gets one action", () => {
-  const members = [{ name: "ops", status: "gone" }, { name: "docs", status: "error" }];
-  assert.equal(L.needAction({ type: "blocked", member: "qa" }, members).act, "open");
-  assert.equal(L.needAction({ type: "post", seq: 1, from: "pm" }, members).act, "reply");
-  assert.equal(L.needAction({ type: "idle", member: "design" }, members).act, "assign");
-  assert.equal(L.needAction({ type: "error", member: "ops" }, members).act, "revive");
-  assert.equal(L.needAction({ type: "error", member: "docs" }, members).act, "open");
+  const players = [{ name: "ops", status: "gone" }, { name: "docs", status: "error" }];
+  assert.equal(L.needAction({ type: "blocked", player: "qa" }, players).act, "open");
+  assert.equal(L.needAction({ type: "post", seq: 1, from: "pm" }, players).act, "reply");
+  assert.equal(L.needAction({ type: "idle", player: "design" }, players).act, "assign");
+  assert.equal(L.needAction({ type: "error", player: "ops" }, players).act, "revive");
+  assert.equal(L.needAction({ type: "error", player: "docs" }, players).act, "open");
 });
 
-test("an idle member is given the oldest open task in one step, else the task field", () => {
+test("an idle player is given the oldest open task in one step, else the task field", () => {
   const tasks = [
     { id: 4, title: "Test the cart", state: "claimed", owner: "qa" },
     { id: 7, title: "Release note", state: "open", owner: "" },
     { id: 3, title: "Empty states", state: "open", owner: "" },
     { id: 1, title: "Plan", state: "done", owner: "pm" },
   ];
-  const n = { type: "idle", member: "design", since: "2026-12-13T10:00:00Z" };
+  const n = { type: "idle", player: "design", since: "2026-12-13T10:00:00Z" };
   const a = L.needAction(n, [], tasks);
   assert.deepEqual([a.act, a.task.id, a.label], ["give", 3, "Give #3"]);
   assert.equal(L.needAction(n, [], tasks.filter((t) => t.state !== "open")).act, "assign");
@@ -81,15 +81,15 @@ test("an idle member is given the oldest open task in one step, else the task fi
 
 test("needs show how long they have waited", () => {
   const now = Date.parse("2026-12-13T11:00:00Z");
-  assert.equal(L.needWait({ type: "blocked", member: "qa", since: "2026-12-13T10:48:00Z" }, now), "waiting 12m");
+  assert.equal(L.needWait({ type: "blocked", player: "qa", since: "2026-12-13T10:48:00Z" }, now), "waiting 12m");
   assert.equal(L.needWait({ type: "post", seq: 3, from: "pm", since: "2026-12-13T09:00:00Z" }, now), "waiting 2h");
-  assert.equal(L.needWait({ type: "idle", member: "d", since: "2026-12-13T10:00:00Z" }, now), "", "idle rows say it in words");
-  assert.equal(L.needWait({ type: "error", member: "ops" }, now), "", "no since, no wait");
+  assert.equal(L.needWait({ type: "idle", player: "d", since: "2026-12-13T10:00:00Z" }, now), "", "idle rows say it in words");
+  assert.equal(L.needWait({ type: "error", player: "ops" }, now), "", "no since, no wait");
 });
 
 test("only posts to you newer than the mark are announced, oldest first", () => {
   const needs = [
-    { type: "blocked", member: "qa" },
+    { type: "blocked", player: "qa" },
     { type: "post", seq: 12, from: "pm", text: "@you b" },
     { type: "post", seq: 9, from: "qa", text: "@you a" },
   ];
@@ -99,7 +99,7 @@ test("only posts to you newer than the mark are announced, oldest first", () => 
 });
 
 test("needs text reads like the design", () => {
-  assert.equal(L.needText({ type: "blocked", member: "qa", kind: "permission", msg: "run npm test" }), "qa wants permission: run npm test");
+  assert.equal(L.needText({ type: "blocked", player: "qa", kind: "permission", msg: "run npm test" }), "qa wants permission: run npm test");
   assert.equal(L.needText({ type: "post", from: "pm", text: "@you ship it?" }), "pm: ship it?");
 });
 
@@ -110,17 +110,17 @@ test("names are suggested from the role and never collide", () => {
 });
 
 test("starting an ensemble: you conduct an empty one; an agent conductor starts with init --conductor", () => {
-  assert.deepEqual(L.startCommands({ title: "T", goal: "", repo: "~/src/shop", leader: "me", agent: "codex" }),
+  assert.deepEqual(L.startCommands({ title: "T", goal: "", repo: "~/src/shop", conductor: "me", agent: "codex" }),
     [["init", "--title", "T", "--cwd", "~/src/shop"]]);
-  assert.deepEqual(L.startCommands({ title: "T", goal: "G", repo: "/r", leader: "agent", agent: "pi" }),
+  assert.deepEqual(L.startCommands({ title: "T", goal: "G", repo: "/r", conductor: "agent", agent: "pi" }),
     [["init", "--conductor", "pi", "--title", "T", "--goal", "G", "--cwd", "/r", "--json"]]);
 });
 
-test("the new crew's id comes from init --json, or from its text before --json exists", () => {
-  assert.equal(L.crewFromInit('{"crew":"8c7a77","title":"T","lead":"lead","members":[],"courier":"t9"}'), "8c7a77");
-  assert.equal(L.crewFromInit('{"id":"abc123"}'), "abc123");
-  assert.equal(L.crewFromInit("Crew 7398ef (E2E panel) started as a pair; lead leads it.\nPosted the goal to lead (#1)."), "7398ef");
-  assert.equal(L.crewFromInit("nothing useful"), null);
+test("the new ensemble's id comes from init --json, or from its text before --json exists", () => {
+  assert.equal(L.ensembleFromInit('{"ensemble":"8c7a77","title":"T","conductor":"conductor","players":[],"courier":"t9"}'), "8c7a77");
+  assert.equal(L.ensembleFromInit('{"id":"abc123"}'), "abc123");
+  assert.equal(L.ensembleFromInit("Ensemble 7398ef (E2E panel) started as a pair; conductor leads it.\nPosted the goal to conductor (#1)."), "7398ef");
+  assert.equal(L.ensembleFromInit("nothing useful"), null);
 });
 
 test("a baton without --json gets the same command again, without the flag", () => {
@@ -185,7 +185,7 @@ test("moving the selection retargets only a draft with no words yet", () => {
   assert.equal(L.retarget("notes to self", "design"), "notes to self");
 });
 
-test("clicking a member addresses a draft only when it has no words for someone else", () => {
+test("clicking a player addresses a draft only when it has no words for someone else", () => {
   assert.equal(L.addressTo("", "qa"), "@qa ");
   assert.equal(L.addressTo("ship it", "qa"), "@qa ship it");
   assert.equal(L.addressTo("@pm ", "qa"), "@qa ");
@@ -205,11 +205,11 @@ test("baton peek runs only for a drawn inspector, with the window visible, every
 test("waits read since_ms, and idle falls back to its RFC 3339 since", () => {
   const now = Date.parse("2026-12-13T11:00:00Z");
   const ms = (iso) => Date.parse(iso);
-  assert.equal(L.needWait({ type: "blocked", member: "qa", since_ms: ms("2026-12-13T10:48:00Z") }, now), "waiting 12m");
-  assert.equal(L.needWait({ type: "error", member: "ops", since_ms: 0 }, now), "", "0 means unknown");
-  assert.equal(L.needSince({ type: "idle", member: "d", since: "2026-12-13T10:46:00Z", since_ms: 0 }), ms("2026-12-13T10:46:00Z"));
-  assert.match(L.needText({ type: "idle", member: "d", since_ms: ms("2026-12-13T10:46:00Z") }, now), /resting for 14m/);
-  assert.equal(L.memberLine({ name: "d", status: "idle" }, L.needSince({ since_ms: ms("2026-12-13T10:30:00Z") }), now), "resting 30m");
+  assert.equal(L.needWait({ type: "blocked", player: "qa", since_ms: ms("2026-12-13T10:48:00Z") }, now), "waiting 12m");
+  assert.equal(L.needWait({ type: "error", player: "ops", since_ms: 0 }, now), "", "0 means unknown");
+  assert.equal(L.needSince({ type: "idle", player: "d", since: "2026-12-13T10:46:00Z", since_ms: 0 }), ms("2026-12-13T10:46:00Z"));
+  assert.match(L.needText({ type: "idle", player: "d", since_ms: ms("2026-12-13T10:46:00Z") }, now), /resting for 14m/);
+  assert.equal(L.playerLine({ name: "d", status: "idle" }, L.needSince({ since_ms: ms("2026-12-13T10:30:00Z") }), now), "resting 30m");
 });
 
 test("via is shown as 'via t7' only when baton sent one", () => {
@@ -218,15 +218,15 @@ test("via is shown as 'via t7' only when baton sent one", () => {
   assert.equal(L.viaText({}), "");
 });
 
-test("doctor is asked once per failure of a crew, never about a missing baton", () => {
+test("doctor is asked once per failure of an ensemble, never about a missing baton", () => {
   const fail = { code: 1 };
   let { next: d, ask } = L.doctorOnRefresh(L.DOCTOR_IDLE, fail, "cannot reach herdr-core", "a1");
   assert.equal(ask, 1, "a new failure asks");
   ({ next: d, ask } = L.doctorOnRefresh(d, fail, "cannot reach herdr-core", "a1"));
   assert.equal(ask, null, "the same failure again does not");
   ({ ask } = L.doctorOnRefresh(d, fail, "cannot reach herdr-core", "b2"));
-  assert.notEqual(ask, null, "the same text for another crew asks again");
-  ({ ask } = L.doctorOnRefresh(d, fail, "no crew a1", "a1"));
+  assert.notEqual(ask, null, "the same text for another ensemble asks again");
+  ({ ask } = L.doctorOnRefresh(d, fail, "no ensemble a1", "a1"));
   assert.notEqual(ask, null, "another failure asks again");
   const gone = L.doctorOnRefresh(d, { missing: true }, "baton was not found.", "a1");
   assert.equal(gone.ask, null, "no baton to ask");
@@ -257,12 +257,12 @@ test("an answer about an earlier failure never replaces the current one, even wi
 test("doctor --json gives its failures first, cleaned, and nothing for other output", () => {
   const out = JSON.stringify({ checks: [
     { name: "hc", state: "ok", detail: "hc 0.4", fix: "" },
-    { name: "crew", state: "warn", detail: "no open crew", fix: "baton init --title T" },
+    { name: "ensemble", state: "warn", detail: "no open ensemble", fix: "baton init --title T" },
     { name: "core", state: "fail", detail: "cannot reach\u001b[31m herdr-core", fix: "hc server start" },
   ] });
   assert.deepEqual(L.doctorProblems(out), [
     { state: "fail", name: "core", detail: "cannot reach herdr-core", fix: "hc server start" },
-    { state: "warn", name: "crew", detail: "no open crew", fix: "baton init --title T" },
+    { state: "warn", name: "ensemble", detail: "no open ensemble", fix: "baton init --title T" },
   ]);
   assert.equal(L.doctorProblems("usage: baton doctor"), null);
   assert.equal(L.doctorProblems("{}"), null);
@@ -276,13 +276,13 @@ test("hidden, the loop keeps waiting only when posts to you can still notify", (
   assert.equal(L.shouldPoll({ visible: false, canNotify: true }), true);
 });
 
-test("notifications of closed crews and answered posts are taken down", () => {
-  assert.deepEqual(L.parseTag("post-6e6ceb-12"), { crew: "6e6ceb", seq: 12 });
+test("notifications of closed ensembles and answered posts are taken down", () => {
+  assert.deepEqual(L.parseTag("post-6e6ceb-12"), { ensemble: "6e6ceb", seq: 12 });
   assert.equal(L.parseTag("other"), null);
   const tags = new Set(["post-aaa111-3", "post-aaa111-4", "post-bbb222-9", "post-ccc333-1", "junk"]);
   // aaa111 is shown and #4 still needs you; bbb222 is open but not shown; ccc333 closed.
   assert.deepEqual(L.staleTags(tags, ["aaa111", "bbb222"], "aaa111", [4]).sort(), ["junk", "post-aaa111-3", "post-ccc333-1"]);
-  assert.deepEqual(L.staleTags(tags, [], null, []).length, 5, "no crew open: all go");
+  assert.deepEqual(L.staleTags(tags, [], null, []).length, 5, "no ensemble open: all go");
 });
 
 test("a baton without task give is recognised by its usage line", () => {
@@ -293,14 +293,14 @@ test("a baton without task give is recognised by its usage line", () => {
 });
 
 test("baton peek --json gives the preview lines, cleaned", () => {
-  assert.deepEqual(L.peekLines('{"member":"qa","terminal":"t3","status":"working","lines":["\\u001b[1mclaude\\u001b[0m","ok  "]}'), ["claude", "ok"]);
-  assert.equal(L.peekLines("baton: no member qa"), null);
-  assert.equal(L.peekLines('{"member":"qa"}'), null);
+  assert.deepEqual(L.peekLines('{"player":"qa","terminal":"t3","status":"working","lines":["\\u001b[1mclaude\\u001b[0m","ok  "]}'), ["claude", "ok"]);
+  assert.equal(L.peekLines("baton: no player qa"), null);
+  assert.equal(L.peekLines('{"player":"qa"}'), null);
 });
 
-test("a draft keeps its words but not the old crew's names", () => {
-  assert.equal(L.draftForNewCrew("@engineer take the tests"), "take the tests");
-  assert.equal(L.draftForNewCrew("@engineer "), "");
+test("a draft keeps its words but not the old ensemble's names", () => {
+  assert.equal(L.draftForNewEnsemble("@engineer take the tests"), "take the tests");
+  assert.equal(L.draftForNewEnsemble("@engineer "), "");
 });
 
 test("a hovered row that is no longer drawn stops freezing its list", () => {
@@ -310,8 +310,8 @@ test("a hovered row that is no longer drawn stops freezing its list", () => {
 });
 
 test("--ensemble goes before positional arguments", () => {
-  assert.deepEqual(L.withCrew(["cue"], "abc", ["@pm hi"]), ["cue", "--ensemble", "abc", "@pm hi"]);
-  assert.deepEqual(L.withCrew(["cue"], null, ["@pm hi"]), ["cue", "@pm hi"]);
+  assert.deepEqual(L.withEnsemble(["cue"], "abc", ["@pm hi"]), ["cue", "--ensemble", "abc", "@pm hi"]);
+  assert.deepEqual(L.withEnsemble(["cue"], null, ["@pm hi"]), ["cue", "@pm hi"]);
 });
 
 test("failures become one line with the fix", () => {
@@ -325,7 +325,7 @@ test("failures become one line with the fix", () => {
 });
 
 test("errors that only mention a core or a connection are not called unreachable", () => {
-  for (const stderr of ["baton: no crew 6e6ceb on this core", "baton: lease src/score/** is held by qa", "baton: reconnect the member first"]) {
+  for (const stderr of ["baton: no ensemble 6e6ceb on this core", "baton: lease src/score/** is held by qa", "baton: reconnect the player first"]) {
     const f = L.explainFailure({ code: 1, stderr });
     assert.equal(f.fix, "", stderr);
     assert.ok(!/not reachable/.test(f.text), stderr);
@@ -394,12 +394,12 @@ test("a missing baton on a hub says where to install it", () => {
 });
 
 test("a blocked player needs you, in the status's own words", () => {
-  assert.equal(L.needText({ type: "blocked", member: "qa", kind: "question", msg: "which flag?" }), "qa needs you: question: which flag?");
-  assert.equal(L.needText({ type: "blocked", member: "qa", kind: "permission", msg: "run npm test" }), "qa wants permission: run npm test");
+  assert.equal(L.needText({ type: "blocked", player: "qa", kind: "question", msg: "which flag?" }), "qa needs you: question: which flag?");
+  assert.equal(L.needText({ type: "blocked", player: "qa", kind: "permission", msg: "run npm test" }), "qa wants permission: run npm test");
 });
 
 test("the full view's tabs carry their counts and number keys", () => {
-  const snap = { members: [{}, {}, {}], last_seq: 12, tasks: [{ state: "done" }, { state: "open" }, { state: "claimed" }], leases: [{}] };
+  const snap = { players: [{}, {}, {}], last_seq: 12, tasks: [{ state: "done" }, { state: "open" }, { state: "claimed" }], leases: [{}] };
   assert.deepEqual(L.TABS.map((k) => L.tabLabel(k, snap)), ["Overview", "Cues 12", "Players 3", "Tasks 1/3", "Leases 1", "Stage"]);
   assert.equal(L.tabLabel("cues", null), "Cues");
   assert.equal(L.tabForKey("3"), "players");
@@ -408,32 +408,32 @@ test("the full view's tabs carry their counts and number keys", () => {
 
 test("the strip shows the oldest item of the most urgent kind", () => {
   const needs = [
-    { type: "blocked", member: "a", since_ms: 300 },
-    { type: "blocked", member: "b", since_ms: 100 },
-    { type: "blocked", member: "c", since_ms: 0 },
+    { type: "blocked", player: "a", since_ms: 300 },
+    { type: "blocked", player: "b", since_ms: 100 },
+    { type: "blocked", player: "c", since_ms: 0 },
     { type: "post", seq: 4, from: "pm", since_ms: 50 },
   ];
-  assert.equal(L.needsHead(needs).member, "b");
+  assert.equal(L.needsHead(needs).player, "b");
   assert.equal(L.needsHead(needs, "post:4").seq, 4, "a held item keeps its place");
-  assert.equal(L.needsHead(needs, "post:9").member, "b", "a resolved held item lets go");
+  assert.equal(L.needsHead(needs, "post:9").player, "b", "a resolved held item lets go");
   assert.equal(L.needsHead([]), null);
-  assert.equal(L.needsHead([{ type: "error", member: "x", since_ms: 0 }]).member, "x");
+  assert.equal(L.needsHead([{ type: "error", player: "x", since_ms: 0 }]).player, "x");
 });
 
 test("a view remembers cues, tasks, leases and players to compare with the next visit", () => {
   const snap = {
     last_seq: 6,
     tasks: [{ id: 1, state: "claimed", title: "Cart" }, { id: 2, state: "open", title: "Docs" }],
-    leases: [{ glob: "src/**", member: "eng" }],
-    members: [{ name: "eng", status: "working" }, { name: "qa", status: "idle" }],
+    leases: [{ glob: "src/**", player: "eng" }],
+    players: [{ name: "eng", status: "working" }, { name: "qa", status: "idle" }],
   };
   const seen = L.viewOf(snap);
   assert.deepEqual(seen, { seq: 6, tasks: { 1: "claimed", 2: "open" }, leases: ["eng src/**"], players: { eng: "working", qa: "idle" } });
   const now = {
     last_seq: 9,
     tasks: [{ id: 1, state: "done", title: "Cart" }, { id: 2, state: "open", title: "Docs" }, { id: 3, state: "done", title: "New" }],
-    leases: [{ glob: "docs/**", member: "qa" }],
-    members: [{ name: "eng", status: "gone" }, { name: "qa", status: "idle" }, { name: "rev", status: "starting" }],
+    leases: [{ glob: "docs/**", player: "qa" }],
+    players: [{ name: "eng", status: "gone" }, { name: "qa", status: "idle" }, { name: "rev", status: "starting" }],
   };
   assert.deepEqual(L.changesSince(seen, now), {
     cues: 3,
@@ -447,7 +447,7 @@ test("a view remembers cues, tasks, leases and players to compare with the next 
   assert.equal(L.changesSince(null, now), null, "a first visit has nothing to compare");
   assert.equal(L.changesSince(L.viewOf(now), now).cues, 0);
   assert.equal(L.changeCount(L.changesSince(seen, now)), 9);
-  assert.deepEqual(L.changesSince({ seq: 9, tasks: {}, leases: [], players: { old: "idle" } }, { ...now, members: [] }).left, ["old"]);
+  assert.deepEqual(L.changesSince({ seq: 9, tasks: {}, leases: [], players: { old: "idle" } }, { ...now, players: [] }).left, ["old"]);
 });
 
 test("each machine and ensemble keeps its own last view", () => {
@@ -519,7 +519,7 @@ test("a baton too old for the panel's flags is named as such", () => {
 test("a player card names its role, task, leases and queued cues", () => {
   const snap = {
     tasks: [{ id: 1, title: "Cart reducer", state: "claimed", owner: "api" }],
-    leases: [{ member: "api", glob: "src/cart/**" }, { member: "qa", glob: "test/**" }, { member: "api", glob: "docs/**" }],
+    leases: [{ player: "api", glob: "src/cart/**" }, { player: "qa", glob: "test/**" }, { player: "api", glob: "docs/**" }],
   };
   assert.deepEqual(L.cardFacts({ name: "api", role: "backend", agent: "claude", task: 1, undelivered: 3 }, snap),
     { sub: "backend · claude", task: "#1 Cart reducer", leases: "src/cart/**, docs/**", queued: "3 cues queued" });
@@ -546,7 +546,7 @@ test("a terminal screen with no text counts as unread, so the panel peeks instea
 });
 
 test("tasks fall into Open, In progress and Done, and a claimed task whose owner is gone stands out", () => {
-  const members = [{ name: "api", status: "working" }, { name: "qa", status: "gone" }];
+  const players = [{ name: "api", status: "working" }, { name: "qa", status: "gone" }];
   const tasks = [
     { id: 1, title: "a", state: "claimed", owner: "api" },
     { id: 2, title: "b", state: "open" },
@@ -555,7 +555,7 @@ test("tasks fall into Open, In progress and Done, and a claimed task whose owner
     { id: 5, title: "e", state: "claimed", owner: "old" },
     { id: 6, title: "f", state: "claimed", owner: "you" },
   ];
-  const cols = L.taskColumns(tasks, members);
+  const cols = L.taskColumns(tasks, players);
   assert.deepEqual(cols.map((c) => [c.key, c.label, c.items.map((i) => i.task.id)]),
     [["open", "Open", [2]], ["claimed", "In progress", [1, 3, 5, 6]], ["done", "Done", [4]]]);
   const by = Object.fromEntries(cols[1].items.map((i) => [i.task.id, [i.status, i.stale]]));
@@ -589,7 +589,7 @@ test("stage seats stay inside the stage, apart, with the conductor before the pl
   const { w: SW, h: SH } = L.SEAT;
   for (const n of [0, 1, 2, 5, 7, 8, 12, 20]) {
     const players = Array.from({ length: n }, (_, i) => `p${i}`);
-    const at = L.seatLayout(["lead", ...players], "lead", 1100, 620);
+    const at = L.seatLayout(["conductor", ...players], "conductor", 1100, 620);
     const seats = Object.entries(at);
     assert.equal(seats.length, n + 2, `${n}: every player, the conductor and you`);
     for (const [name, p] of seats) {
@@ -599,14 +599,14 @@ test("stage seats stay inside the stage, apart, with the conductor before the pl
       const [a, b] = [seats[i][1], seats[j][1]];
       assert.ok(Math.abs(a.x - b.x) >= SW || Math.abs(a.y - b.y) >= SH, `${n}: ${seats[i][0]} and ${seats[j][0]} overlap`);
     }
-    assert.ok(at.you.y > at.lead.y, `${n}: you sit in front of the conductor`);
-    for (const p of players) assert.ok(at[p].y < at.lead.y, `${n}: ${p} sits behind the conductor`);
+    assert.ok(at.you.y > at.conductor.y, `${n}: you sit in front of the conductor`);
+    for (const p of players) assert.ok(at[p].y < at.conductor.y, `${n}: ${p} sits behind the conductor`);
     assert.equal(L.seatShape(n), n >= 8 ? "grid" : "arc");
   }
 });
 
 test("a narrow stage still keeps seats apart", () => {
-  const at = L.seatLayout(["lead", "a", "b", "c", "d", "e", "f"], "lead", 520, 420);
+  const at = L.seatLayout(["conductor", "a", "b", "c", "d", "e", "f"], "conductor", 520, 420);
   const seats = Object.values(at);
   for (let i = 0; i < seats.length; i++) for (let j = i + 1; j < seats.length; j++) {
     assert.ok(Math.abs(seats[i].x - seats[j].x) >= L.SEAT.w || Math.abs(seats[i].y - seats[j].y) >= L.SEAT.h);
@@ -617,7 +617,7 @@ test("stage edges put players blocked on you first, then cue counts per pair fro
   const now = Date.parse("2026-12-15T10:00:00Z");
   const at = (min) => new Date(now - min * 60000).toISOString();
   const snap = {
-    needs_you: [{ type: "blocked", member: "qa" }, { type: "post", seq: 9, from: "pm" }],
+    needs_you: [{ type: "blocked", player: "qa" }, { type: "post", seq: 9, from: "pm" }],
     posts: [
       { seq: 1, from: "pm", to: ["api"], at: at(45) },
       { seq: 2, from: "pm", to: ["api", "qa"], at: at(20) },
@@ -701,9 +701,9 @@ test("history shows the cues up to a moment, and the next cue after it", () => {
 });
 
 test("history seats everyone who cued, players who left included, but never you or @all", () => {
-  const members = [{ name: "pm" }, { name: "api" }];
+  const players = [{ name: "pm" }, { name: "api" }];
   const posts = [{ from: "old", to: ["pm"] }, { from: "you", to: ["all"] }, { from: "pm", to: ["gone", "api"] }];
-  assert.deepEqual(L.historySeats(members, posts), ["pm", "api", "old", "gone"]);
+  assert.deepEqual(L.historySeats(players, posts), ["pm", "api", "old", "gone"]);
 });
 
 test("the stage knows who joined and who left since it last looked, and nothing on a first look", () => {
@@ -737,7 +737,7 @@ test("seats leave the caption row free and fill the grid in even rows", () => {
   for (const [w, h] of [[1370, 830], [1100, 620], [900, 560]]) {
     for (let n = 1; n <= 20; n++) {
       const players = Array.from({ length: n }, (_, i) => `p${i}`);
-      const at = L.seatLayout(["lead", ...players], "lead", w, h);
+      const at = L.seatLayout(["conductor", ...players], "conductor", w, h);
       for (const p of players) assert.ok(at[p].y - L.SEAT.h / 2 >= 40, `${w}x${h} ${n}: ${p} covers the caption row`);
       if (L.seatShape(n) === "grid") {
         const rows = rowsOf(at, players);
@@ -746,7 +746,7 @@ test("seats leave the caption row free and fill the grid in even rows", () => {
     }
   }
   const players = Array.from({ length: 11 }, (_, i) => `p${i}`);
-  assert.deepEqual(rowsOf(L.seatLayout(["lead", ...players], "lead", 1370, 830), players), [4, 4, 3]);
+  assert.deepEqual(rowsOf(L.seatLayout(["conductor", ...players], "conductor", 1370, 830), players), [4, 4, 3]);
 });
 
 test("sizes the host reports in window px become the units elements are written in", () => {

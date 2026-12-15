@@ -30,7 +30,7 @@ func TestShapeInstallsHooks(t *testing.T) {
 	if !strings.Contains(out, "lease hooks") || !strings.Contains(out, "Claude Code now checks leases") {
 		t.Errorf("init should say it installed the hooks:\n%s", out)
 	}
-	// A second crew in the same repository finds them and says nothing about hooks.
+	// A second ensemble in the same repository finds them and says nothing about hooks.
 	out = h.ok("init", "--conductor", "claude", "--title", "Again", "--goal", "Ship it again")
 	if strings.Contains(out, "hook") {
 		t.Errorf("hooks were there already, yet:\n%s", out)
@@ -70,7 +70,7 @@ func TestSpawnSharedInstallsHooks(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
 	h.repo(true)
-	h.crew()
+	h.ensemble()
 	h.roomFor("6")
 	h.ok("add", "review", "--agent", "codex", "--spawn", "--mode", "readonly")
 	if git, claude := h.hooksIn(); git || claude {
@@ -94,7 +94,7 @@ func TestSpawnNoHooks(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
 	h.repo(true)
-	h.crew()
+	h.ensemble()
 	h.ok("add", "impl", "--agent", "claude", "--spawn", "--no-hooks")
 	if git, claude := h.hooksIn(); git || claude {
 		t.Fatalf("--no-hooks installed git %v, claude %v", git, claude)
@@ -122,7 +122,7 @@ func TestShapeUnderHooksPath(t *testing.T) {
 
 func TestAddUsageNamesNoHooksOnce(t *testing.T) {
 	h := newHarness(t)
-	h.crew()
+	h.ensemble()
 	if _, errs, code := h.run("add"); code == 0 || strings.Count(errs, "--no-hooks") != 1 {
 		t.Fatalf("exit %d, usage %q", code, errs)
 	}

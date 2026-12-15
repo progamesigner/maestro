@@ -8,13 +8,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/progamesigner/maestro/internal/crew"
+	"github.com/progamesigner/maestro/internal/ensemble"
 	"github.com/progamesigner/maestro/internal/hc"
 )
 
 func TestCloseCleanup(t *testing.T) {
 	h := newHarness(t)
-	id := h.crew()
+	id := h.ensemble()
 	h.roomFor("5")
 	h.git("init", "-q")
 	os.WriteFile(filepath.Join(h.dir, "a"), []byte("a"), 0o644)
@@ -23,16 +23,16 @@ func TestCloseCleanup(t *testing.T) {
 	h.git("worktree", "add", "-q", "-b", "wt", filepath.Join(h.dir, "wt"))
 	builder, _ := h.core.Run(t.Context(), hc.RunSpec{Argv: []string{"codex"}, Cwd: filepath.Join(h.dir, "wt")})
 	h.ok("add", "builder", "--agent", "codex", "--mode", "worktree", "--terminal", builder.Address)
-	// A shared-mode member in a linked worktree is using someone's checkout, not its own.
+	// A shared-mode player in a linked worktree is using someone's checkout, not its own.
 	h.git("worktree", "add", "-q", "-b", "shared", filepath.Join(h.dir, "shared"))
 	helper, _ := h.core.Run(t.Context(), hc.RunSpec{Argv: []string{"pi"}, Cwd: filepath.Join(h.dir, "shared")})
 	h.ok("add", "helper", "--agent", "pi", "--terminal", helper.Address)
-	// A worktree member whose terminal the core no longer knows gets a line to check by hand.
-	if _, err := (&crew.Store{Core: h.core}).Add(t.Context(), id, crew.Member{Name: "ghost", Agent: "pi", Mode: crew.Worktree, Terminal: "t66"}); err != nil {
+	// A worktree player whose terminal the core no longer knows gets a line to check by hand.
+	if _, err := (&ensemble.Store{Core: h.core}).Add(t.Context(), id, ensemble.Player{Name: "ghost", Agent: "pi", Mode: ensemble.Worktree, Terminal: "t66"}); err != nil {
 		t.Fatal(err)
 	}
-	h.core.AddTerminal("t7", map[string]string{"maestro.crew": id, "maestro.kind": "courier"})
-	// A member terminal that somehow carries the courier label is still never killed.
+	h.core.AddTerminal("t7", map[string]string{"maestro.ensemble": id, "maestro.kind": "courier"})
+	// A player terminal that somehow carries the courier label is still never killed.
 	h.core.Label(t.Context(), "t2", map[string]string{"maestro.kind": "courier"})
 
 	h.env["HC_TERMINAL_ID"] = "t2"
@@ -74,20 +74,20 @@ func TestCloseCleanup(t *testing.T) {
 func TestCloseStopEndsWhatBatonStartedAfterAsking(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
-	id := h.crew() // pm (t1) and engineer (t2) joined with their own terminals
+	id := h.ensemble() // pm (t1) and engineer (t2) joined with their own terminals
 	h.repo(true)
 	h.ok("add", "dev", "--agent", "pi", "--spawn")
 	dev := h.core.Runs[0].Address
-	h.core.AddTerminal("t7", map[string]string{"maestro.crew": id, "maestro.kind": "courier"})
+	h.core.AddTerminal("t7", map[string]string{"maestro.ensemble": id, "maestro.kind": "courier"})
 
 	h.env["HC_TERMINAL_ID"] = "t2"
 	h.fails("only the conductor (pm) or you", "close", "--stop", "--yes")
-	// The lead is an agent: it is never asked, even where a prompt could be answered.
+	// The conductor is an agent: it is never asked, even where a prompt could be answered.
 	h.env["HC_TERMINAL_ID"] = "t1"
 	h.answer = func(string) bool { return true }
 	h.fails("run it again with --yes", "close", "--stop")
 	if len(h.asked) != 0 {
-		t.Fatalf("asked the lead %q", h.asked)
+		t.Fatalf("asked the conductor %q", h.asked)
 	}
 	h.env["HC_TERMINAL_ID"] = ""
 	h.answer = nil
@@ -125,7 +125,7 @@ func TestCloseStopEndsWhatBatonStartedAfterAsking(t *testing.T) {
 func TestCloseStopEndsItsOwnTerminalLast(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
-	h.crew()
+	h.ensemble()
 	h.repo(true)
 	h.ok("add", "dev", "--agent", "pi", "--spawn")
 	h.ok("add", "qa", "--agent", "pi", "--spawn")
@@ -138,17 +138,17 @@ func TestCloseStopEndsItsOwnTerminalLast(t *testing.T) {
 	}
 	i, j := strings.Index(out, "Stopped qa ("+qa+")"), strings.Index(out, "Stopping dev ("+dev+"), this terminal, last.\nStopped dev")
 	if i < 0 || j < i {
-		t.Fatalf("the lead's own terminal was not stopped last:\n%s", out)
+		t.Fatalf("the conductor's own terminal was not stopped last:\n%s", out)
 	}
 }
 
 func TestCloseCleanupStopsACourierThatQuitOnTheClose(t *testing.T) {
 	h := newHarness(t)
-	id := h.crew()
-	h.core.AddTerminal("t7", map[string]string{"maestro.crew": id, "maestro.kind": "courier"})
-	// A real courier ends as soon as it reads the closed crew, which can be before close lists couriers.
+	id := h.ensemble()
+	h.core.AddTerminal("t7", map[string]string{"maestro.ensemble": id, "maestro.kind": "courier"})
+	// A real courier ends as soon as it reads the closed ensemble, which can be before close lists couriers.
 	h.core.AfterSet = func(name string) {
-		if c, err := (&crew.Store{Core: h.core}).Load(context.Background(), id); name == "maestro-"+id && err == nil && c.Closed {
+		if c, err := (&ensemble.Store{Core: h.core}).Load(context.Background(), id); name == "maestro-v2-"+id && err == nil && c.Closed {
 			h.core.Kill(context.Background(), "t7")
 		}
 	}
@@ -165,12 +165,12 @@ func TestCloseCleanupStopsACourierThatQuitOnTheClose(t *testing.T) {
 	}
 }
 
-func TestCleanupAfterCloseFindsTheClosedCrew(t *testing.T) {
+func TestCleanupAfterCloseFindsTheClosedEnsemble(t *testing.T) {
 	h := newHarness(t)
-	old := h.crew()
+	old := h.ensemble()
 	h.ok("close")
-	id := h.crew() // a second crew led from t1, closed later
-	h.core.AddTerminal("t7", map[string]string{"maestro.crew": id, "maestro.kind": "courier"})
+	id := h.ensemble() // a second ensemble led from t1, closed later
+	h.core.AddTerminal("t7", map[string]string{"maestro.ensemble": id, "maestro.kind": "courier"})
 	h.ok("close")
 	h.fails("no ensemble is open", "status")
 	out := h.ok("close", "--cleanup")
@@ -180,7 +180,7 @@ func TestCleanupAfterCloseFindsTheClosedCrew(t *testing.T) {
 	if out := h.ok("close", "--cleanup", "--ensemble", old); !strings.HasPrefix(out, "Ensemble "+old+" (Checkout) was already closed.") {
 		t.Fatalf("cleanup --ensemble said:\n%s", out)
 	}
-	// From a terminal in neither crew it takes the newest closed crew.
+	// From a terminal in neither ensemble it takes the newest closed ensemble.
 	h.env["HC_TERMINAL_ID"] = ""
 	if out := h.ok("close", "--cleanup"); !strings.HasPrefix(out, "Ensemble "+id+" ") {
 		t.Fatalf("cleanup as you said:\n%s", out)
@@ -188,23 +188,23 @@ func TestCleanupAfterCloseFindsTheClosedCrew(t *testing.T) {
 	h.fails("no ensemble is open", "close")
 }
 
-func TestCloseStopSparesATerminalThatNowBelongsToAnotherCrew(t *testing.T) {
+func TestCloseStopSparesATerminalThatNowBelongsToAnotherEnsemble(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
-	a := h.crew()
+	a := h.ensemble()
 	h.repo(true)
 	h.ok("add", "dev", "--agent", "pi", "--spawn")
 	h.ok("add", "qa", "--agent", "pi", "--spawn")
 	dev, qa := h.core.Runs[0].Address, h.core.Runs[1].Address
-	// dev starts crew B from its own terminal, which relabels it.
+	// dev starts ensemble B from its own terminal, which relabels it.
 	h.env["HC_TERMINAL_ID"] = dev
-	out := h.ok("init", "--title", "Inner", "--lead-self", "--name", "dev", "--agent", "pi", "--no-courier")
+	out := h.ok("init", "--title", "Inner", "--conduct-here", "--name", "dev", "--agent", "pi", "--no-courier")
 	b := regexp.MustCompile(`Ensemble ([a-z0-9]{6})`).FindStringSubmatch(out)[1]
 
 	h.env["HC_TERMINAL_ID"] = "t1"
 	out = h.ok("close", "--ensemble", a, "--stop", "--yes")
 	if got, _ := h.core.Get(t.Context(), dev); got.State != "live" {
-		t.Fatalf("close --stop of ensemble %s ended %s, the lead of ensemble %s:\n%s", a, dev, b, out)
+		t.Fatalf("close --stop of ensemble %s ended %s, the conductor of ensemble %s:\n%s", a, dev, b, out)
 	}
 	if !strings.Contains(out, "dev ("+dev+", now in ensemble "+b+")") {
 		t.Errorf("close --stop does not say where dev went:\n%s", out)
@@ -214,15 +214,15 @@ func TestCloseStopSparesATerminalThatNowBelongsToAnotherCrew(t *testing.T) {
 	}
 }
 
-func TestRemoveSparesATerminalThatNowBelongsToAnotherCrew(t *testing.T) {
+func TestRemoveSparesATerminalThatNowBelongsToAnotherEnsemble(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
-	a := h.crew()
+	a := h.ensemble()
 	h.repo(true)
 	h.ok("add", "dev", "--agent", "pi", "--spawn")
 	dev := h.core.Runs[0].Address
 	h.env["HC_TERMINAL_ID"] = dev
-	h.ok("init", "--title", "Inner", "--lead-self", "--name", "dev", "--agent", "pi", "--no-courier")
+	h.ok("init", "--title", "Inner", "--conduct-here", "--name", "dev", "--agent", "pi", "--no-courier")
 	h.env["HC_TERMINAL_ID"] = "t1"
 	h.ok("remove", "dev", "--ensemble", a)
 	if got, _ := h.core.Get(t.Context(), dev); got.State != "live" {
@@ -230,10 +230,10 @@ func TestRemoveSparesATerminalThatNowBelongsToAnotherCrew(t *testing.T) {
 	}
 }
 
-func TestCloseStopAfterCloseNeedsTheCrewUnlessClosedHere(t *testing.T) {
+func TestCloseStopAfterCloseNeedsTheEnsembleUnlessClosedHere(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
-	id := h.crew()
+	id := h.ensemble()
 	h.repo(true)
 	h.ok("add", "dev", "--agent", "pi", "--spawn")
 	dev := h.core.Runs[0].Address
@@ -252,31 +252,31 @@ func TestCloseStopAfterCloseNeedsTheCrewUnlessClosedHere(t *testing.T) {
 	}
 }
 
-func TestAJoinedTerminalNowInAnotherCrewIsLeftAlone(t *testing.T) {
+func TestAJoinedTerminalNowInAnotherEnsembleIsLeftAlone(t *testing.T) {
 	h := newHarness(t)
-	a := h.crew() // engineer joined crew A with --terminal t2
+	a := h.ensemble() // engineer joined ensemble A with --terminal t2
 	h.env["HC_TERMINAL_ID"] = "t2"
-	out := h.ok("init", "--title", "Inner", "--lead-self", "--name", "engineer", "--agent", "codex", "--no-courier")
+	out := h.ok("init", "--title", "Inner", "--conduct-here", "--name", "engineer", "--agent", "codex", "--no-courier")
 	b := regexp.MustCompile(`Ensemble ([a-z0-9]{6})`).FindStringSubmatch(out)[1]
 	h.env["HC_TERMINAL_ID"] = "t1"
 
 	out = h.ok("close", "--ensemble", a, "--stop", "--yes")
 	if !strings.Contains(out, "in another ensemble now: engineer (t2, now in ensemble "+b+")") || strings.Contains(out, "hc kill t2") {
-		t.Errorf("close of ensemble %s offers to end ensemble %s's lead:\n%s", a, b, out)
+		t.Errorf("close of ensemble %s offers to end ensemble %s's conductor:\n%s", a, b, out)
 	}
 
 	h2 := newHarness(t)
-	a = h2.crew()
+	a = h2.ensemble()
 	h2.env["HC_TERMINAL_ID"] = "t2"
-	out = h2.ok("init", "--title", "Inner", "--lead-self", "--name", "engineer", "--agent", "codex", "--no-courier")
+	out = h2.ok("init", "--title", "Inner", "--conduct-here", "--name", "engineer", "--agent", "codex", "--no-courier")
 	b = regexp.MustCompile(`Ensemble ([a-z0-9]{6})`).FindStringSubmatch(out)[1]
 	h2.env["HC_TERMINAL_ID"] = "t1"
 	out = h2.ok("remove", "engineer", "--ensemble", a)
 	if strings.Contains(out, "hc kill t2") || !strings.Contains(out, "it is in ensemble "+b+" now") {
 		t.Errorf("remove said:\n%s", out)
 	}
-	if got, _ := h2.core.Get(t.Context(), "t2"); got.State != "live" || got.Labels["maestro.crew"] != b || got.Labels["maestro.member"] != "engineer" {
-		t.Errorf("remove from ensemble %s touched ensemble %s's lead: %+v", a, b, got)
+	if got, _ := h2.core.Get(t.Context(), "t2"); got.State != "live" || got.Labels["maestro.ensemble"] != b || got.Labels["maestro.player"] != "engineer" {
+		t.Errorf("remove from ensemble %s touched ensemble %s's conductor: %+v", a, b, got)
 	}
 }
 
@@ -284,13 +284,13 @@ func TestAJoinedTerminalNowInAnotherCrewIsLeftAlone(t *testing.T) {
 func TestCloseCleanupUsesRecordedWorktrees(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
-	id := h.crew()
+	id := h.ensemble()
 	h.repo(true)
 	h.ok("add", "dev", "--agent", "codex", "--spawn", "--mode", "worktree")
-	dev := h.member(id, "dev")
+	dev := h.player(id, "dev")
 	h.ok("kill", "dev", "--force")
 	// The core restarted and no longer knows dev's terminal.
-	if _, err := (&crew.Store{Core: h.core}).SetTerminal(context.Background(), id, "dev", dev.Terminal, "t99"); err != nil {
+	if _, err := (&ensemble.Store{Core: h.core}).SetTerminal(context.Background(), id, "dev", dev.Terminal, "t99"); err != nil {
 		t.Fatal(err)
 	}
 	out := h.ok("close", "--cleanup")

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/progamesigner/maestro/internal/crew"
+	"github.com/progamesigner/maestro/internal/ensemble"
 )
 
 const hookMarker = "# maestro-hook"
@@ -143,8 +143,8 @@ func uninstallHook(r *runner, dir, name string) error {
 	return nil
 }
 
-// leaseCheck runs inside the git and Claude Code hooks. It blocks only a known member touching paths that
-// another member holds. Outside a crew, or when the core cannot be reached, it lets the change through.
+// leaseCheck runs inside the git and Claude Code hooks. It blocks only a known player touching paths that
+// another player holds. Outside an ensemble, or when the core cannot be reached, it lets the change through.
 func (r *runner) leaseCheck(args []string) int {
 	fs, id := r.flags("lease check")
 	staged := fs.Bool("staged", false, "check the paths staged for commit (pre-commit)")
@@ -157,7 +157,7 @@ func (r *runner) leaseCheck(args []string) int {
 		fmt.Fprintln(r.Stderr, "baton: usage: baton lease check --staged|--push|--tool")
 		return 2
 	}
-	if *id == "" && r.player() == "" && r.terminalID() == "" {
+	if *id == "" && r.playerName() == "" && r.terminalID() == "" {
 		return 0
 	}
 	var paths []string
@@ -213,10 +213,10 @@ func (r *runner) leaseCheck(args []string) int {
 	holders := map[string]bool{}
 	var at []string
 	for _, cf := range res.conflicts {
-		fmt.Fprintf(r.Stderr, "  %s  (%s holds %s until %s)\n", crew.Flat(cf.Path), crew.Flat(cf.Lease.Member), crew.Flat(cf.Lease.Glob), cf.Lease.Expires.Local().Format("15:04"))
-		if !holders[cf.Lease.Member] {
-			holders[cf.Lease.Member] = true
-			at = append(at, "@"+crew.Flat(cf.Lease.Member))
+		fmt.Fprintf(r.Stderr, "  %s  (%s holds %s until %s)\n", ensemble.Flat(cf.Path), ensemble.Flat(cf.Lease.Player), ensemble.Flat(cf.Lease.Glob), cf.Lease.Expires.Local().Format("15:04"))
+		if !holders[cf.Lease.Player] {
+			holders[cf.Lease.Player] = true
+			at = append(at, "@"+ensemble.Flat(cf.Lease.Player))
 		}
 	}
 	ask := fmt.Sprintf("baton cue \"%s may I take these files?\"", strings.Join(at, " "))
@@ -251,7 +251,7 @@ func (r *runner) tellHolders(id string, res leaseResult, verb string) string {
 		return ""
 	}
 	defer closeCore()
-	st := &crew.Store{Core: core, Now: r.Now}
+	st := &ensemble.Store{Core: core, Now: r.Now}
 	c, err := st.Resolve(ctx, id, r.terminalID())
 	if err != nil {
 		return ""
@@ -261,12 +261,12 @@ func (r *runner) tellHolders(id string, res leaseResult, verb string) string {
 		return ""
 	}
 	var told []string
-	for _, rf := range crew.RefusalNotices(verb, res.conflicts) {
-		if crew.Told(recent, res.me, rf.Text, r.now().Add(-refusalQuiet)) {
+	for _, rf := range ensemble.RefusalNotices(verb, res.conflicts) {
+		if ensemble.Told(recent, res.me, rf.Text, r.now().Add(-refusalQuiet)) {
 			continue
 		}
 		if p, err := st.RefusalNotice(ctx, c, res.me, r.terminalID(), rf); err == nil {
-			told = append(told, fmt.Sprintf("%s in #%d", crew.Flat(p.To[0]), p.Seq))
+			told = append(told, fmt.Sprintf("%s in #%d", ensemble.Flat(p.To[0]), p.Seq))
 		}
 	}
 	if len(told) == 0 {
@@ -277,19 +277,19 @@ func (r *runner) tellHolders(id string, res leaseResult, verb string) string {
 
 type leaseResult struct {
 	me        string
-	conflicts []crew.Conflict
+	conflicts []ensemble.Conflict
 	err       error
 	dialErr   bool
 }
 
-// conflicts asks the core which paths another member holds. It writes nothing, so it can be abandoned on timeout.
+// conflicts asks the core which paths another player holds. It writes nothing, so it can be abandoned on timeout.
 func (r *runner) conflicts(ctx context.Context, id string, paths []string) leaseResult {
 	core, closeCore, err := r.Dial(ctx)
 	if err != nil {
 		return leaseResult{err: fmt.Errorf("cannot reach herdr-core: %w", err), dialErr: true}
 	}
 	defer closeCore()
-	st := &crew.Store{Core: core, Now: r.Now}
+	st := &ensemble.Store{Core: core, Now: r.Now}
 	c, err := st.Resolve(ctx, id, r.terminalID())
 	if err != nil {
 		if ctx.Err() != nil {
@@ -298,8 +298,8 @@ func (r *runner) conflicts(ctx context.Context, id string, paths []string) lease
 		return leaseResult{err: err}
 	}
 	me := r.me(c)
-	if me == crew.You && id == "" {
-		return leaseResult{} // a terminal that is not in the crew
+	if me == ensemble.You && id == "" {
+		return leaseResult{} // a terminal that is not in the ensemble
 	}
 	return leaseResult{me: me, conflicts: c.Check(me, paths, r.now())}
 }

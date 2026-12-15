@@ -140,72 +140,23 @@ The panel loop: snapshot, then `wait --changed <token>`, then snapshot again. Wh
 
 Without `--ensemble`, `snapshot` and `wait --changed` pick this terminal's ensemble, else the newest open ensemble, even when several are open. With no ensemble open, the token is the index token, so `wait --changed` wakes when an ensemble starts.
 
-### Snapshot format (version 1)
+### Snapshot format (version 2)
 
-`docs/snapshot.schema.json` states this format, and the other `--json` outputs the panel reads, as a JSON Schema. Tests check baton's live output, the fixtures and `fake-baton` against it, so a new key fails the tests until the schema lists it.
+See the [complete snapshot](../testdata/snapshot.json) for an example with
+four players. The Go tests compare it with `baton` output. The panel tests
+check the same example, the fixtures and `fake-baton` against the
+[JSON schema](snapshot.schema.json).
 
-```json
-{
-  "v": 1,
-  "token": "9f2c1a0b7d3e4f51",
-  "me": "you",
-  "crews": [{ "id": "6e6ceb", "title": "Checkout revamp" }],
-  "crew": {
-    "id": "6e6ceb",
-    "title": "Checkout revamp",
-    "goal": "Ship the new cart behind a flag",
-    "lead": "pm",
-    "created": "2026-12-13T10:00:00Z",
-    "repo": "/src/shop",
-    "max_players": 4
-  },
-  "members": [
-    {
-      "name": "qa",
-      "agent": "agy",
-      "role": "qa",
-      "mode": "readonly",
-      "terminal": "t3",
-      "status": "blocked",
-      "kind": "permission",
-      "msg": "run npm test",
-      "progress": null,
-      "lead": false,
-      "task": 4,
-      "undelivered": 1,
-      "leases": 0,
-      "starting_ms": null
-    }
-  ],
-  "needs_you": [
-    { "type": "blocked", "member": "qa", "kind": "permission", "msg": "run npm test", "since_ms": 1797158460000 },
-    { "type": "post", "seq": 12, "from": "pm", "text": "@you ship the cart behind a flag?", "since_ms": 1797158640000 },
-    { "type": "idle", "member": "design", "since": "2026-12-13T10:30:00Z", "since_ms": 1797157800000 },
-    { "type": "error", "member": "engineer", "msg": "exited", "since_ms": 0 }
-  ],
-  "posts": [
-    { "seq": 12, "from": "pm", "to": ["you"], "text": "@you ship the cart behind a flag?", "att": "", "size": 0, "at": "2026-12-13T10:44:00Z" }
-  ],
-  "last_seq": 12,
-  "tasks": [
-    { "id": 4, "title": "Test the cart", "owner": "qa", "state": "claimed", "note": "", "created": "2026-12-13T10:20:00Z", "updated": "2026-12-13T10:25:00Z" }
-  ],
-  "leases": [{ "glob": "src/ui/**", "member": "engineer", "expires": "2026-12-13T11:00:00Z" }]
-}
-```
-
-Rules:
-
-- The keys keep the names from before the rename: `crews`, `crew`, `members`, `lead`, and `member` inside `needs_you` and `leases`. They mean the ensembles, the ensemble, its players and its conductor.
-- `crew` is null and `members`, `posts`, `tasks`, `leases`, `needs_you` are empty arrays when no ensemble is open. Arrays are never null.
+- `ensemble.conductor` names the conductor. Each entry in `players` has a boolean `conductor` flag.
+- `ensemble` is null and `players`, `posts`, `tasks`, `leases`, `needs_you` are empty arrays when no ensemble is open. Arrays are never null.
 - `status` is `idle`, `working`, `done`, `blocked`, `error`, `starting` (baton is starting the agent), `gone` (terminal not found or finished, or a start that stopped without finishing) or `""` (no terminal, or it reports nothing).
 - `starting_ms` is when a `starting` player's start began, in Unix milliseconds, and null otherwise. A worktree checkout can take minutes; a start that goes quiet for 60 seconds turns `gone`, with an error under "Needs you".
-- `crew.repo` is the folder new players work in when `baton add --spawn` gets no `--cwd`, or `""`. `crew.max_players` is how many players the ensemble may hold, the conductor included; `baton limit N` changes it.
+- `ensemble.repo` is the folder new players work in when `baton add --spawn` gets no `--cwd`, or `""`. `ensemble.max_players` is how many players the ensemble may hold, the conductor included; `baton limit N` changes it.
 - `kind`, `msg` and `progress` come from the agent's OSC 7501 report and may be empty or null.
 - `undelivered` counts posts addressed to that player after its delivery cursor, among the newest 1000 posts.
 - `needs_you` is already sorted: blocked, then posts to `you` that you have not answered (looking back at most 1000 posts), then players idle or done for over 5 minutes with no claimed task and nothing undelivered, then gone or error players, then players whose commit, push or edit a lease stopped (`error` with `msg` "blocked by ui's lease on src/ui/**"), until that lease ends or is dropped.
 - Every `needs_you` entry carries `since_ms`: when it began to wait, in Unix milliseconds, so the panel can show "waiting 12m". It is the time of the player's last status change for blocked, idle and error entries, the post's time for a post, and 0 when unknown, as for a terminal that ended. `since` on idle entries is the same moment in RFC 3339.
-- A post to `you` is answered once `you` post to its sender, or to `@all`, after it. Only the leading mentions count as recipients (the post's `to`), so `@qa ask @pm` answers qa and not pm. Answering one player leaves the other players' questions under "Needs you". There is no reply-to field: a post answers everything its recipients sent you before it. The notices baton posts for you when you add, finish, give or reopen a task or pass the lead are not replies, so they answer no one.
+- A post to `you` is answered once `you` post to its sender, or to `@all`, after it. Only the leading mentions count as recipients (the post's `to`), so `@qa ask @pm` answers qa and not pm. Answering one player leaves the other players' questions under "Needs you". There is no reply-to field: a post answers everything its recipients sent you before it. The notices baton posts for you when you add, finish, give or reopen a task or pass the baton are not replies, so they answer no one.
 - `posts` holds the newest `--posts` posts (default 100), oldest first; long posts keep their summary and `att` key, and `baton read N` returns the body. `via`, when present, is the terminal the post was sent from; the sender's name is self-declared, so the panel can show `via` next to it.
 - Post `text` keeps its leading mentions (`@you …`), as stored; `to` lists the recipients separately.
 - `tasks` lists every task in id order. `state` is `open`, `claimed` or `done`; `owner` is `""` while a task is open. `note` is what came of it, given with `baton task done N --note TEXT`, or after `baton task reopen N --note TEXT` what is still wrong, and `""` when there is none. A reopen replaces the done note, so one without `--note` leaves `""`.

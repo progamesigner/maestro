@@ -9,7 +9,7 @@ import (
 func TestPeekShowsTheLastLines(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
-	h.crew()
+	h.ensemble()
 	h.ok("add", "dev", "--agent", "codex", "--spawn")
 	addr := h.core.Runs[0].Address
 	h.core.SetStatus(addr, "working")
@@ -21,13 +21,13 @@ func TestPeekShowsTheLastLines(t *testing.T) {
 		t.Errorf("peek --lines 2 = %q", out)
 	}
 	var got struct {
-		Member, Terminal, Status string
+		Player, Terminal, Status string
 		Lines                    []string
 	}
 	if err := json.Unmarshal([]byte(h.ok("peek", "dev", "--json")), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Member != "dev" || got.Terminal != addr || got.Status != "working" || strings.Join(got.Lines, "|") != "one|two|three" {
+	if got.Player != "dev" || got.Terminal != addr || got.Status != "working" || strings.Join(got.Lines, "|") != "one|two|three" {
 		t.Errorf("peek --json = %+v", got)
 	}
 	h.core.Screens[addr] = "\n\n"
@@ -38,10 +38,10 @@ func TestPeekShowsTheLastLines(t *testing.T) {
 	h.fails("ghost is not in the ensemble", "peek", "ghost")
 }
 
-func TestPeekRefusesAGoneMember(t *testing.T) {
+func TestPeekRefusesAGonePlayer(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
-	h.crew()
+	h.ensemble()
 	h.ok("add", "dev", "--agent", "codex", "--spawn")
 	h.ok("kill", "dev")
 	h.fails("dev is gone", "peek", "dev")
@@ -52,18 +52,18 @@ func TestPeekRefusesAGoneMember(t *testing.T) {
 
 func TestPeekChecksLabels(t *testing.T) {
 	h := newHarness(t)
-	id := h.crew()
-	h.core.Label(t.Context(), "t2", map[string]string{"maestro.member": "pm"})
+	id := h.ensemble()
+	h.core.Label(t.Context(), "t2", map[string]string{"maestro.player": "pm"})
 	h.fails("t2 belongs to pm of ensemble "+id+", not to engineer", "peek", "engineer")
-	h.core.Label(t.Context(), "t2", map[string]string{"maestro.member": "engineer", "maestro.crew": "zzzzzz"})
+	h.core.Label(t.Context(), "t2", map[string]string{"maestro.player": "engineer", "maestro.ensemble": "zzzzzz"})
 	h.fails("not to engineer", "peek", "engineer")
-	h.core.Label(t.Context(), "t2", map[string]string{"maestro.member": "", "maestro.crew": ""})
+	h.core.Label(t.Context(), "t2", map[string]string{"maestro.player": "", "maestro.ensemble": ""})
 	h.fails("carries no maestro labels", "peek", "engineer")
 }
 
 func TestPeekCapsLines(t *testing.T) {
 	h := newHarness(t)
-	h.crew()
+	h.ensemble()
 	var asked int
 	h.core.ReadHook = func(lines int) { asked = lines }
 	h.ok("peek", "engineer", "--lines", "100000000")

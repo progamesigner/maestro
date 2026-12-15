@@ -12,18 +12,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/progamesigner/maestro/internal/crew"
+	"github.com/progamesigner/maestro/internal/ensemble"
 	"github.com/progamesigner/maestro/internal/hc"
 	"github.com/progamesigner/maestro/internal/hctest"
 )
 
-func (h *harness) member(id, name string) *crew.Member {
+func (h *harness) player(id, name string) *ensemble.Player {
 	h.t.Helper()
-	var c crew.Crew
-	if err := json.Unmarshal([]byte(h.core.Doc("maestro-"+id)), &c); err != nil {
+	var c ensemble.Ensemble
+	if err := json.Unmarshal([]byte(h.core.Doc("maestro-v2-"+id)), &c); err != nil {
 		h.t.Fatal(err)
 	}
-	return c.Members[name]
+	return c.Players[name]
 }
 
 func (h *harness) fails(want string, args ...string) {
@@ -49,7 +49,7 @@ func (h *harness) repo(ignore bool) {
 func TestSpawnStartsTheAgent(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
-	id := h.crew()
+	id := h.ensemble()
 	out := h.ok("add", "reviewer", "--agent", "claude", "--role", "review", "--spawn", "--model", "opus-5")
 	if len(h.core.Runs) != 1 {
 		t.Fatalf("runs = %+v", h.core.Runs)
@@ -60,21 +60,21 @@ func TestSpawnStartsTheAgent(t *testing.T) {
 		t.Errorf("argv = %q", s.Argv)
 	}
 	wantEnv := map[string]string{"MAESTRO_ENSEMBLE": id, "MAESTRO_PLAYER": "reviewer"}
-	wantLabels := map[string]string{"maestro.crew": id, "maestro.member": "reviewer", "maestro.role": "review"}
+	wantLabels := map[string]string{"maestro.ensemble": id, "maestro.player": "reviewer", "maestro.role": "review"}
 	if !mapsEqual(s.Env, wantEnv) || !mapsEqual(s.Labels, wantLabels) {
 		t.Errorf("env = %v, labels = %v", s.Env, s.Labels)
 	}
 	if s.Name != "reviewer" || !s.OutliveParent || s.Cwd != h.dir || s.On != "" {
 		t.Errorf("spec = %+v", s)
 	}
-	m := h.member(id, "reviewer")
-	if m == nil || m.Terminal != run.Address || m.Cwd != h.dir || m.Model != "opus-5" || m.Mode != crew.Shared {
+	m := h.player(id, "reviewer")
+	if m == nil || m.Terminal != run.Address || m.Cwd != h.dir || m.Model != "opus-5" || m.Mode != ensemble.Shared {
 		t.Errorf("player = %+v", m)
 	}
 	if !strings.Contains(out, "reviewer joined ensemble "+id) || !strings.Contains(out, run.Address) {
 		t.Errorf("add said %q", out)
 	}
-	// It receives posts like any member.
+	// It receives posts like any player.
 	h.core.SetStatus(run.Address, "idle")
 	h.ok("cue", "@reviewer", "look at the cart")
 	if sent := h.core.SentTo(run.Address); len(sent) != 1 || !strings.Contains(sent[0], "look at the cart") {
@@ -97,7 +97,7 @@ func mapsEqual(a, b map[string]string) bool {
 func TestSpawnRefusesBadRequests(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
-	h.crew()
+	h.ensemble()
 	h.fails("known agents: agy, claude, codex, pi", "add", "x", "--agent", "gemini", "--spawn")
 	h.fails("either --terminal or --spawn", "add", "x", "--agent", "claude", "--spawn", "--terminal", "t9")
 	h.fails("need --spawn", "add", "x", "--agent", "claude", "--terminal", "t9", "--model", "m")
@@ -113,7 +113,7 @@ func TestSpawnRefusesBadRequests(t *testing.T) {
 func TestSpawnPicksAFreeTerminalName(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
-	id := h.crew()
+	id := h.ensemble()
 	h.roomFor("5")
 	ctx := context.Background()
 	h.core.Run(ctx, hc.RunSpec{Name: "qa"})
@@ -134,10 +134,10 @@ func TestSpawnPicksAFreeTerminalName(t *testing.T) {
 func TestSpawnWorktree(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
-	id := h.crew()
+	id := h.ensemble()
 	h.repo(false)
 	h.fails("git does not ignore .worktrees/", "add", "dev", "--agent", "codex", "--spawn", "--mode", "worktree")
-	if len(h.core.Runs) != 0 || h.member(id, "dev") != nil {
+	if len(h.core.Runs) != 0 || h.player(id, "dev") != nil {
 		t.Fatal("spawned without an ignored .worktrees")
 	}
 	os.WriteFile(filepath.Join(h.dir, ".gitignore"), []byte(".worktrees/\n"), 0o644)
@@ -145,7 +145,7 @@ func TestSpawnWorktree(t *testing.T) {
 	h.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "ignore")
 	os.Mkdir(filepath.Join(h.dir, "src"), 0o755)
 	h.ok("add", "dev", "--agent", "codex", "--spawn", "--mode", "worktree", "--cwd", "src")
-	m := h.member(id, "dev")
+	m := h.player(id, "dev")
 	root, _ := filepath.EvalSymlinks(h.dir)
 	want := filepath.Join(root, ".worktrees", "maestro-"+id+"-dev")
 	if m == nil || m.Cwd != want || len(m.Base) != 40 || h.core.Runs[0].Spec.Cwd != want {
@@ -190,7 +190,7 @@ func TestSpawnWorktree(t *testing.T) {
 func TestSharedDiffAgainstHead(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
-	h.crew()
+	h.ensemble()
 	h.repo(true)
 	h.ok("add", "dev", "--agent", "pi", "--spawn")
 	os.WriteFile(filepath.Join(h.dir, "README.md"), []byte("shop\nedit\n"), 0o644)
@@ -210,7 +210,7 @@ func TestSharedDiffAgainstHead(t *testing.T) {
 func TestKillAndRevive(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
-	id := h.crew()
+	id := h.ensemble()
 	h.ok("add", "dev", "--agent", "codex", "--role", "impl", "--spawn")
 	first := h.core.Runs[0].Address
 	h.core.SetStatus(first, "working")
@@ -219,7 +219,7 @@ func TestKillAndRevive(t *testing.T) {
 	if st := h.ok("status"); !regexp.MustCompile(first + ` +gone`).MatchString(st) {
 		t.Errorf("status after kill:\n%s", st)
 	}
-	if h.member(id, "dev") == nil {
+	if h.player(id, "dev") == nil {
 		t.Fatal("kill dropped the player")
 	}
 	h.fails("dev is not running", "kill", "dev")
@@ -234,7 +234,7 @@ func TestKillAndRevive(t *testing.T) {
 	if b := r.Spec.Argv[len(r.Spec.Argv)-1]; !strings.Contains(b, "restarted") || !strings.Contains(b, "baton read --me") {
 		t.Errorf("revive brief = %q", b)
 	}
-	if m := h.member(id, "dev"); m.Terminal != r.Address {
+	if m := h.player(id, "dev"); m.Terminal != r.Address {
 		t.Errorf("terminal = %s, want %s", m.Terminal, r.Address)
 	}
 	h.fails("baton did not start engineer", "kill", "engineer")
@@ -250,14 +250,14 @@ func TestKillAndRevive(t *testing.T) {
 func TestReviveRaceKeepsOneTerminal(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
-	id := h.crew()
+	id := h.ensemble()
 	h.ok("add", "dev", "--agent", "codex", "--spawn")
 	h.ok("kill", "dev")
 	// Another revive records its terminal between this revive's read and its write.
-	st := &crew.Store{Core: h.core}
+	st := &ensemble.Store{Core: h.core}
 	raced := false
 	h.core.BeforeSet = func(name string) {
-		if name == "maestro-"+id && !raced {
+		if name == "maestro-v2-"+id && !raced {
 			raced = true
 			st.SetTerminal(context.Background(), id, "dev", h.core.Runs[0].Address, "t999")
 		}
@@ -267,14 +267,14 @@ func TestReviveRaceKeepsOneTerminal(t *testing.T) {
 	if got, _ := h.core.Get(context.Background(), h.core.Runs[1].Address); got.State != "finished" {
 		t.Errorf("the losing revive left %s %s", h.core.Runs[1].Address, got.State)
 	}
-	if m := h.member(id, "dev"); m.Terminal != "t999" {
+	if m := h.player(id, "dev"); m.Terminal != "t999" {
 		t.Errorf("terminal = %s", m.Terminal)
 	}
 }
 
 func TestRemoveUnbindsAnAgentBatonDidNotStart(t *testing.T) {
 	h := newHarness(t)
-	id := h.crew()
+	id := h.ensemble()
 	out := h.ok("remove", "engineer")
 	if !strings.Contains(out, "Its terminal t2 keeps running") {
 		t.Errorf("remove said %q", out)
@@ -283,7 +283,7 @@ func TestRemoveUnbindsAnAgentBatonDidNotStart(t *testing.T) {
 	if got.State != "live" || len(got.Labels) != 0 {
 		t.Errorf("t2 = %s %v", got.State, got.Labels)
 	}
-	if h.member(id, "engineer") != nil {
+	if h.player(id, "engineer") != nil {
 		t.Error("engineer is still in the ensemble")
 	}
 }
@@ -291,7 +291,7 @@ func TestRemoveUnbindsAnAgentBatonDidNotStart(t *testing.T) {
 func TestSpawnWorktreeErrors(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
-	id := h.crew()
+	id := h.ensemble()
 	h.repo(true)
 	var timeouts []float64
 	h.core.ExecFunc = func(ctx context.Context, s hc.ExecSpec) (hc.ExecResult, error) {
@@ -309,10 +309,10 @@ func TestSpawnWorktreeErrors(t *testing.T) {
 	h.fails("already exists", "add", "dev", "--agent", "codex", "--spawn", "--mode", "worktree")
 
 	// When the seat is taken away during the start, the message says where the worktree stays.
-	later := &crew.Store{Core: h.core, Now: func() time.Time { return time.Now().Add(time.Hour) }}
+	later := &ensemble.Store{Core: h.core, Now: func() time.Time { return time.Now().Add(time.Hour) }}
 	writes := 0
 	h.core.BeforeSet = func(name string) {
-		if name == "maestro-"+id {
+		if name == "maestro-v2-"+id {
 			if writes++; writes == 2 { // the first write reserved the seat; this one seats the player
 				later.Remove(context.Background(), id, "rev")
 			}
@@ -328,7 +328,7 @@ func TestSpawnWorktreeErrors(t *testing.T) {
 func TestRemove(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
-	id := h.crew()
+	id := h.ensemble()
 	h.ok("add", "dev", "--agent", "codex", "--spawn")
 	addr := h.core.Runs[0].Address
 	h.env["MAESTRO_PLAYER"] = "dev"
@@ -345,21 +345,21 @@ func TestRemove(t *testing.T) {
 	if got, _ := h.core.Get(context.Background(), addr); got.State != "finished" {
 		t.Errorf("terminal state = %s", got.State)
 	}
-	if h.member(id, "dev") != nil {
+	if h.player(id, "dev") != nil {
 		t.Error("dev is still in the ensemble")
 	}
-	if doc := h.core.Doc("maestro-" + id); strings.Contains(doc, `"member":"dev"`) || !strings.Contains(doc, `"member":"engineer"`) {
+	if doc := h.core.Doc("maestro-v2-" + id); strings.Contains(doc, `"player":"dev"`) || !strings.Contains(doc, `"player":"engineer"`) {
 		t.Errorf("leases = %s", doc)
 	}
 	h.fails("dev is not in the ensemble", "remove", "dev")
 }
 
 // With the courier running, as init starts it by default, spawn, kill, revive and close keep it apart from
-// the members.
-func TestMemberLifecycleWithACourier(t *testing.T) {
+// the players.
+func TestPlayerLifecycleWithACourier(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
-	id := h.crewWith()
+	id := h.ensembleWith()
 	h.repo(true)
 	if len(h.core.Runs) != 1 || len(h.started()) != 0 {
 		t.Fatalf("runs after init = %+v", h.core.Runs)
@@ -367,20 +367,20 @@ func TestMemberLifecycleWithACourier(t *testing.T) {
 	courier := h.core.Runs[0].Address
 	h.ok("add", "dev", "--agent", "codex", "--spawn", "--mode", "worktree")
 	dev := h.started()[0]
-	if m := h.member(id, "dev"); m.Terminal != dev.Address || dev.Address == courier {
+	if m := h.player(id, "dev"); m.Terminal != dev.Address || dev.Address == courier {
 		t.Fatalf("dev at %s, ran %s, courier %s", m.Terminal, dev.Address, courier)
 	}
 	h.ok("kill", "dev", "--force")
 	h.ok("revive", "dev")
 	again := h.started()[1]
-	if m := h.member(id, "dev"); m.Terminal != again.Address || again.Address == courier {
+	if m := h.player(id, "dev"); m.Terminal != again.Address || again.Address == courier {
 		t.Fatalf("revived dev at %s, ran %s", m.Terminal, again.Address)
 	}
 	if got, _ := h.core.Get(t.Context(), courier); got.State != "live" {
 		t.Fatalf("the courier is %s after kill and revive", got.State)
 	}
 	out := h.ok("close", "--cleanup")
-	if !strings.Contains(out, "Stopped courier "+courier) || !strings.Contains(out, "worktree remove '"+h.member(id, "dev").Cwd+"'") {
+	if !strings.Contains(out, "Stopped courier "+courier) || !strings.Contains(out, "worktree remove '"+h.player(id, "dev").Cwd+"'") {
 		t.Fatalf("close said:\n%s", out)
 	}
 	if got, _ := h.core.Get(t.Context(), again.Address); got.State != "live" {
@@ -391,7 +391,7 @@ func TestMemberLifecycleWithACourier(t *testing.T) {
 func TestReviveRepeatsThePostsTypedLastIntoTheOldTerminal(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
-	h.crew()
+	h.ensemble()
 	h.ok("add", "dev", "--agent", "codex", "--spawn")
 	first := h.core.Runs[0].Address
 	h.core.SetStatus(first, "idle")

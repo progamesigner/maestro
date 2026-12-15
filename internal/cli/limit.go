@@ -5,27 +5,18 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/progamesigner/maestro/internal/crew"
+	"github.com/progamesigner/maestro/internal/ensemble"
 )
-
-func init() { commands["limit"] = (*runner).limit }
 
 // limit shows or sets how many players the ensemble may hold; only the person may set it.
 func (r *runner) limit(args []string) error {
 	fs, id := r.flags("limit")
-	pos, err := parse(fs, args)
-	if err != nil {
-		return err
-	}
-	if len(pos) > 1 {
-		return errors.New("usage: baton limit [N]")
-	}
-	c, err := r.crew(*id)
+	c, pos, err := r.target(fs, id, args, "[N]")
 	if err != nil {
 		return err
 	}
 	if len(pos) == 0 {
-		fmt.Fprintf(r.Stdout, "Ensemble %s has %d of %d players.\n", c.ID, len(c.Members), c.Limit())
+		fmt.Fprintf(r.Stdout, "Ensemble %s has %d of %d players.\n", c.ID, len(c.Players), c.Limit())
 		return nil
 	}
 	n, err := strconv.Atoi(pos[0])
@@ -34,7 +25,7 @@ func (r *runner) limit(args []string) error {
 	}
 	if me, err := r.sender(c); err != nil {
 		return err
-	} else if me != crew.You {
+	} else if me != ensemble.You {
 		return errors.New("only you can change the player limit; ask @you")
 	}
 	if c, err = r.st.SetLimit(r.ctx, c.ID, n); err != nil {

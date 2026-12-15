@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/progamesigner/maestro/internal/crew"
+	"github.com/progamesigner/maestro/internal/ensemble"
 	"github.com/progamesigner/maestro/internal/hc"
 	"github.com/progamesigner/maestro/internal/hctest"
 )
@@ -36,13 +36,13 @@ func installedBaton(t *testing.T, mod, says string) {
 	write(t, filepath.Join(mod, "bin", "baton"), "#!/bin/sh\necho '"+says+"'\n", 0o755)
 }
 
-// healthy adds to the crew a courier, a worktree member, and the hooks that baton hook install writes.
+// healthy adds to the ensemble a courier, a worktree player, and the hooks that baton hook install writes.
 func healthy(t *testing.T, h *harness, id string) {
 	h.repo(false)
-	h.core.AddTerminal("t50", map[string]string{crew.LabelCrew: id, crew.LabelKind: "courier"})
-	st := &crew.Store{Core: h.core, Now: time.Now}
+	h.core.AddTerminal("t50", map[string]string{ensemble.LabelEnsemble: id, ensemble.LabelKind: "courier"})
+	st := &ensemble.Store{Core: h.core, Now: time.Now}
 	h.core.AddTerminal("t9", nil)
-	if _, err := st.Add(context.Background(), id, crew.Member{Name: "tester", Agent: "codex", Mode: crew.Worktree, Terminal: "t9", Cwd: "/w"}); err != nil {
+	if _, err := st.Add(context.Background(), id, ensemble.Player{Name: "tester", Agent: "codex", Mode: ensemble.Worktree, Terminal: "t9", Cwd: "/w"}); err != nil {
 		t.Fatal(err)
 	}
 	h.ok("hook", "install")
@@ -70,7 +70,7 @@ func doctor(t *testing.T, h *harness, env ...func(*Env)) ([]check, map[string]ch
 
 func TestDoctorHealthy(t *testing.T) {
 	h := doctorEnv(t)
-	healthy(t, h, h.crew())
+	healthy(t, h, h.ensemble())
 	checks, by, code := doctor(t, h)
 	var names []string
 	for _, c := range checks {
@@ -97,22 +97,25 @@ func TestDoctorHealthy(t *testing.T) {
 	}
 }
 
-func TestDoctorNotesTheOldNames(t *testing.T) {
+func TestDoctorChecksTheEnsembleFromTheEnvironment(t *testing.T) {
 	h := doctorEnv(t)
-	id := h.crew()
+	id := h.ensemble()
 	healthy(t, h, id)
-	h.env["MAESTRO_CREW"] = id
-	_, by, _ := doctor(t, h)
-	c := by["environment"]
-	if c.State != checkWarn || c.Detail != "MAESTRO_CREW is set, but baton no longer reads it; it is called MAESTRO_ENSEMBLE now" ||
-		c.Fix != "set MAESTRO_ENSEMBLE instead of MAESTRO_CREW" {
-		t.Fatalf("environment: %+v", c)
+	h.env["MAESTRO_ENSEMBLE"] = id
+	_, by, code := doctor(t, h)
+	if c := by["ensemble"]; code != 0 || c.State != checkOK || !strings.Contains(c.Detail, id) {
+		t.Fatalf("selected ensemble: %+v, exit %d", c, code)
+	}
+	h.env["MAESTRO_ENSEMBLE"] = "nosuch"
+	_, by, _ = doctor(t, h)
+	if c := by["ensemble"]; c.State != checkWarn || c.Fix != "baton doctor --ensemble ID" {
+		t.Fatalf("missing ensemble: %+v", c)
 	}
 }
 
 func TestDoctorFailures(t *testing.T) {
 	h := doctorEnv(t)
-	id := h.crew()
+	id := h.ensemble()
 	healthy(t, h, id)
 	h.env["PATH"] = t.TempDir() // no hc
 	h.core.Kill(context.Background(), "t50")
@@ -223,7 +226,7 @@ func TestDoctorCoreThatHangs(t *testing.T) {
 
 func TestDoctorCallsThatHang(t *testing.T) {
 	h := doctorEnv(t)
-	id := h.crew()
+	id := h.ensemble()
 	healthy(t, h, id)
 	// The first terminal.get hangs: every later core call fails at once instead of waiting, and each says so.
 	by, _ := hangDoctor(t, h, hangingCore{get: true})
@@ -235,7 +238,7 @@ func TestDoctorCallsThatHang(t *testing.T) {
 			t.Errorf("%s: %+v", n, c)
 		}
 	}
-	// The failed member checks alone make the run fail.
+	// The failed player checks alone make the run fail.
 	by, code := hangDoctor(t, h, hangingCore{get: true})
 	if code != 1 || by["player pm"].Fix != "hc server restart" {
 		t.Errorf("exit %d, player pm %+v", code, by["player pm"])
@@ -247,17 +250,17 @@ func TestDoctorCallsThatHang(t *testing.T) {
 	}
 }
 
-func TestDoctorHooksInTheMembersCheckout(t *testing.T) {
+func TestDoctorHooksInThePlayersCheckout(t *testing.T) {
 	h := doctorEnv(t)
-	id := h.crew()
+	id := h.ensemble()
 	h.repo(false)
-	h.ok("hook", "install") // in the folder doctor runs from, which is not the members' checkout
+	h.ok("hook", "install") // in the folder doctor runs from, which is not the players' checkout
 	other := t.TempDir()
 	h.git("init", "-q", other)
-	st := &crew.Store{Core: h.core, Now: time.Now}
-	h.core.AddTerminal("t5", map[string]string{crew.LabelCrew: id})
-	st.Add(context.Background(), id, crew.Member{Name: "dev", Agent: "pi", Terminal: "t5", Cwd: other})
-	st.Add(context.Background(), id, crew.Member{Name: "dev2", Agent: "pi", Terminal: "t6", Cwd: filepath.Join(other, ".")})
+	st := &ensemble.Store{Core: h.core, Now: time.Now}
+	h.core.AddTerminal("t5", map[string]string{ensemble.LabelEnsemble: id})
+	st.Add(context.Background(), id, ensemble.Player{Name: "dev", Agent: "pi", Terminal: "t5", Cwd: other})
+	st.Add(context.Background(), id, ensemble.Player{Name: "dev2", Agent: "pi", Terminal: "t6", Cwd: filepath.Join(other, ".")})
 	h.core.AddTerminal("t6", nil)
 	checks, by, _ := doctor(t, h)
 	c := by["hook pre-commit"]
@@ -275,11 +278,11 @@ func TestDoctorHooksInTheMembersCheckout(t *testing.T) {
 	}
 }
 
-func TestDoctorMemberNits(t *testing.T) {
+func TestDoctorPlayerNits(t *testing.T) {
 	h := doctorEnv(t)
-	id := h.crew()
-	st := &crew.Store{Core: h.core, Now: time.Now}
-	st.Add(context.Background(), id, crew.Member{Name: "anon", Terminal: "t9"})
+	id := h.ensemble()
+	st := &ensemble.Store{Core: h.core, Now: time.Now}
+	st.Add(context.Background(), id, ensemble.Player{Name: "anon", Terminal: "t9"})
 	_, by, _ := doctor(t, h)
 	if c := by["player anon"]; c.State != checkFail || strings.Contains(c.Fix, "--agent") {
 		t.Errorf("player anon: %+v", c)
@@ -305,7 +308,7 @@ func TestDoctorUnstampedBatonMatchesByModuleVersion(t *testing.T) {
 	Version = "dev"
 	readBuildInfo = func() (*debug.BuildInfo, bool) { return &debug.BuildInfo{Main: debug.Module{Version: "v1.4.0"}}, true }
 	h := doctorEnv(t)
-	healthy(t, h, h.crew())
+	healthy(t, h, h.ensemble())
 	_, by, _ := doctor(t, h)
 	if c := by["mod baton"]; c.State != checkOK || !strings.Contains(c.Detail, "v1.4.0") {
 		t.Errorf("mod baton: %+v", c)
@@ -369,7 +372,7 @@ func TestDoctorMod(t *testing.T) {
 
 func TestDoctorHooksPath(t *testing.T) {
 	h := doctorEnv(t)
-	healthy(t, h, h.crew())
+	healthy(t, h, h.ensemble())
 	h.git("config", "core.hooksPath", ".husky")
 	write(t, filepath.Join(h.dir, ".husky", "pre-commit"), "npx lint-staged\n'/opt/maestro/bin/baton' lease check --staged || exit 1\n", 0o755)
 	_, by, _ := doctor(t, h)
@@ -381,7 +384,7 @@ func TestDoctorHooksPath(t *testing.T) {
 	}
 }
 
-func TestDoctorSkipsHooksWithoutSharedMembers(t *testing.T) {
+func TestDoctorSkipsHooksWithoutSharedPlayers(t *testing.T) {
 	h := doctorEnv(t)
 	h.ok("init", "--title", "Review", "--no-courier")
 	h.core.AddTerminal("t3", nil)

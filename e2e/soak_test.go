@@ -1,7 +1,7 @@
 //go:build e2e && soak
 
-// The soak runs a crew of six stand-ins for a while with random posts, statuses, leases and tasks, kills and
-// restarts the courier and members, and then checks what every member received.
+// The soak runs an ensemble of six stand-ins for a while with random posts, statuses, leases and tasks, kills and
+// restarts the courier and players, and then checks what every player received.
 // Run it with: go test -tags 'e2e soak' -run TestSoak -timeout 60m ./e2e
 // SOAK_DURATION (default 20m), SOAK_SEED (default: the clock) and SOAK_OUT (default $TMPDIR/maestro-soak-SEED)
 // set its length, its random choices and where its logs go. The logs stay after the run.
@@ -25,10 +25,10 @@ import (
 	"time"
 )
 
-type soakMember struct {
+type soakPlayer struct {
 	name  string
 	core  *Core // where its agent runs and its baton calls run
-	as    *Core // core with the member's environment
+	as    *Core // core with the player's environment
 	state string
 	addr  string
 }
@@ -52,7 +52,7 @@ type soak struct {
 	t       *testing.T
 	hub     *Core
 	id      string
-	members map[string]*soakMember
+	players map[string]*soakPlayer
 	names   []string
 	start   time.Time
 	out     string
@@ -69,7 +69,7 @@ type soak struct {
 
 const (
 	leaseTTL = "1h"
-	// Baton reads a member's status, then types; an agent that turns blocked in between can still get the post.
+	// Baton reads a player's status, then types; an agent that turns blocked in between can still get the post.
 	blockGap = time.Second // a delivery this long after the agent reported blocked is a violation
 )
 
@@ -128,16 +128,16 @@ func setupSoak(t *testing.T, out string) *soak {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &soak{t: t, hub: hub, members: map[string]*soakMember{}, start: time.Now(), out: out, log: f}
+	s := &soak{t: t, hub: hub, players: map[string]*soakPlayer{}, start: time.Now(), out: out, log: f}
 
 	pm := hub.Agent("pm", "idle")
-	o := hub.Do(pm.Addr, "init", "--title", "Soak", "--lead-self", "--name", "pm", "--agent", "claude")
+	o := hub.Do(pm.Addr, "init", "--title", "Soak", "--conduct-here", "--name", "pm", "--agent", "claude")
 	m := regexp.MustCompile(`Ensemble ([a-z0-9]{6})`).FindStringSubmatch(o)
 	if m == nil {
 		t.Fatalf("init said %q", o)
 	}
 	s.id = m[1]
-	s.add(&soakMember{name: "pm", core: hub, state: pm.state, addr: pm.Addr})
+	s.add(&soakPlayer{name: "pm", core: hub, state: pm.state, addr: pm.Addr})
 	// eng shares the checkout and far1 has its own worktree, so leases race between them; the rest are readonly.
 	mode := func(name string) string {
 		switch name {
@@ -150,7 +150,7 @@ func setupSoak(t *testing.T, out string) *soak {
 	}
 	for i, name := range []string{"eng", "qa", "doc"} {
 		a := hub.Spawn(pm.Addr, name, agentNames[i], "idle", "--cwd", hub.Dir, "--mode", mode(name))
-		s.add(&soakMember{name: name, core: hub, state: a.state, addr: a.Addr})
+		s.add(&soakPlayer{name: name, core: hub, state: a.state, addr: a.Addr})
 	}
 	farRepo := hub.Repo() // far1's worktree needs a repository with a commit
 	WriteFile(t, farRepo, "README.md", "soak\n")
@@ -159,14 +159,14 @@ func setupSoak(t *testing.T, out string) *soak {
 	hub.Git(farRepo, "", "commit", "-qm", "start")
 	for i, name := range []string{"far1", "far2"} {
 		a := hub.Spawn(pm.Addr, name, agentNames[i], "idle", "--cwd", farRepo, "--mode", mode(name))
-		s.add(&soakMember{name: name, core: hub, state: a.state, addr: a.Addr})
+		s.add(&soakPlayer{name: name, core: hub, state: a.state, addr: a.Addr})
 	}
 	return s
 }
 
-func (s *soak) add(m *soakMember) {
-	m.as = m.core.WithEnv("MAESTRO_MEMBER="+m.name, "MAESTRO_CREW="+s.id)
-	s.members[m.name] = m
+func (s *soak) add(m *soakPlayer) {
+	m.as = m.core.WithEnv("MAESTRO_PLAYER="+m.name, "MAESTRO_ENSEMBLE="+s.id)
+	s.players[m.name] = m
 	s.names = append(s.names, m.name)
 }
 
@@ -184,9 +184,9 @@ func (s *soak) note(format string, args ...any) {
 	s.mu.Unlock()
 }
 
-// baton runs baton as member who and records the call.
+// baton runs baton as player who and records the call.
 func (s *soak) baton(who, token string, args ...string) *soakOp {
-	m := s.members[who]
+	m := s.players[who]
 	out, err := m.as.Try("", args...)
 	op := &soakOp{at: time.Since(s.start), who: who, args: args, out: strings.TrimSpace(out), token: token}
 	if err != nil {
@@ -225,7 +225,7 @@ func sleepCtx(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-// actor makes random posts, leases and tasks as random members.
+// actor makes random posts, leases and tasks as random players.
 func (s *soak) actor(ctx context.Context, r *rand.Rand) {
 	for sleepCtx(ctx, time.Duration(200+r.Intn(1300))*time.Millisecond) {
 		who := pick(r, s.names)
@@ -247,11 +247,11 @@ func (s *soak) actor(ctx context.Context, r *rand.Rand) {
 		case x < 73:
 			s.baton(who, "", "lease", pick(r, leaseGlobs), "--ttl", leaseTTL)
 		case x < 80:
-			// Mostly drop a lease the member holds, so leases come free and other members get their turn.
+			// Mostly drop a lease the player holds, so leases come free and other players get their turn.
 			var mine []string
 			if snap, err := s.snapshot(); err == nil {
 				for _, l := range snap.Leases {
-					if l.Member == who {
+					if l.Player == who {
 						mine = append(mine, l.Glob)
 					}
 				}
@@ -294,7 +294,7 @@ type soakTask struct {
 }
 
 func (s *soak) tasks() ([]soakTask, error) {
-	out, err := s.members["pm"].as.Try("", "task", "list", "--json")
+	out, err := s.players["pm"].as.Try("", "task", "list", "--json")
 	if err != nil {
 		return nil, err
 	}
@@ -312,10 +312,10 @@ func (s *soak) randomTask(r *rand.Rand) int {
 
 var soakStatuses = []string{"idle", "idle", "idle", "working", "working", "blocked kind=permission msg=may I run the tests", "done"}
 
-// flipper changes random members' statuses through their control files.
+// flipper changes random players' statuses through their control files.
 func (s *soak) flipper(ctx context.Context, r *rand.Rand) {
 	for sleepCtx(ctx, time.Duration(300+r.Intn(1700))*time.Millisecond) {
-		m := s.members[pick(r, s.names)]
+		m := s.players[pick(r, s.names)]
 		st := pick(r, soakStatuses)
 		if err := os.WriteFile(m.state, []byte(st+"\n"), 0o644); err != nil {
 			s.note("write %s: %v", m.state, err)
@@ -324,7 +324,7 @@ func (s *soak) flipper(ctx context.Context, r *rand.Rand) {
 	}
 }
 
-// chaos kills and restarts the courier, kills and revives a member, or restarts core b.
+// chaos kills and restarts the courier, kills and revives a player, or restarts core b.
 func (s *soak) chaos(ctx context.Context, r *rand.Rand) {
 	total := time.Until(deadlineOf(ctx))
 	lo, hi := max(total/20, 20*time.Second), max(total/8, 40*time.Second)
@@ -390,7 +390,7 @@ func (s *soak) saveScreen(c *Core, addr, name string) {
 func (s *soak) startCourier() {
 	name := "maestro-" + s.id + "-courier"
 	out, err := s.hub.Run("", "", "hc", "run", "--bg", "--json", "--outlive-parent", "--name", name,
-		"--label", "maestro.crew="+s.id, "--label", "maestro.kind=courier", s.hub.Baton, "courier", "--crew", s.id)
+		"--label", "maestro.ensemble="+s.id, "--label", "maestro.kind=courier", s.hub.Baton, "courier", "--ensemble", s.id)
 	if err != nil {
 		s.note("start courier: %v", err)
 		return
@@ -414,7 +414,7 @@ func (s *soak) restartCourier(r *rand.Rand) {
 	s.startCourier()
 }
 
-// killRevive returns when the kill had ended the member's terminal.
+// killRevive returns when the kill had ended the player's terminal.
 func (s *soak) killRevive(name string, r *rand.Rand) time.Time {
 	s.logf("CHAOS kill and revive %s", name)
 	s.baton("pm", "", "kill", name)
@@ -424,14 +424,14 @@ func (s *soak) killRevive(name string, r *rand.Rand) time.Time {
 	return ended
 }
 
-// revive revives a member, retrying while the core says a machine is not reachable yet.
+// revive revives a player, retrying while the core says a machine is not reachable yet.
 func (s *soak) revive(name string) {
 	for try := 1; try <= 6; try++ {
 		op := s.baton("pm", "", "revive", name)
 		if op.err == "" {
 			if m := spawned.FindStringSubmatch(op.out); m != nil {
 				s.mu.Lock()
-				s.members[name].addr = m[1]
+				s.players[name].addr = m[1]
 				s.mu.Unlock()
 			}
 			if try > 1 {
@@ -445,29 +445,29 @@ func (s *soak) revive(name string) {
 }
 
 type soakSnapshot struct {
-	Members []struct {
+	Players []struct {
 		Name        string `json:"name"`
 		Status      string `json:"status"`
 		Terminal    string `json:"terminal"`
 		Undelivered int    `json:"undelivered"`
-	} `json:"members"`
+	} `json:"players"`
 	Leases []struct {
 		Glob   string `json:"glob"`
-		Member string `json:"member"`
+		Player string `json:"player"`
 	} `json:"leases"`
 	LastSeq int `json:"last_seq"`
 }
 
 func (s *soak) snapshot() (soakSnapshot, error) {
 	var snap soakSnapshot
-	out, err := s.members["pm"].as.Try("", "snapshot", "--json", "--posts", "1")
+	out, err := s.players["pm"].as.Try("", "snapshot", "--json", "--posts", "1")
 	if err != nil {
 		return snap, err
 	}
 	return snap, json.Unmarshal([]byte(out), &snap)
 }
 
-// sampler flags members that stay idle with undelivered posts across two samples while no chaos ran.
+// sampler flags players that stay idle with undelivered posts across two samples while no chaos ran.
 func (s *soak) sampler(ctx context.Context, r *rand.Rand) {
 	type seen struct {
 		undelivered int
@@ -483,7 +483,7 @@ func (s *soak) sampler(ctx context.Context, r *rand.Rand) {
 		ep := s.epoch.Load()
 		calm := s.chaosing.Load() == 0
 		now := map[string]seen{}
-		for _, m := range snap.Members {
+		for _, m := range snap.Players {
 			if (m.Status == "idle" || m.Status == "done") && m.Undelivered > 0 && calm {
 				now[m.Name] = seen{m.Undelivered, ep}
 				if p, ok := prev[m.Name]; ok && p.epoch == ep && m.Undelivered >= p.undelivered {
@@ -496,7 +496,7 @@ func (s *soak) sampler(ctx context.Context, r *rand.Rand) {
 	}
 }
 
-// quiesce restores the courier and every member, makes everyone idle, and waits for queues to drain.
+// quiesce restores the courier and every player, makes everyone idle, and waits for queues to drain.
 func (s *soak) quiesce() {
 	if cs := s.couriers(); len(cs) != 1 {
 		s.note("at the end: %d live couriers %v", len(cs), cs)
@@ -505,7 +505,7 @@ func (s *soak) quiesce() {
 		}
 	}
 	if snap, err := s.snapshot(); err == nil {
-		for _, m := range snap.Members {
+		for _, m := range snap.Players {
 			if m.Status == "gone" {
 				s.note("at the end %s is gone; reviving", m.Name)
 				s.revive(m.Name)
@@ -515,7 +515,7 @@ func (s *soak) quiesce() {
 		s.note("snapshot at the end: %v", err)
 	}
 	for _, n := range s.names {
-		os.WriteFile(s.members[n].state, []byte("idle\n"), 0o644)
+		os.WriteFile(s.players[n].state, []byte("idle\n"), 0o644)
 	}
 	end := time.Now().Add(3 * time.Minute)
 	for time.Now().Before(end) {
@@ -554,7 +554,7 @@ func (s *soak) lostToChaos(p soakPost, name string) bool {
 }
 
 func (s *soak) posts() ([]soakPost, error) {
-	out, err := s.members["pm"].as.Try("", "read", "--json")
+	out, err := s.players["pm"].as.Try("", "read", "--json")
 	if err != nil {
 		return nil, err
 	}
@@ -607,9 +607,9 @@ type receipt struct {
 
 var receivedLine = regexp.MustCompile(`\[maestro #(\d+) from ([^,\]]+)`)
 
-// receipts reads what a member's stand-in received, across all its terminals.
+// receipts reads what a player's stand-in received, across all its terminals.
 func (s *soak) receipts(name string) []receipt {
-	b, _ := os.ReadFile(s.members[name].state + ".log")
+	b, _ := os.ReadFile(s.players[name].state + ".log")
 	var out []receipt
 	for _, line := range strings.Split(string(b), "\n") {
 		f := strings.SplitN(line, "\t", 4)
@@ -681,7 +681,7 @@ func (s *soak) check() {
 		if !slices.Contains([]string{"open", "claimed", "done", "dropped"}, tk.State) {
 			add("task-state", "task %d %q has state %q", tk.ID, tk.Title, tk.State)
 		}
-		if (tk.State == "claimed" || tk.State == "done") && s.members[tk.Owner] == nil {
+		if (tk.State == "claimed" || tk.State == "done") && s.players[tk.Owner] == nil {
 			add("task-owner", "task %d is %s with owner %q", tk.ID, tk.State, tk.Owner)
 		}
 		if tk.State == "open" && tk.Owner != "" {
@@ -712,7 +712,7 @@ func (s *soak) check() {
 		}
 	}
 
-	// Recipients: a post we issued goes to the members its text named, whatever the hub recorded as To.
+	// Recipients: a post we issued goes to the players its text named, whatever the hub recorded as To.
 	issued := map[string][]string{}
 	for _, op := range s.ops {
 		if strings.HasPrefix(op.token, "p") && op.err == "" {
@@ -785,7 +785,7 @@ func (s *soak) check() {
 		add("info", "%d deliveries reached an agent whose last report was blocked, counting those within %s", strictBlocked, blockGap)
 	}
 
-	// Leases: no two members hold overlapping globs, which baton refuses, and each member holds what its ops
+	// Leases: no two players hold overlapping globs, which baton refuses, and each player holds what its ops
 	// left it.
 	snap, err := s.snapshot()
 	if err != nil {
@@ -793,18 +793,18 @@ func (s *soak) check() {
 	}
 	held := map[string]map[string]bool{}
 	for _, l := range snap.Leases {
-		if held[l.Member] == nil {
-			held[l.Member] = map[string]bool{}
+		if held[l.Player] == nil {
+			held[l.Player] = map[string]bool{}
 		}
-		held[l.Member][l.Glob] = true
+		held[l.Player][l.Glob] = true
 	}
 	for i, a := range snap.Leases {
 		for _, b := range snap.Leases[i+1:] {
 			switch {
-			case a.Member != b.Member && a.Glob == b.Glob:
-				add("lease-same-glob", "%s and %s both hold %s", a.Member, b.Member, a.Glob)
-			case a.Member != b.Member && globsOverlap(a.Glob, b.Glob):
-				add("lease-overlap", "%s holds %s and %s holds %s", a.Member, a.Glob, b.Member, b.Glob)
+			case a.Player != b.Player && a.Glob == b.Glob:
+				add("lease-same-glob", "%s and %s both hold %s", a.Player, b.Player, a.Glob)
+			case a.Player != b.Player && globsOverlap(a.Glob, b.Glob):
+				add("lease-overlap", "%s holds %s and %s holds %s", a.Player, a.Glob, b.Player, b.Glob)
 			}
 		}
 	}
@@ -830,7 +830,7 @@ func (s *soak) check() {
 		}
 	}
 
-	// Leases race between members only if someone besides the lead ever takes one.
+	// Leases race between players only if someone besides the conductor ever takes one.
 	tried, took := 0, 0
 	for _, n := range []string{"eng", "far1"} {
 		t, k := 0, 0
@@ -879,7 +879,7 @@ func (s *soak) dump(ps []soakPost, findings map[string][]string) {
 		os.WriteFile(filepath.Join(s.out, name), b, 0o644)
 	}
 	write("posts.json", ps)
-	if snap, err := s.members["pm"].as.Try("", "snapshot", "--json", "--posts", "0"); err == nil {
+	if snap, err := s.players["pm"].as.Try("", "snapshot", "--json", "--posts", "0"); err == nil {
 		os.WriteFile(filepath.Join(s.out, "snapshot.json"), []byte(snap), 0o644)
 	}
 	var b strings.Builder
@@ -896,7 +896,7 @@ func (s *soak) dump(ps []soakPost, findings map[string][]string) {
 	}
 	os.WriteFile(filepath.Join(s.out, "findings.md"), []byte(b.String()), 0o644)
 	for _, n := range s.names {
-		m := s.members[n]
+		m := s.players[n]
 		if data, err := os.ReadFile(m.state + ".log"); err == nil {
 			os.WriteFile(filepath.Join(s.out, "agents", n+".log"), data, 0o644)
 		}
@@ -905,7 +905,7 @@ func (s *soak) dump(ps []soakPost, findings map[string][]string) {
 		s.saveScreen(s.hub, c, "couriers.txt")
 	}
 	for _, n := range s.names {
-		s.saveScreen(s.hub, s.members[n].addr, "screen-"+n+".txt")
+		s.saveScreen(s.hub, s.players[n].addr, "screen-"+n+".txt")
 	}
 }
 

@@ -6,12 +6,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/progamesigner/maestro/internal/crew"
+	"github.com/progamesigner/maestro/internal/ensemble"
 )
 
 func TestLogPrintsTheBoardCompactly(t *testing.T) {
 	h := newHarness(t)
-	h.crew()
+	h.ensemble()
 	h.ok("cue", "@engineer the cart is yours\nsecond line")
 	h.env["HC_TERMINAL_ID"] = "t2"
 	h.ok("cue", "@pm @you "+strings.Repeat("long plan ", 80))
@@ -69,7 +69,7 @@ func TestLogPrintsTheBoardCompactly(t *testing.T) {
 		}
 	}
 
-	var posts []crew.Post
+	var posts []ensemble.Post
 	if err := json.Unmarshal([]byte(h.ok("log", "--json", "--from", "engineer")), &posts); err != nil || len(posts) != 1 || posts[0].Att == "" {
 		t.Fatalf("json = %+v, %v", posts, err)
 	}
@@ -79,7 +79,7 @@ func TestLogPrintsTheBoardCompactly(t *testing.T) {
 	if _, errs, code := h.run("log", "3"); code != 1 || !strings.Contains(errs, "baton read 3") {
 		t.Fatalf("log 3: exit %d, %s", code, errs)
 	}
-	// A name not in the crew gets a note but still filters, without matching @all posts by --to.
+	// A name not in the ensemble gets a note but still filters, without matching @all posts by --to.
 	for _, args := range [][]string{{"--to", "egnineer"}, {"--from", "nobody"}, {"--from", "all"}} {
 		out, errs, code := h.run(append([]string{"log"}, args...)...)
 		if code != 0 || out != "" || !strings.Contains(errs, "is not in the ensemble now; players: engineer, pm") {
@@ -93,7 +93,7 @@ func TestLogPrintsTheBoardCompactly(t *testing.T) {
 
 func TestLogLineFitsWideTextInColumns(t *testing.T) {
 	now := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
-	p := crew.Post{Seq: 1, From: "pm", To: []string{"you"}, Text: strings.Repeat("貓", 150), At: now}
+	p := ensemble.Post{Seq: 1, From: "pm", To: []string{"you"}, Text: strings.Repeat("貓", 150), At: now}
 	line := logLine(p, now)
 	_, text, _ := strings.Cut(line, ": ")
 	if want := strings.Repeat("貓", logWidth/2) + "…"; text != want {

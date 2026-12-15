@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/progamesigner/maestro/internal/crew"
+	"github.com/progamesigner/maestro/internal/ensemble"
 	"github.com/progamesigner/maestro/internal/hc"
 	"github.com/progamesigner/maestro/internal/hctest"
 )
@@ -103,14 +103,14 @@ func (h *harness) git(args ...string) {
 	}
 }
 
-// crew starts a crew conducted by pm at t1, with engineer at t2, and no courier.
-func (h *harness) crew() string { return h.crewWith("--no-courier") }
+// ensemble starts an ensemble conducted by pm at t1, with engineer at t2, and no courier.
+func (h *harness) ensemble() string { return h.ensembleWith("--no-courier") }
 
-// crewWith starts the crew of h.crew with more init flags.
-func (h *harness) crewWith(flags ...string) string {
+// ensembleWith starts the ensemble of h.ensemble with more init flags.
+func (h *harness) ensembleWith(flags ...string) string {
 	h.env["HC_TERMINAL_ID"] = "t1"
 	h.core.AddTerminal("t1", nil)
-	out := h.ok(append([]string{"init", "--title", "Checkout", "--lead-self", "--name", "pm", "--agent", "claude"}, flags...)...)
+	out := h.ok(append([]string{"init", "--title", "Checkout", "--conduct-here", "--name", "pm", "--agent", "claude"}, flags...)...)
 	id := regexp.MustCompile(`Ensemble ([a-z0-9]{6})`).FindStringSubmatch(out)
 	if id == nil {
 		h.t.Fatalf("init said %q", out)
@@ -123,7 +123,7 @@ func (h *harness) crewWith(flags ...string) string {
 
 func TestCueReadAndStatus(t *testing.T) {
 	h := newHarness(t)
-	h.crew()
+	h.ensemble()
 	out := h.ok("cue", "@engineer", "the", "cart", "is", "yours")
 	if out != "Posted #1. Delivered to engineer.\n" {
 		t.Fatalf("cue said %q", out)
@@ -149,10 +149,10 @@ func TestCueReadAndStatus(t *testing.T) {
 
 func TestJoiningLabelsTheTerminal(t *testing.T) {
 	h := newHarness(t)
-	id := h.crew()
+	id := h.ensemble()
 	for _, term := range []string{"t1", "t2"} {
 		got, _ := h.core.Get(context.Background(), term)
-		if got.Labels["maestro.crew"] != id || got.Labels["maestro.member"] == "" {
+		if got.Labels["maestro.ensemble"] != id || got.Labels["maestro.player"] == "" {
 			t.Errorf("%s labels = %v", term, got.Labels)
 		}
 	}
@@ -160,8 +160,8 @@ func TestJoiningLabelsTheTerminal(t *testing.T) {
 
 func TestTokenMovesWithStatusAndPosts(t *testing.T) {
 	h := newHarness(t)
-	id := h.crew()
-	st := &crew.Store{Core: h.core}
+	id := h.ensemble()
+	st := &ensemble.Store{Core: h.core}
 	ctx := context.Background()
 	c, _ := st.Load(ctx, id)
 	a, _ := st.Token(ctx, c)
@@ -180,7 +180,7 @@ func TestTokenMovesWithStatusAndPosts(t *testing.T) {
 
 func TestLongPostReadsByNumber(t *testing.T) {
 	h := newHarness(t)
-	h.crew()
+	h.ensemble()
 	body := "@engineer plan\n" + strings.Repeat("x", 800)
 	h.ok("cue", body)
 	typed := h.core.SentTo("t2")[0]
@@ -192,9 +192,9 @@ func TestLongPostReadsByNumber(t *testing.T) {
 	}
 }
 
-func TestPassNotifiesTheNewLead(t *testing.T) {
+func TestPassNotifiesTheNewConductor(t *testing.T) {
 	h := newHarness(t)
-	h.crew()
+	h.ensemble()
 	h.env["HC_TERMINAL_ID"] = "t2"
 	if _, errs, code := h.run("pass", "engineer"); code == 0 || !strings.Contains(errs, "only the conductor") {
 		t.Fatalf("engineer took the baton: %d %s", code, errs)
@@ -204,16 +204,16 @@ func TestPassNotifiesTheNewLead(t *testing.T) {
 		t.Fatalf("pass said %q", out)
 	}
 	if sent := h.core.SentTo("t2"); len(sent) != 1 || !strings.Contains(sent[0], "You conduct this ensemble now") {
-		t.Fatalf("new lead got %q", sent)
+		t.Fatalf("new conductor got %q", sent)
 	}
 	if sent := h.core.SentTo("t1"); len(sent) != 0 {
-		t.Fatalf("pm passed the lead itself, yet got %q", sent)
+		t.Fatalf("pm passed the baton itself, yet got %q", sent)
 	}
 }
 
-func TestPassByThePersonTellsTheOldLead(t *testing.T) {
+func TestPassByThePersonTellsTheOldConductor(t *testing.T) {
 	h := newHarness(t)
-	h.crew()
+	h.ensemble()
 	h.core.Statuses["t1"] = "idle"
 	h.env["HC_TERMINAL_ID"] = "t9"
 	h.core.AddTerminal("t9", nil)
@@ -222,7 +222,7 @@ func TestPassByThePersonTellsTheOldLead(t *testing.T) {
 		t.Fatalf("pass said %q", out)
 	}
 	if sent := h.core.SentTo("t1"); len(sent) != 1 || !strings.Contains(sent[0], "@pm You no longer conduct this ensemble; @engineer does.") {
-		t.Fatalf("old lead got %q", sent)
+		t.Fatalf("old conductor got %q", sent)
 	}
 	h.env["HC_TERMINAL_ID"] = "t9"
 	if out := h.ok("pass", "you"); out != "You conduct ensemble "+strings.Fields(h.ok("status"))[2][:6]+" now. Told engineer in #3.\n" {
@@ -235,7 +235,7 @@ func TestPassByThePersonTellsTheOldLead(t *testing.T) {
 
 func TestLeaseBlocksStagedCommit(t *testing.T) {
 	h := newHarness(t)
-	h.crew()
+	h.ensemble()
 	h.git("init", "-q")
 	os.MkdirAll(filepath.Join(h.dir, "src/ui"), 0o755)
 	os.WriteFile(filepath.Join(h.dir, "src/ui/cart.tsx"), []byte("x"), 0o644)
@@ -252,7 +252,7 @@ func TestLeaseBlocksStagedCommit(t *testing.T) {
 	if code != 1 || !strings.Contains(errs, "src/ui/cart.tsx  (engineer holds src/ui/** until") || strings.Contains(errs, "README.md") {
 		t.Fatalf("pm check: %d %s", code, errs)
 	}
-	// A terminal outside the crew, or no herdr at all, is never blocked.
+	// A terminal outside the ensemble, or no herdr at all, is never blocked.
 	h.env["HC_TERMINAL_ID"] = "t9"
 	if _, _, code := h.run("lease", "check", "--staged"); code != 0 {
 		t.Fatal("blocked a terminal outside the ensemble")
@@ -358,7 +358,7 @@ func TestUnknownCommandAndHelp(t *testing.T) {
 func (h *harness) started() []hctest.Started {
 	var out []hctest.Started
 	for _, r := range h.core.Runs {
-		if r.Spec.Labels[crew.LabelKind] != "courier" {
+		if r.Spec.Labels[ensemble.LabelKind] != "courier" {
 			out = append(out, r)
 		}
 	}
@@ -367,20 +367,20 @@ func (h *harness) started() []hctest.Started {
 
 func TestEnsembleFlagAndEnvironment(t *testing.T) {
 	h := newHarness(t)
-	id := h.crew()
+	id := h.ensemble()
 	h.env["HC_TERMINAL_ID"] = "t9"
 	h.core.AddTerminal("t9", nil)
 	out, errs, code := h.run("status", "--ensemble", id)
 	if code != 0 || !strings.Contains(out, id) || errs != "" {
 		t.Fatalf("--ensemble: %d %q %q", code, out, errs)
 	}
-	// The old names are gone: --crew is an unknown flag and MAESTRO_CREW is not read.
-	if _, errs, code = h.run("status", "--crew", id); code == 0 || !strings.Contains(errs, "flag provided but not defined: -crew") {
-		t.Fatalf("--crew: %d %q", code, errs)
+	// Unknown flags fail, while unrelated environment variables have no effect.
+	if _, errs, code = h.run("status", "--unknown", id); code == 0 || !strings.Contains(errs, "flag provided but not defined: -unknown") {
+		t.Fatalf("--unknown: %d %q", code, errs)
 	}
-	h.env["MAESTRO_CREW"] = "nosuch"
+	h.env["MAESTRO_UNKNOWN"] = "nosuch"
 	if out, errs, code = h.run("status"); code != 0 || !strings.Contains(out, id) || errs != "" {
-		t.Fatalf("MAESTRO_CREW was read: %d %q %q", code, out, errs)
+		t.Fatalf("MAESTRO_UNKNOWN was read: %d %q %q", code, out, errs)
 	}
 	h.env["MAESTRO_ENSEMBLE"] = "nosuch"
 	if _, _, code = h.run("status"); code == 0 {
@@ -390,7 +390,7 @@ func TestEnsembleFlagAndEnvironment(t *testing.T) {
 
 func TestPlayerEnvironment(t *testing.T) {
 	h := newHarness(t)
-	h.crew()
+	h.ensemble()
 	delete(h.env, "HC_TERMINAL_ID")
 	h.env["MAESTRO_PLAYER"] = "engineer"
 	if out := h.ok("cue", "@pm", "hi"); !strings.Contains(out, "Posted #1") {
@@ -400,9 +400,9 @@ func TestPlayerEnvironment(t *testing.T) {
 		t.Fatalf("read 1 = %q", got)
 	}
 	delete(h.env, "MAESTRO_PLAYER")
-	h.env["MAESTRO_MEMBER"] = "engineer" // the old name is not read: this posts as you
+	h.env["MAESTRO_OTHER"] = "engineer" // an unrelated variable is not read: this posts as you
 	if _, errs, code := h.run("cue", "@pm", "again"); code != 0 || errs != "" {
-		t.Fatalf("MAESTRO_MEMBER: %d %q", code, errs)
+		t.Fatalf("MAESTRO_OTHER: %d %q", code, errs)
 	}
 	if got := h.ok("read", "2"); !strings.Contains(got, "from you") {
 		t.Fatalf("read 2 = %q", got)
@@ -416,7 +416,7 @@ func TestPlayerEnvironment(t *testing.T) {
 
 func TestRefusedLeaseTellsTheHolderOnce(t *testing.T) {
 	h := newHarness(t)
-	h.crew()
+	h.ensemble()
 	h.git("init", "-q")
 	os.MkdirAll(filepath.Join(h.dir, "src/ui"), 0o755)
 	os.WriteFile(filepath.Join(h.dir, "src/ui/cart.tsx"), []byte("x"), 0o644)
@@ -435,20 +435,22 @@ func TestRefusedLeaseTellsTheHolderOnce(t *testing.T) {
 		t.Fatalf("log:\n%s", log)
 	}
 	// You see who is stuck until the lease that stopped it is gone.
-	needs := func() string {
+	needs := func() []map[string]any {
 		var snap struct {
 			Needs []map[string]any `json:"needs_you"`
 		}
-		json.Unmarshal([]byte(h.ok("snapshot", "--json")), &snap)
-		b, _ := json.Marshal(snap.Needs)
-		return string(b)
+		if err := json.Unmarshal([]byte(h.ok("snapshot", "--json")), &snap); err != nil {
+			t.Fatal(err)
+		}
+		return snap.Needs
 	}
-	if got := needs(); !strings.Contains(got, `{"member":"pm","msg":"blocked by engineer's lease on src/ui/**","since_ms":`) || !strings.Contains(got, `"type":"error"`) {
-		t.Fatalf("needs_you after the refusal: %s", got)
+	if got := needs(); len(got) != 1 || got[0]["player"] != "pm" || got[0]["type"] != "error" ||
+		got[0]["msg"] != "blocked by engineer's lease on src/ui/**" || got[0]["since_ms"] == nil {
+		t.Fatalf("needs_you after the refusal: %v", got)
 	}
 	h.env["HC_TERMINAL_ID"] = "t2"
 	h.ok("unlease")
-	if got := needs(); strings.Contains(got, "blocked by") {
-		t.Fatalf("needs_you after unlease: %s", got)
+	if got := needs(); len(got) != 0 {
+		t.Fatalf("needs_you after unlease: %v", got)
 	}
 }

@@ -6,19 +6,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/progamesigner/maestro/internal/crew"
+	"github.com/progamesigner/maestro/internal/ensemble"
 	"github.com/progamesigner/maestro/internal/hc"
 )
 
 func TestSnapshotCommand(t *testing.T) {
 	h := newHarness(t)
-	if out := h.ok("snapshot", "--json"); !strings.Contains(out, `"crew":null`) || !strings.Contains(out, `"members":[]`) {
+	if out := h.ok("snapshot", "--json"); !strings.Contains(out, `"ensemble":null`) || !strings.Contains(out, `"players":[]`) {
 		t.Fatalf("no ensemble: %s", out)
 	}
 	if out := h.ok("snapshot"); !strings.Contains(out, "No ensemble is open") {
 		t.Fatalf("no ensemble, human: %s", out)
 	}
-	h.crew()
+	h.ensemble()
 	h.core.SetStatus("t2", "blocked")
 	h.ok("cue", "@you ship it?")
 	out := h.ok("snapshot")
@@ -27,15 +27,15 @@ func TestSnapshotCommand(t *testing.T) {
 			t.Errorf("summary lacks %q:\n%s", want, out)
 		}
 	}
-	var snap crew.Snapshot
-	if err := json.Unmarshal([]byte(h.ok("snapshot", "--json", "--posts", "1")), &snap); err != nil || snap.Crew == nil || len(snap.Posts) != 1 || snap.Me != "pm" {
+	var snap ensemble.Snapshot
+	if err := json.Unmarshal([]byte(h.ok("snapshot", "--json", "--posts", "1")), &snap); err != nil || snap.Ensemble == nil || len(snap.Posts) != 1 || snap.Me != "pm" {
 		t.Fatalf("snapshot --json = %+v, %v", snap, err)
 	}
 }
 
 func TestStatusListsWhatNeedsYou(t *testing.T) {
 	h := newHarness(t)
-	h.crew()
+	h.ensemble()
 	if out := h.ok("status"); !strings.Contains(out, "Nothing needs you.") {
 		t.Fatalf("status with nothing to do:\n%s", out)
 	}
@@ -52,7 +52,7 @@ func TestStatusListsWhatNeedsYou(t *testing.T) {
 
 func TestNeedsSayHowLongTheyWaited(t *testing.T) {
 	h := newHarness(t)
-	h.crew()
+	h.ensemble()
 	now := h.with(nil, nil).Now()
 	h.core.Report("t2", hc.AgentStatus{State: "blocked", Kind: "permission", Msg: "run npm test"}, now.Add(-12*time.Minute))
 	h.core.Report("t1", hc.AgentStatus{State: "idle"}, now.Add(-125*time.Minute))

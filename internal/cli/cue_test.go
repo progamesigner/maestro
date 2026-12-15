@@ -5,23 +5,23 @@ import (
 	"testing"
 	"time"
 
-	"github.com/progamesigner/maestro/internal/crew"
+	"github.com/progamesigner/maestro/internal/ensemble"
 )
 
 // TestCueSaysWhatBecameOfEachRecipient: a post another deliverer already typed in is not "waiting", and a
-// busy member is told apart from one Maestro cannot reach at all.
+// busy player is told apart from one Maestro cannot reach at all.
 func TestCueSaysWhatBecameOfEachRecipient(t *testing.T) {
 	h := newHarness(t)
-	id := h.crew()
+	id := h.ensemble()
 	h.core.AddTerminal("t3", nil)
 	h.ok("add", "qa", "--agent", "agy", "--terminal", "t3")
 	h.core.Statuses["t3"] = "working"
 	h.ok("add", "ux", "--agent", "pi")
 	ctx := context.Background()
-	other := &crew.Store{Core: h.core, Now: func() time.Time { return time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC) }}
+	other := &ensemble.Store{Core: h.core, Now: func() time.Time { return time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC) }}
 	fired := false
 	h.core.BeforeGet = func(name string) {
-		if name == "maestro-"+id+"-cur" && !fired {
+		if name == "maestro-v2-"+id+"-cur" && !fired {
 			fired = true // the courier types the post into the engineer just before the cue tries
 			c, err := other.Load(ctx, id)
 			if err != nil {
@@ -42,9 +42,9 @@ func TestCueSaysWhatBecameOfEachRecipient(t *testing.T) {
 
 func TestCueBehindAnotherDelivery(t *testing.T) {
 	h := newHarness(t)
-	id := h.crew()
+	id := h.ensemble()
 	ctx := context.Background()
-	doc := "maestro-" + id + "-cur"
+	doc := "maestro-v2-" + id + "-cur"
 	d, _ := h.core.DocGet(ctx, doc)
 	held := map[string]any{"at": map[string]int{}, "claims": map[string]any{
 		"engineer": map[string]any{"holder": "courier", "until": "2026-12-13T10:00:15Z"},
@@ -63,8 +63,8 @@ func TestCueBehindAnotherDelivery(t *testing.T) {
 // TestCueCountsTextThatWentInAsDelivered: the claim was taken over between the send and the cursor write, so
 // the cursor still sits before the post. The text did go in.
 func TestCueCountsTextThatWentInAsDelivered(t *testing.T) {
-	p := crew.Post{Seq: 3}
-	note := deliveryNote(p, []crew.Delivery{{Member: "engineer", Posts: 1, Status: "idle", Cursor: 2}}, func() string { return "" })
+	p := ensemble.Post{Seq: 3}
+	note := deliveryNote(p, []ensemble.Delivery{{Player: "engineer", Posts: 1, Status: "idle", Cursor: 2}}, func() string { return "" })
 	if note != " Delivered to engineer." {
 		t.Fatalf("note = %q", note)
 	}

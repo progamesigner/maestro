@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/progamesigner/maestro/docs/snapshot.schema.json",
   "title": "baton JSON output, the contract between baton and the panel",
-  "description": "The root validates `baton snapshot --json` (version 1). $defs also holds the other --json outputs. Rules a schema cannot state, such as the order of needs_you and the lead mark, are in docs/panel.md and mod/logic.js validateSnapshot. Keywords used: $ref, type, const, enum, properties, required, additionalProperties, items, minItems, maxItems, minimum, maximum, minLength, pattern, format (date-time), oneOf; the checkers in internal/cli/schema_test.go and mod/test/schema.js reject any other.",
+  "description": "The root validates `baton snapshot --json` (version 2). $defs also holds the other --json outputs. Rules a schema cannot state, such as the order of needs_you and the conductor mark, are in docs/panel.md and mod/logic.js validateSnapshot. Keywords used: $ref, type, const, enum, properties, required, additionalProperties, items, minItems, maxItems, minimum, maximum, minLength, pattern, format (date-time), oneOf; the checkers in internal/cli/schema_test.go and mod/test/schema.js reject any other.",
   "$ref": "#/$defs/snapshot",
   "$defs": {
     "time": {
@@ -16,7 +16,7 @@
       "enum": ["idle", "working", "done", "blocked", "error", "starting", "gone", ""]
     },
     "reported": {
-      "description": "A status word as a terminal reports it: peek refuses a gone member, so gone never appears.",
+      "description": "A status word as a terminal reports it: peek refuses a gone player, so gone never appears.",
       "enum": ["idle", "working", "done", "blocked", "error", ""]
     },
     "mode": { "enum": ["shared", "worktree", "readonly"] },
@@ -35,14 +35,14 @@
     "snapshot": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["v", "token", "me", "crews", "crew", "members", "needs_you", "posts", "last_seq", "tasks", "leases"],
+      "required": ["v", "token", "me", "ensembles", "ensemble", "players", "needs_you", "posts", "last_seq", "tasks", "leases"],
       "properties": {
-        "v": { "const": 1 },
+        "v": { "const": 2 },
         "token": { "type": "string", "minLength": 1 },
         "me": { "$ref": "#/$defs/name" },
-        "crews": { "type": "array", "items": { "$ref": "#/$defs/crewRef" } },
-        "crew": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/crewInfo" }] },
-        "members": { "type": "array", "items": { "$ref": "#/$defs/member" } },
+        "ensembles": { "type": "array", "items": { "$ref": "#/$defs/ensembleRef" } },
+        "ensemble": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/ensembleInfo" }] },
+        "players": { "type": "array", "items": { "$ref": "#/$defs/player" } },
         "needs_you": { "type": "array", "items": { "$ref": "#/$defs/need" } },
         "posts": { "type": "array", "items": { "$ref": "#/$defs/snapshotPost" } },
         "last_seq": { "type": "integer", "minimum": 0 },
@@ -51,10 +51,10 @@
       },
       "oneOf": [
         {
-          "description": "No crew open: every list but crews is empty.",
+          "description": "No ensemble open: every list but ensembles is empty.",
           "properties": {
-            "crew": { "type": "null" },
-            "members": { "maxItems": 0 },
+            "ensemble": { "type": "null" },
+            "players": { "maxItems": 0 },
             "needs_you": { "maxItems": 0 },
             "posts": { "maxItems": 0 },
             "tasks": { "maxItems": 0 },
@@ -62,35 +62,35 @@
           }
         },
         {
-          "description": "A crew is shown.",
-          "properties": { "crew": { "type": "object" } }
+          "description": "An ensemble is shown.",
+          "properties": { "ensemble": { "type": "object" } }
         }
       ]
     },
-    "crewRef": {
+    "ensembleRef": {
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "title"],
       "properties": { "id": { "$ref": "#/$defs/name" }, "title": { "type": "string" } }
     },
-    "crewInfo": {
+    "ensembleInfo": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "title", "goal", "lead", "created", "repo", "max_players"],
+      "required": ["id", "title", "goal", "conductor", "created", "repo", "max_players"],
       "properties": {
         "id": { "$ref": "#/$defs/name" },
         "title": { "type": "string" },
         "goal": { "type": "string" },
-        "lead": { "$ref": "#/$defs/name" },
+        "conductor": { "$ref": "#/$defs/name" },
         "created": { "$ref": "#/$defs/time" },
         "repo": { "type": "string" },
         "max_players": { "type": "integer", "minimum": 1 }
       }
     },
-    "member": {
+    "player": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "agent", "role", "mode", "terminal", "status", "kind", "msg", "progress", "lead", "task", "undelivered", "leases", "starting_ms"],
+      "required": ["name", "agent", "role", "mode", "terminal", "status", "kind", "msg", "progress", "conductor", "task", "undelivered", "leases", "starting_ms"],
       "properties": {
         "name": { "$ref": "#/$defs/name" },
         "agent": { "type": "string" },
@@ -101,7 +101,7 @@
         "kind": { "type": "string" },
         "msg": { "type": "string" },
         "progress": { "type": ["integer", "null"] },
-        "lead": { "type": "boolean" },
+        "conductor": { "type": "boolean" },
         "task": { "type": ["integer", "null"], "minimum": 1 },
         "undelivered": { "type": "integer", "minimum": 0 },
         "leases": { "type": "integer", "minimum": 0 },
@@ -113,10 +113,10 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["type", "member", "kind", "msg", "since_ms"],
+          "required": ["type", "player", "kind", "msg", "since_ms"],
           "properties": {
             "type": { "const": "blocked" },
-            "member": { "$ref": "#/$defs/name" },
+            "player": { "$ref": "#/$defs/name" },
             "kind": { "type": "string" },
             "msg": { "type": "string" },
             "since_ms": { "$ref": "#/$defs/sinceMs" }
@@ -137,10 +137,10 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["type", "member", "since", "since_ms"],
+          "required": ["type", "player", "since", "since_ms"],
           "properties": {
             "type": { "const": "idle" },
-            "member": { "$ref": "#/$defs/name" },
+            "player": { "$ref": "#/$defs/name" },
             "since": { "$ref": "#/$defs/time" },
             "since_ms": { "$ref": "#/$defs/sinceMs" }
           }
@@ -148,10 +148,10 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["type", "member", "msg", "since_ms"],
+          "required": ["type", "player", "msg", "since_ms"],
           "properties": {
             "type": { "const": "error" },
-            "member": { "$ref": "#/$defs/name" },
+            "player": { "$ref": "#/$defs/name" },
             "msg": { "type": "string" },
             "since_ms": { "$ref": "#/$defs/sinceMs" }
           }
@@ -193,10 +193,10 @@
     "lease": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["glob", "member", "expires"],
+      "required": ["glob", "player", "expires"],
       "properties": {
         "glob": { "type": "string", "minLength": 1 },
-        "member": { "$ref": "#/$defs/name" },
+        "player": { "$ref": "#/$defs/name" },
         "expires": { "$ref": "#/$defs/time" }
       }
     },
@@ -205,12 +205,12 @@
       "description": "baton init --json.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["crew", "title", "lead", "members", "courier"],
+      "required": ["ensemble", "title", "conductor", "players", "courier"],
       "properties": {
-        "crew": { "$ref": "#/$defs/name" },
+        "ensemble": { "$ref": "#/$defs/name" },
         "title": { "type": "string" },
-        "lead": { "$ref": "#/$defs/name" },
-        "members": {
+        "conductor": { "$ref": "#/$defs/name" },
+        "players": {
           "type": "array",
           "items": {
             "type": "object",
@@ -232,9 +232,9 @@
       "description": "baton peek NAME --json.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["member", "terminal", "status", "lines"],
+      "required": ["player", "terminal", "status", "lines"],
       "properties": {
-        "member": { "$ref": "#/$defs/name" },
+        "player": { "$ref": "#/$defs/name" },
         "terminal": { "type": "string", "minLength": 1 },
         "status": { "$ref": "#/$defs/reported" },
         "lines": { "type": "array", "items": { "type": "string" } }

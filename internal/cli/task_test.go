@@ -5,12 +5,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/progamesigner/maestro/internal/crew"
+	"github.com/progamesigner/maestro/internal/ensemble"
 )
 
 func TestTaskCommands(t *testing.T) {
 	h := newHarness(t)
-	h.crew()
+	h.ensemble()
 	if out := h.ok("task", "add", "Build", "the", "cart", "--to", "engineer"); out != "Task #1 added, claimed by engineer.\nPosted #1. Delivered to engineer.\n" {
 		t.Fatalf("add said %q", out)
 	}
@@ -29,11 +29,11 @@ func TestTaskCommands(t *testing.T) {
 		t.Fatalf("done said %q", out)
 	}
 	if sent := h.core.SentTo("t1"); len(sent) != 1 || sent[0] != "[maestro #2 from engineer] @pm task #1 is done: reducer merged." {
-		t.Fatalf("lead got %q", sent)
+		t.Fatalf("conductor got %q", sent)
 	}
 
-	// Someone else's claimed task is off limits to a plain member.
-	h.env["HC_TERMINAL_ID"] = "t1" // the lead adds members
+	// Someone else's claimed task is off limits to a plain player.
+	h.env["HC_TERMINAL_ID"] = "t1" // the conductor adds players
 	h.ok("add", "qa", "--agent", "agy")
 	h.env["MAESTRO_PLAYER"] = "qa"
 	h.env["HC_TERMINAL_ID"] = "" // not engineer's terminal, which would contradict MAESTRO_PLAYER
@@ -43,11 +43,11 @@ func TestTaskCommands(t *testing.T) {
 	delete(h.env, "MAESTRO_PLAYER")
 	h.env["HC_TERMINAL_ID"] = "t1"
 	if out := h.ok("task", "drop", "2"); out != "Task #2 is open again.\n" {
-		t.Fatalf("lead drop said %q", out)
+		t.Fatalf("conductor drop said %q", out)
 	}
-	// The lead finishing a task posts nothing to itself.
+	// The conductor finishing a task posts nothing to itself.
 	if out := h.ok("task", "done", "2"); out != "Task #2 is done.\n" {
-		t.Fatalf("lead done said %q", out)
+		t.Fatalf("conductor done said %q", out)
 	}
 
 	list := h.ok("task", "list")
@@ -56,7 +56,7 @@ func TestTaskCommands(t *testing.T) {
 			t.Errorf("list lacks %q:\n%s", want, list)
 		}
 	}
-	var tasks []crew.Task
+	var tasks []ensemble.Task
 	if err := json.Unmarshal([]byte(h.ok("task", "list", "--json")), &tasks); err != nil || len(tasks) != 2 || tasks[0].Note != "reducer merged" {
 		t.Fatalf("list --json = %+v, %v", tasks, err)
 	}
@@ -67,7 +67,7 @@ func TestTaskCommands(t *testing.T) {
 
 func TestTaskListEmptyJSON(t *testing.T) {
 	h := newHarness(t)
-	h.crew()
+	h.ensemble()
 	if out := h.ok("task", "list", "--json"); out != "[]\n" {
 		t.Fatalf("list --json = %q", out)
 	}

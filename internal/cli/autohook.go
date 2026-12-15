@@ -10,7 +10,7 @@ import (
 )
 
 // ensureHooks installs the git lease hooks in the repository that holds dir, and with claude the Claude Code
-// hook too, unless they are there already. It tells w what it did. Failures are warnings: the crew still runs.
+// hook too, unless they are there already. It tells w what it did. Failures are warnings: the ensemble still runs.
 func (r *runner) ensureHooks(dir string, claude bool, w io.Writer) {
 	in := *r
 	in.Stdout = w

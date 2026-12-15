@@ -23,10 +23,10 @@ func (h *harness) conforms(s *schema, ref string, args ...string) string {
 func TestSnapshotFollowsTheSchema(t *testing.T) {
 	s := loadSchema(t)
 	h := newHarness(t)
-	h.conforms(s, "#", "snapshot", "--json") // no crew
+	h.conforms(s, "#", "snapshot", "--json") // no ensemble
 
 	h.getwd = h.dir
-	h.crew() // pm conducts from t1; engineer at t2
+	h.ensemble() // pm conducts from t1; engineer at t2
 	h.roomFor("5")
 	h.repo(true)
 	h.core.AddTerminal("t3", nil)
@@ -47,7 +47,7 @@ func TestSnapshotFollowsTheSchema(t *testing.T) {
 	h.ok("task", "done", "3", "--note", "merged")
 	h.ok("lease", "src/ui/**")
 
-	for _, as := range []string{"t1", "t2", ""} { // the lead, a member, and you
+	for _, as := range []string{"t1", "t2", ""} { // the conductor, a player, and you
 		h.env["HC_TERMINAL_ID"] = as
 		h.conforms(s, "#", "snapshot", "--json")
 		h.conforms(s, "#", "snapshot", "--json", "--posts", "1")
@@ -69,7 +69,7 @@ func TestSnapshotFollowsTheSchema(t *testing.T) {
 		}
 	}
 	h.ok("pass", "you")
-	h.conforms(s, "#", "snapshot", "--json") // you lead
+	h.conforms(s, "#", "snapshot", "--json") // you conduct
 }
 
 func TestOtherJSONOutputsFollowTheSchema(t *testing.T) {
@@ -78,11 +78,11 @@ func TestOtherJSONOutputsFollowTheSchema(t *testing.T) {
 	h.getwd = h.dir
 	h.repo(true)
 	h.conforms(s, "#/$defs/init", "init", "--json", "--conductor", "claude", "--title", "Checkout", "--goal", "Ship it")
-	h.conforms(s, "#/$defs/init", "init", "--json", "--title", "Plain", "--no-courier") // no members, no courier
+	h.conforms(s, "#/$defs/init", "init", "--json", "--title", "Plain", "--no-courier") // no players, no courier
 
 	h2 := newHarness(t)
 	h2.getwd = h2.dir
-	h2.crew()
+	h2.ensemble()
 	h2.repo(true)
 	h2.ok("add", "dev", "--agent", "codex", "--spawn")
 	addr := h2.core.Runs[0].Address
@@ -116,7 +116,7 @@ func TestOtherJSONOutputsFollowTheSchema(t *testing.T) {
 func TestDoctorFollowsTheSchema(t *testing.T) {
 	s := loadSchema(t)
 	h := doctorEnv(t)
-	healthy(t, h, h.crew())
+	healthy(t, h, h.ensemble())
 	h.conforms(s, "#/$defs/doctor", "doctor", "--json")
 
 	h.env["PATH"] = t.TempDir() // no hc: a check fails, and doctor exits 1 with the same shape

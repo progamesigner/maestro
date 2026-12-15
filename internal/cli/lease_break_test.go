@@ -7,7 +7,7 @@ import (
 
 func TestLeaseBreak(t *testing.T) {
 	h := newHarness(t)
-	h.crew() // pm leads at t1; engineer at t2
+	h.ensemble() // pm leads at t1; engineer at t2
 	h.env["HC_TERMINAL_ID"] = "t2"
 	h.ok("lease", "src/**")
 	h.ok("lease", "docs/**")
@@ -29,7 +29,7 @@ func TestLeaseBreak(t *testing.T) {
 	}
 	h.ok("unlease")
 
-	// By member name, and as you: every lease the member holds goes in one notice.
+	// By player name, and as you: every lease the player holds goes in one notice.
 	h.env["HC_TERMINAL_ID"] = "t2"
 	h.ok("lease", "src/**")
 	h.env["HC_TERMINAL_ID"] = ""
@@ -45,8 +45,8 @@ func TestLeaseBreak(t *testing.T) {
 	h.ok("lease", "engineer")
 	h.env["HC_TERMINAL_ID"] = ""
 	h.fails("engineer is both a player and a leased pattern; add --player or --glob", "lease", "break", "engineer")
-	if _, errs, code := h.run("lease", "break", "engineer", "--member"); code == 0 || !strings.Contains(errs, "flag provided but not defined: -member") {
-		t.Fatalf("break --member: %d %q", code, errs)
+	if _, errs, code := h.run("lease", "break", "engineer", "--unknown"); code == 0 || !strings.Contains(errs, "flag provided but not defined: -unknown") {
+		t.Fatalf("break --unknown: %d %q", code, errs)
 	}
 	h.ok("lease", "break", "engineer", "--player")
 	h.env["HC_TERMINAL_ID"] = "t2"
@@ -59,7 +59,7 @@ func TestLeaseBreak(t *testing.T) {
 
 func TestCueSuggestsTheNearestName(t *testing.T) {
 	h := newHarness(t)
-	h.crew()
+	h.ensemble()
 	h.fails("@egnineer is not in the ensemble; did you mean @engineer? Players: engineer, pm", "cue", "@egnineer hi")
 	h.fails("@Engneer is not in the ensemble; did you mean @engineer?", "cue", "@Engneer hi")
 	if _, errs, _ := h.run("cue", "@zed hi"); strings.Contains(errs, "did you mean") {
@@ -67,9 +67,9 @@ func TestCueSuggestsTheNearestName(t *testing.T) {
 	}
 }
 
-func TestPassToAReadonlyMemberSaysSo(t *testing.T) {
+func TestPassToAReadonlyPlayerSaysSo(t *testing.T) {
 	h := newHarness(t)
-	h.crew()
+	h.ensemble()
 	h.core.AddTerminal("t3", nil)
 	h.ok("add", "qa", "--agent", "pi", "--mode", "readonly", "--terminal", "t3")
 	if out := h.ok("pass", "qa"); !strings.Contains(out, "qa is read-only: it was told not to edit files") {

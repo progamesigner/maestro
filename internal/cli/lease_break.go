@@ -5,30 +5,30 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/progamesigner/maestro/internal/crew"
+	"github.com/progamesigner/maestro/internal/ensemble"
 )
 
 const leaseBreakUsage = "usage: baton lease break GLOB|NAME [--player | --glob]"
 
-// leaseBreak releases leases another member holds, tells each holder on the board, and says what it did.
+// leaseBreak releases leases another player holds, tells each holder on the board, and says what it did.
 func (r *runner) leaseBreak(args []string) error {
 	fs, id := r.flags("lease break")
-	member := fs.Bool("player", false, "NAME is a player: break every lease it holds")
+	player := fs.Bool("player", false, "NAME is a player: break every lease it holds")
 	glob := fs.Bool("glob", false, "GLOB is a leased pattern, even if a player has the same name")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
-	if len(pos) != 1 || (*member && *glob) {
+	if len(pos) != 1 || (*player && *glob) {
 		return errors.New(leaseBreakUsage)
 	}
-	kind := crew.BreakAuto
-	if *member {
-		kind = crew.BreakMember
+	kind := ensemble.BreakAuto
+	if *player {
+		kind = ensemble.BreakPlayer
 	} else if *glob {
-		kind = crew.BreakGlob
+		kind = ensemble.BreakGlob
 	}
-	c, err := r.crew(*id)
+	c, err := r.ensemble(*id)
 	if err != nil {
 		return err
 	}
@@ -37,30 +37,27 @@ func (r *runner) leaseBreak(args []string) error {
 	if err != nil {
 		return err
 	}
-	byHolder := map[string][]crew.Lease{}
+	byHolder := map[string][]string{}
 	var holders []string
 	for _, l := range broken {
-		if byHolder[l.Member] == nil {
-			holders = append(holders, l.Member)
+		if byHolder[l.Player] == nil {
+			holders = append(holders, l.Player)
 		}
-		byHolder[l.Member] = append(byHolder[l.Member], l)
+		byHolder[l.Player] = append(byHolder[l.Player], l.Glob)
 	}
 	for _, h := range holders {
-		var globs []string
-		for _, l := range byHolder[h] {
-			globs = append(globs, l.Glob)
-		}
-		flat := crew.Flat(h)
-		fmt.Fprintf(r.Stdout, "Broke %s's lease on %s.", flat, crew.Flat(strings.Join(globs, ", ")))
+		paths := strings.Join(byHolder[h], ", ")
+		flat := ensemble.Flat(h)
+		fmt.Fprintf(r.Stdout, "Broke %s's lease on %s.", flat, ensemble.Flat(paths))
 		if h == me {
 			fmt.Fprintln(r.Stdout)
 			continue
 		}
 		text := fmt.Sprintf("@%s I broke your lease on %s; others may change those paths now. Ask me before you take it again.",
-			h, strings.Join(globs, ", "))
+			h, paths)
 		p, err := r.st.Post(r.ctx, c, me, text)
 		if err != nil {
-			fmt.Fprintf(r.Stdout, " Could not tell %s: %s\n", flat, crew.Flat(err.Error()))
+			fmt.Fprintf(r.Stdout, " Could not tell %s: %s\n", flat, ensemble.Flat(err.Error()))
 			continue
 		}
 		r.st.Notify(r.ctx, c, p)

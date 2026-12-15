@@ -89,11 +89,11 @@ func control(args []string) (string, []string, error) {
 	if len(args) >= 2 && args[0] == "-state" {
 		return args[1], args[2:], nil
 	}
-	member, home := os.Getenv("MAESTRO_PLAYER"), os.Getenv("HOME")
-	if member == "" || home == "" {
+	player, home := os.Getenv("MAESTRO_PLAYER"), os.Getenv("HOME")
+	if player == "" || home == "" {
 		return "", nil, fmt.Errorf("run me with -state FILE, or with MAESTRO_PLAYER and HOME set")
 	}
-	return filepath.Join(home, "fakeagent", member), args, nil
+	return filepath.Join(home, "fakeagent", player), args, nil
 }
 
 // payload turns "blocked kind=permission msg=run npm test" into an OSC 7501 record. The core takes

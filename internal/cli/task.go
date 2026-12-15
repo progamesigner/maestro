@@ -8,10 +8,8 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/progamesigner/maestro/internal/crew"
+	"github.com/progamesigner/maestro/internal/ensemble"
 )
-
-func init() { commands["task"] = (*runner).task }
 
 const taskUsage = `usage: baton task add "title" [--to NAME] | claim N | done N [--note TEXT] | drop N | give N NAME | reopen N [--note TEXT] | list [--json]`
 
@@ -24,11 +22,7 @@ func (r *runner) task(args []string) error {
 	to := fs.String("to", "", "with add: claim the task for this player and tell it")
 	note := fs.String("note", "", "with done: what came of it, for the conductor; with reopen: what is still wrong")
 	asJSON := fs.Bool("json", false, "with list: print JSON")
-	pos, err := parse(fs, args)
-	if err != nil {
-		return err
-	}
-	c, err := r.crew(*id)
+	c, pos, err := r.target(fs, id, args, "")
 	if err != nil {
 		return err
 	}
@@ -49,11 +43,11 @@ func (r *runner) task(args []string) error {
 		}
 		fmt.Fprintf(r.Stdout, "Task #%d added", t.ID)
 		if t.Owner != "" {
-			fmt.Fprintf(r.Stdout, ", claimed by %s", crew.Flat(t.Owner))
+			fmt.Fprintf(r.Stdout, ", claimed by %s", ensemble.Flat(t.Owner))
 		}
 		fmt.Fprintln(r.Stdout, ".")
 		if t.Owner != "" && t.Owner != me {
-			r.tell(c, me, crew.TaskNotice(t.Owner, t.ID, t.Title))
+			r.tell(c, me, ensemble.TaskNotice(t.Owner, t.ID, t.Title))
 		}
 		return nil
 	}
@@ -70,10 +64,10 @@ func (r *runner) task(args []string) error {
 		if err != nil {
 			return err
 		}
-		if t.Owner == crew.You {
-			fmt.Fprintf(r.Stdout, "You have task #%d: %s\n", t.ID, crew.Flat(t.Title))
+		if t.Owner == ensemble.You {
+			fmt.Fprintf(r.Stdout, "You have task #%d: %s\n", t.ID, ensemble.Flat(t.Title))
 		} else {
-			fmt.Fprintf(r.Stdout, "%s has task #%d: %s\n", crew.Flat(t.Owner), t.ID, crew.Flat(t.Title))
+			fmt.Fprintf(r.Stdout, "%s has task #%d: %s\n", ensemble.Flat(t.Owner), t.ID, ensemble.Flat(t.Title))
 		}
 	case "done":
 		t, c, err := r.st.FinishTask(r.ctx, c.ID, n, me, *note)
@@ -81,12 +75,12 @@ func (r *runner) task(args []string) error {
 			return err
 		}
 		fmt.Fprintf(r.Stdout, "Task #%d is done.\n", t.ID)
-		if c.Lead != me {
+		if c.Conductor != me {
 			what := t.Note
 			if what == "" {
 				what = t.Title
 			}
-			r.tell(c, me, crew.TaskDoneNotice(c.Lead, t.ID, what))
+			r.tell(c, me, ensemble.TaskDoneNotice(c.Conductor, t.ID, what))
 		}
 	case "drop":
 		t, err := r.st.DropTask(r.ctx, c.ID, n, me)
@@ -99,8 +93,8 @@ func (r *runner) task(args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(r.Stdout, "%s has task #%d: %s\n", crew.Flat(t.Owner), t.ID, crew.Flat(t.Title))
-		if text := crew.GiveNotice(c, t, prev, me); text != "" {
+		fmt.Fprintf(r.Stdout, "%s has task #%d: %s\n", ensemble.Flat(t.Owner), t.ID, ensemble.Flat(t.Title))
+		if text := ensemble.GiveNotice(c, t, prev, me); text != "" {
 			r.tell(c, me, text)
 		}
 	case "reopen":
@@ -111,13 +105,13 @@ func (r *runner) task(args []string) error {
 		if t.Owner == "" {
 			fmt.Fprintf(r.Stdout, "Task #%d is open again", t.ID)
 		} else {
-			fmt.Fprintf(r.Stdout, "Task #%d is %s's again", t.ID, crew.Flat(t.Owner))
+			fmt.Fprintf(r.Stdout, "Task #%d is %s's again", t.ID, ensemble.Flat(t.Owner))
 		}
 		if t.Note != "" {
-			fmt.Fprintf(r.Stdout, ": %s", crew.Flat(t.Note))
+			fmt.Fprintf(r.Stdout, ": %s", ensemble.Flat(t.Note))
 		}
 		fmt.Fprintln(r.Stdout)
-		if text := crew.ReopenNotice(c, t, me); text != "" {
+		if text := ensemble.ReopenNotice(c, t, me); text != "" {
 			r.tell(c, me, text)
 		}
 	default:
@@ -128,7 +122,7 @@ func (r *runner) task(args []string) error {
 
 // tell posts a notice and delivers it now where it can. The task change already happened, so a failed post
 // is reported but does not fail the command.
-func (r *runner) tell(c *crew.Crew, from, text string) {
+func (r *runner) tell(c *ensemble.Ensemble, from, text string) {
 	p, err := r.st.Notice(r.ctx, c, from, r.terminalID(), text)
 	if err != nil {
 		fmt.Fprintln(r.Stderr, "baton: could not post:", err)
@@ -137,11 +131,11 @@ func (r *runner) tell(c *crew.Crew, from, text string) {
 	r.reportPost(c, p, r.st.Notify(r.ctx, c, p))
 }
 
-func (r *runner) taskList(c *crew.Crew, asJSON bool) error {
+func (r *runner) taskList(c *ensemble.Ensemble, asJSON bool) error {
 	if asJSON {
 		tasks := c.Tasks
 		if tasks == nil {
-			tasks = []crew.Task{}
+			tasks = []ensemble.Task{}
 		}
 		return json.NewEncoder(r.Stdout).Encode(tasks)
 	}
@@ -151,9 +145,9 @@ func (r *runner) taskList(c *crew.Crew, asJSON bool) error {
 	}
 	tw := tabwriter.NewWriter(r.Stdout, 0, 0, 2, ' ', 0)
 	for _, t := range c.Tasks {
-		line := fmt.Sprintf("  #%d\t%s\t%s\t%s", t.ID, crew.Flat(t.State), orDash(t.Owner), crew.Flat(t.Title))
+		line := fmt.Sprintf("  #%d\t%s\t%s\t%s", t.ID, ensemble.Flat(t.State), orDash(t.Owner), ensemble.Flat(t.Title))
 		if t.Note != "" {
-			line += " (" + crew.Flat(t.Note) + ")"
+			line += " (" + ensemble.Flat(t.Note) + ")"
 		}
 		fmt.Fprintln(tw, line)
 	}

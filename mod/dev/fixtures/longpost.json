@@ -1,23 +1,23 @@
 {
-  "v": 1,
+  "v": 2,
   "token": "c0000000000000c1",
   "me": "you",
-  "crews": [
+  "ensembles": [
     {
       "id": "a41f07",
       "title": "Search latency"
     }
   ],
-  "crew": {
+  "ensemble": {
     "id": "a41f07",
     "title": "Search latency",
     "goal": "p95 under 200 ms on /search",
-    "lead": "you",
+    "conductor": "you",
     "created": "2026-12-13T10:00:00Z",
     "repo": "",
     "max_players": 4
   },
-  "members": [
+  "players": [
     {
       "name": "perf",
       "agent": "claude",
@@ -28,7 +28,7 @@
       "kind": "",
       "msg": "profile posted",
       "progress": null,
-      "lead": false,
+      "conductor": false,
       "task": null,
       "undelivered": 0,
       "leases": 0,
@@ -44,7 +44,7 @@
       "kind": "",
       "msg": "cache key without session id",
       "progress": 15,
-      "lead": false,
+      "conductor": false,
       "task": 1,
       "undelivered": 0,
       "leases": 1,
@@ -60,7 +60,7 @@
       "kind": "",
       "msg": "running load script",
       "progress": null,
-      "lead": false,
+      "conductor": false,
       "task": null,
       "undelivered": 0,
       "leases": 0,
@@ -86,7 +86,7 @@
       "to": [
         "you"
       ],
-      "text": "@you The p95 is 640 ms. Most of it is the facet count query, which scans the whole index for every request because the cache key includes the session id. Dropping the session id from the key and warming the top 50 facets at start brings p95 to 180 ms in my runs; the remaining time is JSON encoding of the result list, which we can stream later. I have not changed anything yet. Want me to make the cache change in my worktree, or hand it to the backend member?",
+      "text": "@you The p95 is 640 ms. Most of it is the facet count query, which scans the whole index for every request because the cache key includes the session id. Dropping the session id from the key and warming the top 50 facets at start brings p95 to 180 ms in my runs; the remaining time is JSON encoding of the result list, which we can stream later. I have not changed anything yet. Want me to make the cache change in my worktree, or hand it to the backend player?",
       "att": "",
       "size": 0,
       "at": "2026-12-13T10:09:00Z"
@@ -141,7 +141,7 @@
   "leases": [
     {
       "glob": "internal/search/**",
-      "member": "backend",
+      "player": "backend",
       "expires": "2026-12-13T11:15:00Z"
     }
   ]

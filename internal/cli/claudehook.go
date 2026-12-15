@@ -31,7 +31,8 @@ func (r *runner) claudeHook(install bool) error {
 		return err
 	}
 	// A planted link could aim the hook at the person's global settings.
-	if dest := settingsTarget(file); !within(dest, root) {
+	dest := settingsTarget(file)
+	if !within(dest, root) {
 		return fmt.Errorf("%s leads to %s, outside the repository; baton writes only inside it", file, dest)
 	}
 	_, lerr := os.Lstat(file)
@@ -46,12 +47,11 @@ func (r *runner) claudeHook(install bool) error {
 			return fmt.Errorf("%s: %w", file, err)
 		}
 	}
-	var changed bool
+	var command string
 	if install {
-		changed, err = addToolHook(&settings, shellQuote(r.Executable)+toolCheck)
-	} else {
-		changed, err = removeToolHook(&settings)
+		command = shellQuote(r.Executable) + toolCheck
 	}
+	changed, err := setToolHook(&settings, command)
 	if err != nil {
 		return fmt.Errorf("%s: %w", file, err)
 	}
@@ -66,7 +66,7 @@ func (r *runner) claudeHook(install bool) error {
 	if err := enc.Encode(settings); err != nil {
 		return err
 	}
-	if err := writeAtomic(file, b.Bytes()); err != nil {
+	if err := writeAtomic(dest, b.Bytes()); err != nil {
 		return err
 	}
 	if !install {
@@ -127,26 +127,19 @@ func settingsTarget(file string) string {
 	return location(file)
 }
 
-// writeAtomic replaces a file, or the file a symlink points at, by renaming a finished copy over it.
+// The caller resolves settings symlinks before checking the repository boundary.
 func writeAtomic(file string, data []byte) error {
 	mode := os.FileMode(0o644)
-	if real, err := filepath.EvalSymlinks(file); err == nil {
-		file = real
-		if info, err := os.Stat(file); err == nil {
-			mode = info.Mode().Perm()
-		}
-	} else if link, err := os.Readlink(file); err == nil {
-		// A link to a file that does not exist yet: create that file and keep the link.
-		if !filepath.IsAbs(link) {
-			link = filepath.Join(filepath.Dir(file), link)
-		}
-		file = link
+	if info, err := os.Stat(file); err == nil {
+		mode = info.Mode().Perm()
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	dir := filepath.Dir(file)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".settings.local.json.*")
+	tmp, err := os.CreateTemp(dir, ".maestro-write-*")
 	if err != nil {
 		return err
 	}
@@ -190,32 +183,8 @@ type hookCmd struct {
 // claudeHookTimeout, in seconds, outlasts leaseTimeout so baton can say why it let the edit through.
 const claudeHookTimeout = 10
 
-// addToolHook puts one baton entry under hooks.PreToolUse, replacing an earlier one so reinstalling stays idempotent.
-func addToolHook(settings *object, command string) (bool, error) {
-	if _, err := removeToolHook(settings); err != nil {
-		return false, err
-	}
-	hooks := object{}
-	if err := settings.get("hooks", &hooks); err != nil {
-		return false, err
-	}
-	var pre []json.RawMessage
-	if err := hooks.get("PreToolUse", &pre); err != nil {
-		return false, err
-	}
-	g, err := marshal(hookGroup{Matcher: claudeTools, Hooks: []hookCmd{{Type: "command", Command: command, Timeout: claudeHookTimeout}}})
-	if err != nil {
-		return false, err
-	}
-	if err := hooks.set("PreToolUse", append(pre, g)); err != nil {
-		return false, err
-	}
-	return true, settings.set("hooks", hooks)
-}
-
-// removeToolHook deletes baton's commands, then any group, event list or hooks object they leave empty.
-// Groups and commands it did not add stay exactly as they were.
-func removeToolHook(settings *object) (bool, error) {
+// An empty command removes only Maestro's hooks and any groups they leave empty.
+func setToolHook(settings *object, command string) (bool, error) {
 	hooks := object{}
 	if err := settings.get("hooks", &hooks); err != nil {
 		return false, err
@@ -225,7 +194,7 @@ func removeToolHook(settings *object) (bool, error) {
 		return false, err
 	}
 	changed := false
-	var keep []json.RawMessage
+	keep := pre[:0]
 	for _, raw := range pre {
 		g := object{}
 		var cmds []json.RawMessage
@@ -233,7 +202,7 @@ func removeToolHook(settings *object) (bool, error) {
 			keep = append(keep, raw)
 			continue
 		}
-		var left []json.RawMessage
+		left := cmds[:0]
 		for _, c := range cmds {
 			var h struct{ Command string }
 			if json.Unmarshal(c, &h) == nil && strings.HasSuffix(h.Command, toolCheck) {
@@ -255,6 +224,14 @@ func removeToolHook(settings *object) (bool, error) {
 			}
 			keep = append(keep, b)
 		}
+		changed = true
+	}
+	if command != "" {
+		g, err := marshal(hookGroup{Matcher: claudeTools, Hooks: []hookCmd{{Type: "command", Command: command, Timeout: claudeHookTimeout}}})
+		if err != nil {
+			return false, err
+		}
+		keep = append(keep, g)
 		changed = true
 	}
 	if !changed {
@@ -387,7 +364,7 @@ func (o *object) set(key string, v any) error {
 }
 
 func (o *object) del(key string) {
-	out := object{}
+	out := (*o)[:0]
 	for _, f := range *o {
 		if f.Key != key {
 			out = append(out, f)

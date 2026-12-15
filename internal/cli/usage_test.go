@@ -23,12 +23,12 @@ func TestHelpListsEveryCommandAndStartsWithAnExample(t *testing.T) {
 
 func TestPostAndTaskMessagesSayWhatHappensNext(t *testing.T) {
 	h := newHarness(t)
-	id := h.crew()               // pm at t1 (working), engineer at t2 (idle)
+	id := h.ensemble()           // pm at t1 (working), engineer at t2 (idle)
 	h.env["HC_TERMINAL_ID"] = "" // the person
 	if out := h.ok("cue", "@pm the plan?"); out != "Posted #1. Queued until idle: pm (working). No courier runs, so send it again once they are idle, or start one: baton courier.\n" {
 		t.Fatalf("cue to a working player without a courier said %q", out)
 	}
-	h.core.AddTerminal("t9", map[string]string{"maestro.crew": id, "maestro.kind": "courier"})
+	h.core.AddTerminal("t9", map[string]string{"maestro.ensemble": id, "maestro.kind": "courier"})
 	if out := h.ok("cue", "@pm and now?"); !strings.HasSuffix(out, "Queued until idle: pm (working). The courier delivers it once they are idle.\n") {
 		t.Fatalf("cue with a courier said %q", out)
 	}
@@ -55,9 +55,9 @@ func TestPostAndTaskMessagesSayWhatHappensNext(t *testing.T) {
 	}
 }
 
-func TestLogFiltersARemovedMembersPosts(t *testing.T) {
+func TestLogFiltersARemovedPlayersPosts(t *testing.T) {
 	h := newHarness(t)
-	h.crew()
+	h.ensemble()
 	h.env["HC_TERMINAL_ID"] = "t2"
 	h.ok("cue", "@pm done with the cart")
 	h.env["HC_TERMINAL_ID"] = "t1"

@@ -8,12 +8,12 @@
     {
       "title": "Maestro: Write a cue",
       "command": "maestro.compose",
-      "words": "ensemble crew baton cue post players agents"
+      "words": "ensemble baton cue post players agents"
     },
     {
       "title": "Maestro: Keyboard shortcuts",
       "command": "maestro.help",
-      "words": "ensemble crew baton keys"
+      "words": "ensemble baton keys"
     }
   ]
 }

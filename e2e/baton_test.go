@@ -7,14 +7,14 @@ import (
 	"testing"
 )
 
-// crew starts a core with a working lead pm and an idle engineer, both in crew "E2E crew".
+// ensemble starts a core with a working conductor pm and an idle engineer, both in ensemble "E2E ensemble".
 // Extra arguments go to baton init, such as --no-courier.
-func crew(t *testing.T, init ...string) (c *Core, pm, eng *Agent) {
+func ensemble(t *testing.T, init ...string) (c *Core, pm, eng *Agent) {
 	t.Helper()
 	c = Start(t)
 	pm = c.Agent("pm", "working")
 	eng = c.Agent("eng", "idle")
-	c.Do(pm.Addr, append([]string{"init", "--title", "E2E ensemble", "--lead-self", "--name", "pm", "--agent", "claude"}, init...)...)
+	c.Do(pm.Addr, append([]string{"init", "--title", "E2E ensemble", "--conduct-here", "--name", "pm", "--agent", "claude"}, init...)...)
 	c.Do(pm.Addr, "add", "engineer", "--agent", "codex", "--terminal", eng.Addr)
 	return c, pm, eng
 }
@@ -29,7 +29,7 @@ func mustContain(t *testing.T, what, got string, want ...string) {
 }
 
 func TestInitAndAdd(t *testing.T) {
-	c, pm, eng := crew(t)
+	c, pm, eng := ensemble(t)
 	out := c.Do(pm.Addr, "status")
 	mustContain(t, "status", out, "E2E ensemble", "conducted by pm")
 	for name, want := range map[string][2]string{"pm": {pm.Addr, "working"}, "engineer": {eng.Addr, "idle"}} {
@@ -40,14 +40,14 @@ func TestInitAndAdd(t *testing.T) {
 }
 
 func TestCueDeliveredToIdle(t *testing.T) {
-	c, pm, eng := crew(t, "--no-courier") // with a courier, either one may deliver first
+	c, pm, eng := ensemble(t, "--no-courier") // with a courier, either one may deliver first
 	out := c.Do(pm.Addr, "cue", "@engineer please take the cart")
 	mustContain(t, "cue", out, "Posted #1.", "Delivered to engineer.")
 	c.WaitScreen(eng.Addr, "> [maestro #1 from pm] @engineer please take the cart")
 }
 
 func TestCueQueuedWhileWorkingThenDelivered(t *testing.T) {
-	c, pm, eng := crew(t, "--no-courier") // only the later cue may deliver the queued post
+	c, pm, eng := ensemble(t, "--no-courier") // only the later cue may deliver the queued post
 	eng.Set("working")
 	out := c.Do(pm.Addr, "cue", "@engineer second note")
 	mustContain(t, "cue", out, "Posted #1.", "Queued until idle: engineer (working).")
@@ -62,7 +62,7 @@ func TestCueQueuedWhileWorkingThenDelivered(t *testing.T) {
 }
 
 func TestLongPostByReference(t *testing.T) {
-	c, pm, eng := crew(t)
+	c, pm, eng := ensemble(t)
 	long := "@engineer plan: " + strings.Repeat("detail ", 150) + "END-OF-PLAN"
 	c.Do(pm.Addr, "cue", long)
 	s := c.WaitScreen(eng.Addr, "Read it: baton read 1")
@@ -74,8 +74,8 @@ func TestLongPostByReference(t *testing.T) {
 	mustContain(t, "read --me", c.Do(eng.Addr, "read", "--me"), "[maestro #1 from pm via "+pm.Addr+", 1.1 KB]", "baton read 1")
 }
 
-func TestLeaseBlocksAnotherMembersCommit(t *testing.T) {
-	c, pm, eng := crew(t)
+func TestLeaseBlocksAnotherPlayersCommit(t *testing.T) {
+	c, pm, eng := ensemble(t)
 	repo := c.Repo()
 	WriteFile(t, repo, "src/ui/cart.tsx", "a\n")
 	WriteFile(t, repo, "README.md", "b\n")
@@ -99,7 +99,7 @@ func TestLeaseBlocksAnotherMembersCommit(t *testing.T) {
 }
 
 func TestPassTheBaton(t *testing.T) {
-	c, pm, eng := crew(t)
+	c, pm, eng := ensemble(t)
 	mustContain(t, "pass", c.Do(pm.Addr, "pass", "engineer"), "engineer now conducts ensemble")
 	c.WaitScreen(eng.Addr, "You conduct this ensemble now")
 	mustContain(t, "status", c.Do(eng.Addr, "status"), "conducted by engineer")

@@ -12,8 +12,6 @@ var Version = "dev"
 // readBuildInfo is debug.ReadBuildInfo, replaced in tests.
 var readBuildInfo = debug.ReadBuildInfo
 
-func init() { offline["version"] = (*runner).version }
-
 // buildVersion is the stamped Version, else the module version Go recorded (go install, or a VCS build).
 func buildVersion() string {
 	if Version != "dev" {

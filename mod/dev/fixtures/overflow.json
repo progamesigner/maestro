@@ -1,8 +1,8 @@
 {
-  "v": 1,
+  "v": 2,
   "token": "f0000000000000f1",
   "me": "you",
-  "crews": [
+  "ensembles": [
     {
       "id": "9c0de1",
       "title": "Mobile launch"
@@ -16,16 +16,16 @@
       "title": "Search latency"
     }
   ],
-  "crew": {
+  "ensemble": {
     "id": "9c0de1",
     "title": "Mobile launch",
     "goal": "Ship 3.0 on every platform",
-    "lead": "lead",
+    "conductor": "conductor",
     "created": "2026-12-13T10:00:00Z",
     "repo": "",
     "max_players": 13
   },
-  "members": [
+  "players": [
     {
       "name": "android",
       "agent": "claude",
@@ -36,7 +36,7 @@
       "kind": "",
       "msg": "android finished",
       "progress": null,
-      "lead": false,
+      "conductor": false,
       "task": null,
       "undelivered": 2,
       "leases": 0,
@@ -52,7 +52,7 @@
       "kind": "",
       "msg": "api on its task",
       "progress": 9,
-      "lead": false,
+      "conductor": false,
       "task": null,
       "undelivered": 0,
       "leases": 0,
@@ -68,7 +68,7 @@
       "kind": "",
       "msg": "",
       "progress": null,
-      "lead": false,
+      "conductor": false,
       "task": null,
       "undelivered": 2,
       "leases": 0,
@@ -84,7 +84,7 @@
       "kind": "",
       "msg": "billing on its task",
       "progress": 81,
-      "lead": false,
+      "conductor": false,
       "task": null,
       "undelivered": 0,
       "leases": 0,
@@ -100,7 +100,7 @@
       "kind": "permission",
       "msg": "db run migrations on staging",
       "progress": null,
-      "lead": false,
+      "conductor": false,
       "task": null,
       "undelivered": 0,
       "leases": 0,
@@ -116,7 +116,7 @@
       "kind": "",
       "msg": "",
       "progress": null,
-      "lead": false,
+      "conductor": false,
       "task": null,
       "undelivered": 0,
       "leases": 0,
@@ -132,7 +132,7 @@
       "kind": "",
       "msg": "infra on its task",
       "progress": 45,
-      "lead": false,
+      "conductor": false,
       "task": null,
       "undelivered": 0,
       "leases": 0,
@@ -148,23 +148,23 @@
       "kind": "",
       "msg": "ios on its task",
       "progress": 27,
-      "lead": false,
+      "conductor": false,
       "task": null,
       "undelivered": 0,
       "leases": 0,
       "starting_ms": null
     },
     {
-      "name": "lead",
+      "name": "conductor",
       "agent": "claude",
-      "role": "lead",
+      "role": "conductor",
       "mode": "shared",
       "terminal": "t30",
       "status": "working",
       "kind": "",
-      "msg": "lead on its task",
+      "msg": "conductor on its task",
       "progress": 0,
-      "lead": true,
+      "conductor": true,
       "task": null,
       "undelivered": 2,
       "leases": 0,
@@ -180,7 +180,7 @@
       "kind": "",
       "msg": "qa on its task",
       "progress": 90,
-      "lead": false,
+      "conductor": false,
       "task": null,
       "undelivered": 0,
       "leases": 0,
@@ -196,7 +196,7 @@
       "kind": "",
       "msg": "",
       "progress": null,
-      "lead": false,
+      "conductor": false,
       "task": null,
       "undelivered": 0,
       "leases": 0,
@@ -212,7 +212,7 @@
       "kind": "",
       "msg": "search on its task",
       "progress": 63,
-      "lead": false,
+      "conductor": false,
       "task": null,
       "undelivered": 0,
       "leases": 0,
@@ -228,7 +228,7 @@
       "kind": "",
       "msg": "",
       "progress": null,
-      "lead": false,
+      "conductor": false,
       "task": null,
       "undelivered": 0,
       "leases": 0,
@@ -238,26 +238,26 @@
   "needs_you": [
     {
       "type": "blocked",
-      "member": "db",
+      "player": "db",
       "kind": "permission",
       "msg": "run migrations on staging",
       "since_ms": 1797157800000
     },
     {
       "type": "idle",
-      "member": "web",
+      "player": "web",
       "since": "2026-12-13T10:05:00Z",
       "since_ms": 1797156300000
     },
     {
       "type": "idle",
-      "member": "auth",
+      "player": "auth",
       "since": "2026-12-13T10:09:00Z",
       "since_ms": 1797156540000
     },
     {
       "type": "error",
-      "member": "docs",
+      "player": "docs",
       "msg": "exited",
       "since_ms": 1797159060000
     }
@@ -333,9 +333,9 @@
       "seq": 7,
       "from": "search",
       "to": [
-        "lead"
+        "conductor"
       ],
-      "text": "@lead update 7: moving along",
+      "text": "@conductor update 7: moving along",
       "att": "",
       "size": 0,
       "at": "2026-12-13T10:14:00Z"
@@ -386,7 +386,7 @@
     },
     {
       "seq": 12,
-      "from": "lead",
+      "from": "conductor",
       "to": [
         "api"
       ],
@@ -465,9 +465,9 @@
       "seq": 19,
       "from": "search",
       "to": [
-        "lead"
+        "conductor"
       ],
-      "text": "@lead update 19: moving along",
+      "text": "@conductor update 19: moving along",
       "att": "",
       "size": 0,
       "at": "2026-12-13T10:38:00Z"
@@ -518,7 +518,7 @@
     },
     {
       "seq": 24,
-      "from": "lead",
+      "from": "conductor",
       "to": [
         "api"
       ],

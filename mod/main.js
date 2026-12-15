@@ -1,4 +1,4 @@
-// Maestro panel: what needs you first, then the crew, the board and the selected member.
+// Maestro panel: what needs you first, then the ensemble, the board and the selected player.
 // It only reads `baton snapshot --json`, sleeps in `baton wait`, and runs baton for every action.
 // The same mod is the full view when a tab opens it with props {view: "full", hub, ensemble}.
 
@@ -44,22 +44,22 @@ export default class MaestroPanel extends View {
     this.notice = null;
     this.busy = false;
     this.gen = 0;
-    this.crewId = hostProps()?.ensemble ?? hostProps()?.crew ?? null;
+    this.ensembleId = hostProps()?.ensemble ?? hostProps()?.ensemble ?? null;
     this.batonPath = null;
     this.hubChoice = hostProps()?.hub ?? localStorage.getItem("maestro.hub"); // null: follow the shown space
     this.hub = L.pickHub(this.hubChoice, herdr.spaces?.()); // null: this computer
     this.posts = [];
-    this.postsCrew = null;
+    this.postsEnsemble = null;
     this.width = 420;
-    this.sel = null; // {kind: "need" | "member" | "post", key}
+    this.sel = null; // {kind: "need" | "player" | "post", key}
     this.filter = "all";
-    this.hovered = { needs: new Set(), crew: new Set() };
-    this.leftAt = { needs: 0, crew: 0 };
-    this.order = { needs: null, crew: null };
-    this.rendered = { needs: [], crew: [] };
+    this.hovered = { needs: new Set(), ensemble: new Set() };
+    this.leftAt = { needs: 0, ensemble: 0 };
+    this.order = { needs: null, ensemble: null };
+    this.rendered = { needs: [], ensemble: [] };
     this.unseen = 0;
     this.scrollToEnd = true;
-    this.drawer = null; // menu | crews | add | settings | help
+    this.drawer = null; // menu | ensembles | add | settings | help
     this.bodies = {};
     this.expanded = new Set();
     this.diff = null; // {name, text, loading}
@@ -67,21 +67,21 @@ export default class MaestroPanel extends View {
     this.confirmRemove = null;
     this.assignFor = null;
     this.typing = 0;
-    this.form = { leader: "me", agent: "claude", addAgent: "claude", mode: "worktree" };
+    this.form = { conductor: "me", agent: "claude", addAgent: "claude", mode: "worktree" };
 
     this.handle = cx.focus_handle();
     this.boardScroll = ScrollHandle.new();
-    this.crewScroll = ScrollHandle.new();
+    this.ensembleScroll = ScrollHandle.new();
     this.needsScroll = ScrollHandle.new();
     this.cueScroll = VirtualListScrollHandle.new();
 
     this.composer = this.input("@name cue, Enter to send", (cx) => this.send(cx));
-    this.titleIn = this.input("Title, e.g. Checkout revamp", (cx) => this.startCrew(cx));
-    this.goalIn = this.input("Goal: what the ensemble should get done", (cx) => this.startCrew(cx));
-    this.repoIn = this.input("Repository: a folder on that machine, e.g. ~/src/shop", (cx) => this.startCrew(cx));
-    this.roleIn = this.input("Role, e.g. engineer", (cx) => this.addMember(cx));
+    this.titleIn = this.input("Title, e.g. Checkout revamp", (cx) => this.startEnsemble(cx));
+    this.goalIn = this.input("Goal: what the ensemble should get done", (cx) => this.startEnsemble(cx));
+    this.repoIn = this.input("Repository: a folder on that machine, e.g. ~/src/shop", (cx) => this.startEnsemble(cx));
+    this.roleIn = this.input("Role, e.g. engineer", (cx) => this.addPlayer(cx));
     this.roleIn.on("change", (_e, cx) => cx.notify());
-    this.nameIn = this.input("Name (suggested from the role)", (cx) => this.addMember(cx));
+    this.nameIn = this.input("Name (suggested from the role)", (cx) => this.addPlayer(cx));
     this.taskIn = this.input("Task title", (cx) => this.assignTask(cx));
     this.newTaskIn = this.input("New task title, Enter to add", (cx) => this.addTask(cx));
     this.giveFor = null; // the task whose Give to… chips are open
@@ -101,7 +101,7 @@ export default class MaestroPanel extends View {
     this.confirmBreak = null; // the lease glob a Break waits to confirm
     this.batonIn = this.input("Path to baton", (cx) => this.saveSettings(cx));
 
-    this.announced = {}; // crew id → highest post-to-you seq already announced
+    this.announced = {}; // ensemble id → highest post-to-you seq already announced
     this.notified = new Set();
     this.badge = null;
     if (checking()) return;
@@ -113,13 +113,13 @@ export default class MaestroPanel extends View {
           const click = await herdr.nextSystemNotificationClick();
           const tag = L.parseTag(click?.tag);
           if (!tag) continue;
-          // A crew closed since (or never seen) is not opened from an old notification.
-          if (!this.snap?.crews.some((c) => c.id === tag.crew)) {
+          // An ensemble closed since (or never seen) is not opened from an old notification.
+          if (!this.snap?.ensembles.some((c) => c.id === tag.ensemble)) {
             this.withdraw(click.tag);
             continue;
           }
-          if (tag.crew !== this.snap.crew?.id) {
-            this.crewId = tag.crew;
+          if (tag.ensemble !== this.snap.ensemble?.id) {
+            this.ensembleId = tag.ensemble;
             await this.refresh(cx);
           }
           const seq = tag.seq;
@@ -146,7 +146,7 @@ export default class MaestroPanel extends View {
         }
         backoff = 1000;
         try {
-          const r = await this.baton(L.withCrew(["wait"], this.crewId, ["--changed", this.snap.token, "--timeout", "25s"]), 40000);
+          const r = await this.baton(L.withEnsemble(["wait"], this.ensembleId, ["--changed", this.snap.token, "--timeout", "25s"]), 40000);
           if (r.code !== 0 && r.code !== 3) await cx.sleep(2000); // a baton without wait: poll gently
         } catch {
           await cx.sleep(2000);
@@ -171,7 +171,7 @@ export default class MaestroPanel extends View {
       if (!this.full && appWindow()?.visible === false) return; // nothing to draw while hidden; fullTick checked
       if (this.hubChoice == null) this.useHub(L.pickHub(null, herdr.spaces?.()), cx);
       this.refreshPeek(cx);
-      const thaw = ["needs", "crew"].some((k) => this.order[k] && !this.frozen(k));
+      const thaw = ["needs", "ensemble"].some((k) => this.order[k] && !this.frozen(k));
       const tick = Date.now() - (this.lastTick ?? 0) > (this.ticking ? 1000 : this.previewing ? 3000 : 30000);
       if (thaw || tick) {
         this.lastTick = Date.now();
@@ -204,7 +204,7 @@ export default class MaestroPanel extends View {
       this.hubChoice = want.hub ?? "";
       const hub = L.pickHub(this.hubChoice, herdr.spaces?.());
       if (hub !== this.hub) this.useHub(hub, cx);
-      this.crewId = want.ensemble ?? null;
+      this.ensembleId = want.ensemble ?? null;
       cx.spawn(async (cx) => this.refresh(cx));
     }
     const shown = this.fullShown();
@@ -218,7 +218,7 @@ export default class MaestroPanel extends View {
 
   // Opens the full view on what this panel shows, or brings the open one to it.
   openFull() {
-    const target = { hub: this.hub ?? "", ensemble: this.shownCrew, at: Date.now() };
+    const target = { hub: this.hub ?? "", ensemble: this.shownEnsemble, at: Date.now() };
     try {
       const tab = L.fullTab(panes(), MOD);
       if (tab) {
@@ -234,13 +234,13 @@ export default class MaestroPanel extends View {
 
   // The view to compare with is read once per visit; while shown, every snapshot becomes the last view.
   remember(next) {
-    const id = next.crew?.id;
+    const id = next.ensemble?.id;
     if (!this.full || !id) return;
     const key = L.viewKey(this.hub, id);
-    if (!this.seen || this.seen.crew !== id) {
+    if (!this.seen || this.seen.ensemble !== id) {
       let v = null;
       try { v = JSON.parse(localStorage.getItem(key) ?? "null"); } catch {}
-      this.seen = { crew: id, view: v };
+      this.seen = { ensemble: id, view: v };
     }
     if (this.fullShown()) localStorage.setItem(key, JSON.stringify(L.viewOf(next)));
   }
@@ -271,12 +271,12 @@ export default class MaestroPanel extends View {
     return L.batonCandidates({ hub: this.hub, prop: hostProps()?.baton, saved: localStorage.getItem(this.batonKey()), bundled, dir });
   }
 
-  // A member's terminal as this window names it.
+  // A player's terminal as this window names it.
   addr(terminal) {
     return L.hubAddress(this.hub, terminal);
   }
 
-  // Remembers the hub picked in Settings: null follows the shown space, "" is this computer.
+  // Saves the hub picked in Settings: null follows the shown space, "" is this computer.
   chooseHub(choice, cx) {
     this.hubChoice = choice;
     if (this.full) return this.useHub(L.pickHub(choice, herdr.spaces?.()), cx); // a full view keeps its own
@@ -285,12 +285,12 @@ export default class MaestroPanel extends View {
     this.useHub(L.pickHub(choice, herdr.spaces?.()), cx);
   }
 
-  // Switches to the crews on another machine's core (null: this computer) and starts over there.
+  // Switches to the ensembles on another machine's core (null: this computer) and starts over there.
   useHub(hub, cx) {
     if (hub === this.hub) return;
     this.hub = hub;
     this.batonPath = null;
-    this.crewId = null;
+    this.ensembleId = null;
     this.snap = null;
     this.err = null;
     this.doc = L.DOCTOR_IDLE;
@@ -316,11 +316,11 @@ export default class MaestroPanel extends View {
 
   async refresh(cx) {
     const gen = ++this.gen;
-    const crew = this.crewId; // doctor checks the crew this snapshot asked for
+    const ensemble = this.ensembleId; // doctor checks the ensemble this snapshot asked for
     let next = null;
     let err = null;
     try {
-      const r = await this.baton(L.withCrew(["snapshot"], crew, ["--json"]));
+      const r = await this.baton(L.withEnsemble(["snapshot"], ensemble, ["--json"]));
       if (r.code !== 0) err = r;
       else {
         try {
@@ -336,9 +336,9 @@ export default class MaestroPanel extends View {
     if (gen !== this.gen) return !err;
     this.err = err ? L.explainFailure(err, this.hub) : null;
     // Once per failure, ask baton doctor what is wrong; a missing baton has no doctor to ask.
-    const { next: doc, ask } = L.doctorOnRefresh(this.doc, err, this.err?.text, crew);
+    const { next: doc, ask } = L.doctorOnRefresh(this.doc, err, this.err?.text, ensemble);
     this.doc = doc;
-    if (ask !== null) cx.spawn(async (cx) => this.runDoctor(cx, ask, crew));
+    if (ask !== null) cx.spawn(async (cx) => this.runDoctor(cx, ask, ensemble));
     if (!err) this.apply(next);
     if (!err) this.launchFlights(cx);
     if (!err) this.animateStage(cx);
@@ -347,10 +347,10 @@ export default class MaestroPanel extends View {
     return !err;
   }
 
-  async runDoctor(cx, gen, crew) {
+  async runDoctor(cx, gen, ensemble) {
     let problems = null;
     try {
-      const r = await this.baton(L.withCrew(["doctor"], crew, ["--json"]), 60000);
+      const r = await this.baton(L.withEnsemble(["doctor"], ensemble, ["--json"]), 60000);
       problems = L.doctorProblems(r.stdout);
     } catch {}
     this.doc = L.doctorOnAnswer(this.doc, gen, problems);
@@ -358,11 +358,11 @@ export default class MaestroPanel extends View {
   }
 
   apply(next) {
-    const id = next.crew?.id ?? null;
-    if (id !== this.postsCrew) {
+    const id = next.ensemble?.id ?? null;
+    if (id !== this.postsEnsemble) {
       this.posts = [];
       this.older = 0;
-      this.postsCrew = id;
+      this.postsEnsemble = id;
       this.sel = null;
       this.bodies = {};
       this.expanded = new Set();
@@ -370,12 +370,12 @@ export default class MaestroPanel extends View {
       this.scrollToEnd = true;
       this.diff = null;
       this.peeked = null;
-      this.order = { needs: null, crew: null };
-      this.hovered = { needs: new Set(), crew: new Set() };
-      this.leftAt = { needs: 0, crew: 0 };
+      this.order = { needs: null, ensemble: null };
+      this.hovered = { needs: new Set(), ensemble: new Set() };
+      this.leftAt = { needs: 0, ensemble: 0 };
       this.hist = null;
       this.histFor = null;
-      if (this.composer.value()) this.composer.set_value(L.draftForNewCrew(this.composer.value()));
+      if (this.composer.value()) this.composer.set_value(L.draftForNewEnsemble(this.composer.value()));
     }
     const known = new Set(this.posts.map((p) => p.seq));
     const fresh = next.posts.filter((p) => !known.has(p.seq)).length;
@@ -387,8 +387,8 @@ export default class MaestroPanel extends View {
     this.posts = L.mergePosts(this.posts, next.posts, this.full ? Infinity : 500);
     this.remember(next);
     if (!this.full) this.announce(next); // notifications and the badge come from the sidebar only
-    // A crew that closed while its Close confirm was open needs no confirm.
-    if (this.closing && !next.crews.some((c) => c.id === this.closing.id)) {
+    // An ensemble that closed while its Close confirm was open needs no confirm.
+    if (this.closing && !next.ensembles.some((c) => c.id === this.closing.id)) {
       this.closing = null;
       if (this.drawer === "close") this.drawer = null;
     }
@@ -396,16 +396,16 @@ export default class MaestroPanel extends View {
   }
 
   // Posts to you announce themselves while the window is in the background, and the app badge
-  // counts what needs you. The first snapshot of a crew only sets the mark: nothing old pops up.
+  // counts what needs you. The first snapshot of an ensemble only sets the mark: nothing old pops up.
   announce(next) {
     const count = next.needs_you.length;
     if (count !== this.badge) {
       this.badge = count;
       try { herdr.setBadge?.(count ? String(count) : null); } catch {}
     }
-    const id = next.crew?.id ?? null;
+    const id = next.ensemble?.id ?? null;
     const posts = next.needs_you.filter((n) => n.type === "post");
-    for (const tag of L.staleTags(this.notified, next.crews.map((c) => c.id), id, posts.map((n) => n.seq))) this.withdraw(tag);
+    for (const tag of L.staleTags(this.notified, next.ensembles.map((c) => c.id), id, posts.map((n) => n.seq))) this.withdraw(tag);
     if (!id) return;
     const top = Math.max(0, ...posts.map((n) => n.seq));
     const fresh = id in this.announced ? L.postsToAnnounce(posts, this.announced[id]) : [];
@@ -414,7 +414,7 @@ export default class MaestroPanel extends View {
     for (const n of fresh) {
       const tag = `post-${id}-${n.seq}`;
       try {
-        herdr.systemNotify({ tag, title: `${n.from} → you · ${next.crew.title}`, body: L.stripMentions(n.text).slice(0, 240) });
+        herdr.systemNotify({ tag, title: `${n.from} → you · ${next.ensemble.title}`, body: L.stripMentions(n.text).slice(0, 240) });
         this.notified.add(tag);
       } catch {}
     }
@@ -467,23 +467,23 @@ export default class MaestroPanel extends View {
     });
   }
 
-  // Actions always name the crew on screen; with two crews open baton cannot guess it.
-  get shownCrew() {
-    return this.crewId ?? this.snap?.crew?.id ?? null;
+  // Actions always name the ensemble on screen; with two ensembles open baton cannot guess it.
+  get shownEnsemble() {
+    return this.ensembleId ?? this.snap?.ensemble?.id ?? null;
   }
 
-  crewArgs(words, rest) {
-    return L.withCrew(words, this.shownCrew, rest);
+  ensembleArgs(words, rest) {
+    return L.withEnsemble(words, this.shownEnsemble, rest);
   }
 
   // ---- actions ----
 
-  member(name) {
-    return this.snap?.members.find((m) => m.name === name);
+  player(name) {
+    return this.snap?.players.find((m) => m.name === name);
   }
 
   openTerminal(name) {
-    const m = this.member(name);
+    const m = this.player(name);
     if (!m?.terminal) {
       this.notice = `${name} has no terminal. Revive it from its row.`;
       return;
@@ -514,7 +514,7 @@ export default class MaestroPanel extends View {
       cx.notify();
       return;
     }
-    this.act([L.cueArgs(this.shownCrew, text)], cx, (_out, cx) => {
+    this.act([L.cueArgs(this.shownEnsemble, text)], cx, (_out, cx) => {
       this.composer.set_value("");
       this.scrollToEnd = true;
       this.unseen = 0;
@@ -522,33 +522,33 @@ export default class MaestroPanel extends View {
   }
 
   doNeed(n, cx) {
-    const a = L.needAction(n, this.snap.members, this.snap.tasks);
-    if (a.act === "open") this.openTerminal(n.member);
+    const a = L.needAction(n, this.snap.players, this.snap.tasks);
+    if (a.act === "open") this.openTerminal(n.player);
     else if (a.act === "reply") this.compose(n.from, cx);
     else if (a.act === "give") {
-      this.act([this.crewArgs(["task", "give"], ["--", String(a.task.id), n.member])], cx, null, (r) => {
+      this.act([this.ensembleArgs(["task", "give"], ["--", String(a.task.id), n.player])], cx, null, (r) => {
         if (!L.lacksTaskGive(r)) return false;
-        this.assignTo(n.member); // this baton cannot hand over a task yet: write one instead
+        this.assignTo(n.player); // this baton cannot hand over a task yet: write one instead
         return true;
       });
-    } else if (a.act === "assign") this.assignTo(n.member);
-    else if (a.act === "revive") this.act([this.crewArgs(["revive"], ["--", n.member])], cx);
+    } else if (a.act === "assign") this.assignTo(n.player);
+    else if (a.act === "revive") this.act([this.ensembleArgs(["revive"], ["--", n.player])], cx);
     cx.notify();
   }
 
   // Nothing open to give: the task field, not the composer, so what you type becomes a task.
   assignTo(name) {
-    this.select({ kind: "member", key: name });
+    this.select({ kind: "player", key: name });
     this.assignFor = name;
     this.taskIn.focus();
   }
 
-  // The member a selection is about: the member row itself, or the member (or author) of a need.
+  // The player a selection is about: the player row itself, or the player (or author) of a need.
   selectedWho(sel = this.sel) {
-    if (sel?.kind === "member") return sel.key;
+    if (sel?.kind === "player") return sel.key;
     if (sel?.kind !== "need") return null;
     const n = this.snap?.needs_you.find((x) => L.needKey(x) === sel.key);
-    return n?.member ?? n?.from ?? null;
+    return n?.player ?? n?.from ?? null;
   }
 
   select(sel) {
@@ -566,64 +566,58 @@ export default class MaestroPanel extends View {
   }
 
 
-  loadDiff(name, cx) {
-    this.diff = { name, text: "", loading: true };
+  readText(cx, args, apply, timeout) {
     cx.notify();
     cx.spawn(async (cx) => {
       let text;
       try {
-        const r = await this.baton(this.crewArgs(["diff"], ["--stat", "--", name]), 60000);
-        text = r.code === 0 ? L.clean(r.stdout).trimEnd() || "No changes." : L.explainFailure(r, this.hub).text;
+        const r = await this.baton(args, timeout);
+        text = r.code === 0 ? L.clean(r.stdout).trimEnd() : L.explainFailure(r, this.hub).text;
       } catch (e) {
         text = L.explainFailure(e, this.hub).text;
       }
-      if (this.diff?.name === name) this.diff = { name, text, loading: false };
+      apply(text);
       cx.notify();
     });
+  }
+
+  loadDiff(name, cx) {
+    const diff = this.diff = { name, text: "", loading: true };
+    this.readText(cx, this.ensembleArgs(["diff"], ["--stat", "--", name]), (text) => {
+      if (this.diff === diff) this.diff = { name, text: text || "No changes.", loading: false };
+    }, 60000);
   }
 
   readBody(seq, cx) {
-    if (this.expanded.has(seq)) {
-      this.expanded.delete(seq);
-      cx.notify();
-      return;
-    }
+    if (this.expanded.delete(seq)) return cx.notify();
     this.expanded.add(seq);
-    if (this.bodies[seq]) return cx.notify();
-    this.bodies[seq] = "Reading…";
-    cx.notify();
-    cx.spawn(async (cx) => {
-      try {
-        const r = await this.baton(this.crewArgs(["read"], ["--", String(seq)]));
-        this.bodies[seq] = r.code === 0 ? L.clean(r.stdout).trimEnd() : L.explainFailure(r, this.hub).text;
-      } catch (e) {
-        this.bodies[seq] = L.explainFailure(e, this.hub).text;
-      }
-      cx.notify();
-    });
+    const bodies = this.bodies;
+    if (bodies[seq]) return cx.notify();
+    bodies[seq] = "Reading…";
+    this.readText(cx, this.ensembleArgs(["read"], ["--", String(seq)]), (text) => { bodies[seq] = text; });
   }
 
-  startCrew(cx) {
+  startEnsemble(cx) {
     const title = this.titleIn.value().trim();
     const goal = this.goalIn.value().trim();
     const repo = this.repoIn.value().trim();
     const missing = !title ? [this.titleIn, "Give the ensemble a title first."]
       : !repo ? [this.repoIn, "Name the repository the players work in."]
-      : this.form.leader !== "me" && !goal ? [this.goalIn, "An agent conductor needs a goal: its first cue carries it."] : null;
+      : this.form.conductor !== "me" && !goal ? [this.goalIn, "An agent conductor needs a goal: its first cue carries it."] : null;
     if (missing) {
       this.notice = missing[1];
       missing[0].focus();
       return cx.notify();
     }
     const [init, ...rest] = L.startCommands({ title, goal, repo, ...this.form });
-    // A new crew is not the only open one, so later commands name it.
+    // A new ensemble is not the only open one, so later commands name it.
     let made = null;
     const cmds = [init, ...rest.map((args) => (out) => {
-      made = made ?? L.crewFromInit(out);
+      made = made ?? L.ensembleFromInit(out);
       return made ? [args[0], "--ensemble", made, ...args.slice(1)] : args;
     })];
     this.act(cmds, cx, (out) => {
-      this.crewId = made ?? L.crewFromInit(out) ?? this.crewId;
+      this.ensembleId = made ?? L.ensembleFromInit(out) ?? this.ensembleId;
       this.titleIn.set_value("");
       this.goalIn.set_value("");
       this.drawer = null;
@@ -632,10 +626,10 @@ export default class MaestroPanel extends View {
   }
 
 
-  addMember(cx) {
+  addPlayer(cx) {
     const role = this.roleIn.value().trim() || "engineer";
-    const name = this.nameIn.value().trim() || L.suggestName(role, this.snap.members.map((m) => m.name));
-    this.act([L.addArgs(this.shownCrew, name, { agent: this.form.addAgent, role, mode: this.form.mode })], cx, () => {
+    const name = this.nameIn.value().trim() || L.suggestName(role, this.snap.players.map((m) => m.name));
+    this.act([L.addArgs(this.shownEnsemble, name, { agent: this.form.addAgent, role, mode: this.form.mode })], cx, () => {
       this.roleIn.set_value("");
       this.nameIn.set_value("");
       this.drawer = null;
@@ -647,7 +641,7 @@ export default class MaestroPanel extends View {
     const title = this.taskIn.value().trim();
     const to = this.assignFor;
     if (!title || !to) return;
-    this.act([L.taskAddArgs(this.shownCrew, to, title)], cx, () => {
+    this.act([L.taskAddArgs(this.shownEnsemble, to, title)], cx, () => {
       this.taskIn.set_value("");
       this.assignFor = null;
       this.handle.focus();
@@ -657,7 +651,7 @@ export default class MaestroPanel extends View {
   addTask(cx) {
     const title = this.newTaskIn.value().trim();
     if (!title) return;
-    this.act([L.taskAddArgs(this.shownCrew, "", title)], cx, () => this.newTaskIn.set_value(""));
+    this.act([L.taskAddArgs(this.shownEnsemble, "", title)], cx, () => this.newTaskIn.set_value(""));
   }
 
   saveSettings(cx) {
@@ -675,8 +669,8 @@ export default class MaestroPanel extends View {
   navList() {
     if (this.full && this.tab === "cues") return this.shownCues.map((p) => ({ kind: "post", key: p.seq }));
     const needs = this.rendered.needs.filter((r) => r.item).map((r) => ({ kind: "need", key: r.key }));
-    const crew = this.rendered.crew.filter((r) => r.item).map((r) => ({ kind: "member", key: r.key }));
-    return [...needs, ...crew];
+    const ensemble = this.rendered.ensemble.filter((r) => r.item).map((r) => ({ kind: "player", key: r.key }));
+    return [...needs, ...ensemble];
   }
 
   move(by) {
@@ -686,9 +680,9 @@ export default class MaestroPanel extends View {
     const next = list[at < 0 ? (by > 0 ? 0 : list.length - 1) : Math.max(0, Math.min(list.length - 1, at + by))];
     this.select(next);
     if (next.kind === "post") return this.cueScroll.scroll_to_item(list.indexOf(next), "center");
-    const rows = this.rendered[next.kind === "need" ? "needs" : "crew"];
+    const rows = this.rendered[next.kind === "need" ? "needs" : "ensemble"];
     const i = rows.findIndex((r) => r.key === next.key);
-    (next.kind === "need" ? this.needsScroll : this.crewScroll).scroll_to_item(i);
+    (next.kind === "need" ? this.needsScroll : this.ensembleScroll).scroll_to_item(i);
   }
 
   selectedNeed() {
@@ -716,7 +710,7 @@ export default class MaestroPanel extends View {
     else if (k === "enter") {
       const n = this.selectedNeed() ?? (this.full && !this.sel ? L.needsHead(this.snap?.needs_you, this.stripHeld) : null);
       if (n) this.doNeed(n, cx);
-      else if (this.sel?.kind === "member") this.openTerminal(this.sel.key);
+      else if (this.sel?.kind === "player") this.openTerminal(this.sel.key);
       else if (this.sel?.kind === "post") this.reply(cx);
       else return;
     } else if (k === "r") this.reply(cx);
@@ -736,8 +730,8 @@ export default class MaestroPanel extends View {
       const p = this.posts.find((x) => x.seq === this.sel.key);
       if (p) return this.compose(p.from === this.snap.me ? (p.to[0] ?? "all") : p.from, cx);
     }
-    if (this.sel?.kind === "member") return this.compose(this.sel.key, cx);
-    if (n?.member) return this.compose(n.member, cx);
+    if (this.sel?.kind === "player") return this.compose(this.sel.key, cx);
+    if (n?.player) return this.compose(n.player, cx);
   }
 
   // ---- pieces ----
@@ -782,20 +776,20 @@ export default class MaestroPanel extends View {
 
   header(t) {
     const s = this.snap;
-    const crew = s?.crew;
-    const lead = crew ? (crew.lead === s.me ? "you conduct" : `${crew.lead} conducts`) : "";
-    const many = (s?.crews?.length ?? 0) > 1;
+    const ensemble = s?.ensemble;
+    const conductor = ensemble ? (ensemble.conductor === s.me ? "you conduct" : `${ensemble.conductor} conducts`) : "";
+    const many = (s?.ensembles?.length ?? 0) > 1;
     return h_flex().id("hdr").px(10).h(34).gap(6).items_center().border_b(1).border_color(t.border).flex_none()
       .child(h_flex().id("hdr-title").min_w(0).gap(4).items_center()
         .when(many, (el) => el.cursor_pointer().hover((st) => st.text_color(t.accent))
-          .on_click((_e, cx) => { this.drawer = this.drawer === "crews" ? null : "crews"; cx.notify(); }))
-        .child(div().truncate().text_size(13).font_semibold().text_color(t.foreground).child(crew?.title ?? "Maestro"))
-        .when(many, (el) => el.child(div().text_size(11).text_color(t.dim).child(`▾ ${s.crews.length}`))))
-      .when(!!lead, (el) => el.child(div().flex_none().text_size(12).text_color(t.muted).child(`· ${lead}`)))
+          .on_click((_e, cx) => { this.drawer = this.drawer === "ensembles" ? null : "ensembles"; cx.notify(); }))
+        .child(div().truncate().text_size(13).font_semibold().text_color(t.foreground).child(ensemble?.title ?? "Maestro"))
+        .when(many, (el) => el.child(div().text_size(11).text_color(t.dim).child(`▾ ${s.ensembles.length}`))))
+      .when(!!conductor, (el) => el.child(div().flex_none().text_size(12).text_color(t.muted).child(`· ${conductor}`)))
       .child(div().flex_1())
       .when(this.busy, (el) => el.child(div().text_size(12).text_color(t.dim).frames(L.SPINNER, 180).child("◐")))
       .when(this.full, (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(`on ${this.hub ?? "this computer"}`)))
-      .when(!this.full && !!crew, (el) => el.child(this.btn(t, "hdr-full", "⤢", () => this.openFull(), { tip: "Open full view", always: true })))
+      .when(!this.full && !!ensemble, (el) => el.child(this.btn(t, "hdr-full", "⤢", () => this.openFull(), { tip: "Open full view", always: true })))
       .child(this.btn(t, "hdr-menu", "⋯", (cx) => { this.drawer = this.drawer === "menu" ? null : "menu"; cx.notify(); }, { tip: "Menu", always: true }));
   }
 
@@ -834,9 +828,9 @@ export default class MaestroPanel extends View {
         item("mi-settings", "Settings", () => { this.batonIn.set_value(localStorage.getItem(this.batonKey()) ?? ""); this.drawer = "settings"; }),
         item("mi-help", "Keyboard shortcuts  ?", () => { this.drawer = "help"; }),
         item("mi-refresh", "Refresh now", (cx) => cx.spawn(async (cx) => this.refresh(cx))),
-        ...(this.snap?.crew ? [item("mi-close", "Close ensemble…", () => {
+        ...(this.snap?.ensemble ? [item("mi-close", "Close ensemble…", () => {
           // Pinned now: the ensemble confirmed is the one closed, even if the panel moves to another.
-          this.closing = { id: this.snap.crew.id, title: this.snap.crew.title };
+          this.closing = { id: this.snap.ensemble.id, title: this.snap.ensemble.title };
           this.drawer = "close";
         })] : []));
     }
@@ -846,11 +840,11 @@ export default class MaestroPanel extends View {
         div().text_size(12.5).font_semibold().text_color(t.foreground).child(`Close ${c.title}?`),
         div().text_size(12).text_color(t.muted).child("This stops its courier. Players keep running until you stop them, and baton lists the worktrees to remove once their work is saved."),
         h_flex().gap(6)
-          .child(this.btn(t, "close-go", "Close ensemble", (cx) => this.act([L.withCrew(["close"], c.id, ["--cleanup"])], cx, (out) => {
+          .child(this.btn(t, "close-go", "Close ensemble", (cx) => this.act([L.withEnsemble(["close"], c.id, ["--cleanup"])], cx, (out) => {
             this.closed = { title: c.title, text: L.clean(out).trim() };
             this.drawer = "closed";
             this.closing = null;
-            if (this.crewId === c.id || this.snap?.crew?.id === c.id) this.crewId = null;
+            if (this.ensembleId === c.id || this.snap?.ensemble?.id === c.id) this.ensembleId = null;
           }), { solid: true }))
           .child(this.btn(t, "close-cancel", "Cancel", (cx) => { this.drawer = null; this.closing = null; cx.notify(); }, { always: true })));
     }
@@ -861,10 +855,10 @@ export default class MaestroPanel extends View {
           .text_size(11).line_height("15px").text_color(t.foreground).child(this.closed.text),
         h_flex().child(this.btn(t, "closed-ok", "Done", (cx) => { this.drawer = null; this.closed = null; cx.notify(); }, { always: true })));
     }
-    if (d === "crews") {
-      return box("dr-crews", div().text_size(10.5).font_semibold().text_color(t.dim).child("ENSEMBLES"),
-        ...this.snap.crews.map((c) => item(`cr-${c.id}`, `${c.id === this.snap.crew?.id ? "● " : "○ "}${c.title}`, (cx) => {
-          this.crewId = c.id;
+    if (d === "ensembles") {
+      return box("dr-ensembles", div().text_size(10.5).font_semibold().text_color(t.dim).child("ENSEMBLES"),
+        ...this.snap.ensembles.map((c) => item(`cr-${c.id}`, `${c.id === this.snap.ensemble?.id ? "● " : "○ "}${c.title}`, (cx) => {
+          this.ensembleId = c.id;
           cx.spawn(async (cx) => this.refresh(cx));
         })));
     }
@@ -896,7 +890,7 @@ export default class MaestroPanel extends View {
   }
 
   addView(t, box) {
-    const taken = this.snap.members.map((m) => m.name);
+    const taken = this.snap.players.map((m) => m.name);
     const role = this.roleIn.value().trim() || "engineer";
     return box("dr-add",
       div().text_size(12.5).font_semibold().text_color(t.foreground).child("Add player"),
@@ -905,8 +899,8 @@ export default class MaestroPanel extends View {
       this.field(t, this.nameIn, false),
       div().text_size(11.5).text_color(t.dim).child(`Name if left empty: ${L.suggestName(role, taken)}`),
       this.chips(t, "add-mode", MODES, this.form.mode, (v) => { this.form.mode = v; }, (v) => MODE_LABEL[v]),
-      ...(this.snap.crew?.repo ? [div().text_size(11.5).text_color(t.dim).child(`Starts in ${this.snap.crew.repo}`)] : []),
-      h_flex().gap(6).child(this.btn(t, "add-go", "Add and start", (cx) => this.addMember(cx), { solid: true }))
+      ...(this.snap.ensemble?.repo ? [div().text_size(11.5).text_color(t.dim).child(`Starts in ${this.snap.ensemble.repo}`)] : []),
+      h_flex().gap(6).child(this.btn(t, "add-go", "Add and start", (cx) => this.addPlayer(cx), { solid: true }))
         .child(this.btn(t, "add-cancel", "Cancel", (cx) => { this.drawer = null; cx.notify(); }, { always: true })));
   }
 
@@ -918,12 +912,12 @@ export default class MaestroPanel extends View {
       .child(this.field(t, this.titleIn, false))
       .child(this.field(t, this.goalIn, false))
       .child(div().text_size(11.5).text_color(t.muted)
-        .child(f.leader === "me" ? "Goal is optional when you conduct." : "Goal is required: the conductor's first cue carries it. It adds the players it needs."))
+        .child(f.conductor === "me" ? "Goal is optional when you conduct." : "Goal is required: the conductor's first cue carries it. It adds the players it needs."))
       .child(h_flex().gap(8).items_center().child(div().w(64).text_size(12).text_color(t.muted).child("Conductor"))
-        .child(this.chips(t, "lead", ["me", "agent"], f.leader, (v) => { f.leader = v; }, (v) => (v === "me" ? "You" : "An agent"))))
-      .when(f.leader !== "me", (el) => el.child(h_flex().gap(8).items_center().child(div().w(64).text_size(12).text_color(t.muted).child("Agent"))
+        .child(this.chips(t, "conductor", ["me", "agent"], f.conductor, (v) => { f.conductor = v; }, (v) => (v === "me" ? "You" : "An agent"))))
+      .when(f.conductor !== "me", (el) => el.child(h_flex().gap(8).items_center().child(div().w(64).text_size(12).text_color(t.muted).child("Agent"))
         .child(this.chips(t, "agent", AGENTS, f.agent, (v) => { f.agent = v; }))))
-      .child(h_flex().child(this.btn(t, "start-go", "Start an ensemble", (cx) => this.startCrew(cx), { solid: true, h: 26 })));
+      .child(h_flex().child(this.btn(t, "start-go", "Start an ensemble", (cx) => this.startEnsemble(cx), { solid: true, h: 26 })));
   }
 
   emptyView(t) {
@@ -932,9 +926,9 @@ export default class MaestroPanel extends View {
       .child(div().text_size(15).font_semibold().text_color(t.foreground).child("No ensemble yet"))
       .child(div().text_size(12.5).line_height("18px").text_color(t.muted)
         .child("An ensemble is a few coding agents on one board. They cue each other with @name, and this panel tells you when one needs you. You can conduct it, or let an agent conduct."))
-      .when(s.crews.length > 0, (el) => el.child(v_flex().gap(4)
+      .when(s.ensembles.length > 0, (el) => el.child(v_flex().gap(4)
         .child(div().text_size(10.5).font_semibold().text_color(t.dim).child("OPEN ENSEMBLES"))
-        .children(s.crews.map((c) => this.btn(t, `open-${c.id}`, c.title, (cx) => { this.crewId = c.id; cx.spawn(async (cx) => this.refresh(cx)); })))))
+        .children(s.ensembles.map((c) => this.btn(t, `open-${c.id}`, c.title, (cx) => { this.ensembleId = c.id; cx.spawn(async (cx) => this.refresh(cx)); })))))
       .child(this.startForm(t));
   }
 
@@ -956,8 +950,8 @@ export default class MaestroPanel extends View {
 
   stable(kind, items, keyOf) {
     if (this.order[kind] && this.hovered[kind].size) {
-      // A "name+" key is a member's action strip, drawn only under the selected member when narrow.
-      const strip = (k) => k.endsWith("+") && this.sel?.kind === "member" && this.sel.key === k.slice(0, -1) && this.width < L.NARROW;
+      // A "name+" key is a player's action strip, drawn only under the selected player when narrow.
+      const strip = (k) => k.endsWith("+") && this.sel?.kind === "player" && this.sel.key === k.slice(0, -1) && this.width < L.NARROW;
       const keep = L.pruneHovered(this.hovered[kind], this.order[kind].filter(Boolean), strip);
       if (keep.size < this.hovered[kind].size) {
         this.hovered[kind] = keep;
@@ -987,7 +981,7 @@ export default class MaestroPanel extends View {
     const n = r.item;
     if (!n) return h_flex().id(`need-${r.key}`).on_hover((h) => this.rowHover("needs", r.key, h)).h(ROW).px(10).items_center().text_size(12).text_color(t.dim).child("✓ resolved");
     const sel = this.sel?.kind === "need" && this.sel.key === r.key;
-    const a = L.needAction(n, this.snap.members, this.snap.tasks);
+    const a = L.needAction(n, this.snap.players, this.snap.tasks);
     const wait = L.needWait(n);
     const sym = this.needMark(t, n);
     return h_flex().id(`need-${r.key}`).on_hover((h) => this.rowHover("needs", r.key, h)).h(ROW).px(10).gap(6).items_center().cursor_pointer()
@@ -1001,65 +995,65 @@ export default class MaestroPanel extends View {
         .child(div().px(4).rounded(3).border(1).border_color(t.border).text_size(10.5).text_color(t.dim).child(a.hint)));
   }
 
-  crewView(t, narrow) {
+  ensembleView(t, narrow) {
     const s = this.snap;
-    const rows = this.stable("crew", s.members, (m) => m.name);
-    const idle = new Map(s.needs_you.filter((n) => n.type === "idle").map((n) => [n.member, L.needSince(n)]));
-    const add = this.btn(t, "crew-add", "+", (cx) => { this.drawer = this.drawer === "add" ? null : "add"; cx.notify(); }, { tip: "Add player", always: true, h: 18 });
-    const list = v_flex().id("crew-list").track_scroll(this.crewScroll).overflow_y_scrollbar()
+    const rows = this.stable("ensemble", s.players, (m) => m.name);
+    const idle = new Map(s.needs_you.filter((n) => n.type === "idle").map((n) => [n.player, L.needSince(n)]));
+    const add = this.btn(t, "ensemble-add", "+", (cx) => { this.drawer = this.drawer === "add" ? null : "add"; cx.notify(); }, { tip: "Add player", always: true, h: 18 });
+    const list = v_flex().id("ensemble-list").track_scroll(this.ensembleScroll).overflow_y_scrollbar()
       .when(narrow, (el) => el.max_h(ROW * 6.5))
       .when(!narrow, (el) => el.flex_1().min_h(0))
-      .children(rows.flatMap((r) => this.memberRows(t, r, idle, narrow)));
+      .children(rows.flatMap((r) => this.playerRows(t, r, idle, narrow)));
     return v_flex().when(!narrow, (el) => el.flex_1().min_h(0)).when(narrow, (el) => el.flex_none())
       .border_t(1).border_color(t.border)
-      .child(this.section(t, "sec-crew", `PLAYERS (${s.members.length})`, add))
-      .child(s.members.length ? list : div().px(10).pb(6).text_size(12).text_color(t.dim).child("No players yet. + adds one."));
+      .child(this.section(t, "sec-ensemble", `PLAYERS (${s.players.length})`, add))
+      .child(s.players.length ? list : div().px(10).pb(6).text_size(12).text_color(t.dim).child("No players yet. + adds one."));
   }
 
-  memberRows(t, r, idle, narrow) {
+  playerRows(t, r, idle, narrow) {
     const m = r.item;
-    if (!m) return [h_flex().id(`mem-${r.key}`).on_hover((h) => this.rowHover("crew", r.key, h)).h(ROW).px(10).items_center().text_size(12).text_color(t.dim).child(`${r.key} left the crew`)];
-    const sel = this.sel?.kind === "member" && this.sel.key === m.name;
-    const line = L.memberLine(m, idle.get(m.name));
-    const row = h_flex().id(`mem-${m.name}`).on_hover((h) => this.rowHover("crew", r.key, h)).h(ROW).px(10).gap(6).items_center().cursor_pointer()
+    if (!m) return [h_flex().id(`mem-${r.key}`).on_hover((h) => this.rowHover("ensemble", r.key, h)).h(ROW).px(10).items_center().text_size(12).text_color(t.dim).child(`${r.key} left the ensemble`)];
+    const sel = this.sel?.kind === "player" && this.sel.key === m.name;
+    const line = L.playerLine(m, idle.get(m.name));
+    const row = h_flex().id(`mem-${m.name}`).on_hover((h) => this.rowHover("ensemble", r.key, h)).h(ROW).px(10).gap(6).items_center().cursor_pointer()
       .bg(sel ? t.selected : t.surface ?? t.background).hover((st) => st.bg(sel ? t.selected : t.hover))
-      .on_click((_e, cx) => { this.select({ kind: "member", key: m.name }); this.compose(m.name, cx, true); })
+      .on_click((_e, cx) => { this.select({ kind: "player", key: m.name }); this.compose(m.name, cx, true); })
       .child(this.mark(t, m.status))
       .child(h_flex().w(narrow ? 86 : 80).flex_none().gap(3).items_center()
         .child(div().min_w(0).truncate().text_size(12.5).font_semibold().text_color(m.status === "gone" ? t.dim : t.foreground).child(m.name))
-        .when(m.lead, (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).tooltip("Conductor").child("♪"))))
+        .when(m.conductor, (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).tooltip("Conductor").child("♪"))))
       .when(narrow || !this.compact, (el) => el.child(div().w(44).flex_none().truncate().text_size(11.5).text_color(t.dim).child(m.agent)))
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(m.status === "blocked" ? t.blocked : t.muted).child(line))
       .when(m.status === "working" && m.progress != null, (el) => el.child(div().flex_none().text_size(11.5).text_color(t.muted).child(L.progressText(m.progress))))
       .when(m.undelivered > 0, (el) => el.child(div().flex_none().px(4).rounded(6).bg(t.raised).border(1).border_color(t.border)
         .text_size(10.5).text_color(t.muted).tooltip(`${m.undelivered} cue${m.undelivered > 1 ? "s" : ""} not delivered yet`).child(String(m.undelivered))));
     if (!(narrow && sel)) return [row];
-    return [row, v_flex().id(`mem-${m.name}-actions`).on_hover((h) => this.rowHover("crew", `${r.key}+`, h)).px(10).pb(6).pl(30).gap(6).bg(t.selected).child(this.memberActions(t, m))];
+    return [row, v_flex().id(`mem-${m.name}-actions`).on_hover((h) => this.rowHover("ensemble", `${r.key}+`, h)).px(10).pb(6).pl(30).gap(6).bg(t.selected).child(this.playerActions(t, m))];
   }
 
-  memberActions(t, m) {
+  playerActions(t, m) {
     const starting = m.status === "starting"; // no terminal yet, and nothing to revive or kill
     const gone = !starting && (m.status === "gone" || !m.terminal);
     const live = !starting && !gone;
-    const lead = this.snap.crew.lead === m.name;
+    const conductor = this.snap.ensemble.conductor === m.name;
     const row = h_flex().gap(4).flex_wrap()
       .when(live, (el) => el.child(this.btn(t, `ma-open-${m.name}`, "Open terminal ⏎", () => this.openTerminal(m.name), { always: true })))
       .child(this.btn(t, `ma-assign-${m.name}`, "Give task…", (cx) => { this.assignFor = this.assignFor === m.name ? null : m.name; if (this.assignFor) this.taskIn.focus(); cx.notify(); }, { always: true }))
-      .when(!lead, (el) => el.child(this.btn(t, `ma-pass-${m.name}`, "Pass the baton", (cx) => this.act([this.crewArgs(["pass"], ["--", m.name])], cx), { tip: `${m.name} conducts next` })))
-      .when(gone, (el) => el.child(this.btn(t, `ma-revive-${m.name}`, "Revive", (cx) => this.act([this.crewArgs(["revive"], ["--", m.name])], cx))))
+      .when(!conductor, (el) => el.child(this.btn(t, `ma-pass-${m.name}`, "Pass the baton", (cx) => this.act([this.ensembleArgs(["pass"], ["--", m.name])], cx), { tip: `${m.name} conducts next` })))
+      .when(gone, (el) => el.child(this.btn(t, `ma-revive-${m.name}`, "Revive", (cx) => this.act([this.ensembleArgs(["revive"], ["--", m.name])], cx))))
       .when(live, (el) => el.child(this.btn(t, `ma-kill-${m.name}`, "Kill", (cx) => { this.confirmKill = m.name; this.confirmRemove = null; cx.notify(); }, { color: t.ansi1, always: true })))
       .child(this.btn(t, `ma-rm-${m.name}`, "Remove…", (cx) => { this.confirmRemove = m.name; this.confirmKill = null; cx.notify(); }, { color: t.ansi1, always: true }));
     const kids = [row];
     if (this.confirmRemove === m.name) {
       kids.push(v_flex().gap(4)
         .child(div().text_size(12).text_color(t.foreground).child(L.removeNote(m)))
-        .child(h_flex().gap(6).child(this.btn(t, `ma-rm-yes-${m.name}`, "Remove", (cx) => { this.confirmRemove = null; this.act([this.crewArgs(["remove"], ["--", m.name])], cx); }, { solid: true }))
+        .child(h_flex().gap(6).child(this.btn(t, `ma-rm-yes-${m.name}`, "Remove", (cx) => { this.confirmRemove = null; this.act([this.ensembleArgs(["remove"], ["--", m.name])], cx); }, { solid: true }))
           .child(this.btn(t, `ma-rm-no-${m.name}`, "Cancel", (cx) => { this.confirmRemove = null; cx.notify(); }, { always: true }))));
     }
     if (this.confirmKill === m.name) {
       kids.push(v_flex().gap(4)
         .child(div().text_size(12).text_color(t.foreground).child(`End ${m.name}'s terminal? It stays in the ensemble.`))
-        .child(h_flex().gap(6).child(this.btn(t, `ma-kill-yes-${m.name}`, "Kill", (cx) => { this.confirmKill = null; this.act([this.crewArgs(["kill"], ["--", m.name])], cx); }, { solid: true }))
+        .child(h_flex().gap(6).child(this.btn(t, `ma-kill-yes-${m.name}`, "Kill", (cx) => { this.confirmKill = null; this.act([this.ensembleArgs(["kill"], ["--", m.name])], cx); }, { solid: true }))
           .child(this.btn(t, `ma-kill-no-${m.name}`, "Cancel", (cx) => { this.confirmKill = null; cx.notify(); }, { always: true }))));
     }
     if (this.assignFor === m.name) {
@@ -1155,8 +1149,8 @@ export default class MaestroPanel extends View {
   // Open / In progress / Done, with each card's owner and the actions its state allows.
   taskBoard(t) {
     const s = this.snap;
-    const cols = L.taskColumns(s.tasks, s.members);
-    const players = s.members.filter((m) => m.status !== "gone").map((m) => m.name);
+    const cols = L.taskColumns(s.tasks, s.players);
+    const players = s.players.filter((m) => m.status !== "gone").map((m) => m.name);
     const card = ({ task: k, status, stale }) => {
       const acts = L.taskActions(k);
       const giving = this.giveFor === k.id;
@@ -1173,10 +1167,10 @@ export default class MaestroPanel extends View {
         .when(!!stale, (el) => el.child(div().text_size(12).text_color(t.blocked).child(`${stale}; nobody works on it.`)))
         .child(h_flex().gap(4).flex_wrap()
           .when(acts.includes("give"), (el) => el.child(this.btn(t, `tg-${k.id}`, "Give to…", (cx) => { this.giveFor = giving ? null : k.id; cx.notify(); }, { always: true, h: 22 })))
-          .when(acts.includes("drop"), (el) => el.child(this.btn(t, `td-${k.id}`, "Drop", run(L.taskArgs(this.shownCrew, "drop", k.id)), { always: true, h: 22, tip: "Back to Open, with no owner" })))
-          .when(acts.includes("reopen"), (el) => el.child(this.btn(t, `tr-${k.id}`, "Reopen", run(L.taskArgs(this.shownCrew, "reopen", k.id)), { always: true, h: 22, tip: k.owner ? `Back to ${k.owner}` : "Back to Open" }))))
+          .when(acts.includes("drop"), (el) => el.child(this.btn(t, `td-${k.id}`, "Drop", run(L.taskArgs(this.shownEnsemble, "drop", k.id)), { always: true, h: 22, tip: "Back to Open, with no owner" })))
+          .when(acts.includes("reopen"), (el) => el.child(this.btn(t, `tr-${k.id}`, "Reopen", run(L.taskArgs(this.shownEnsemble, "reopen", k.id)), { always: true, h: 22, tip: k.owner ? `Back to ${k.owner}` : "Back to Open" }))))
         .when(giving, (el) => el.child(h_flex().gap(4).flex_wrap()
-          .children(players.filter((n) => n !== k.owner).map((n) => this.btn(t, `tgo-${k.id}-${n}`, n, run(L.taskArgs(this.shownCrew, "give", k.id, n)), { always: true, h: 22 })))));
+          .children(players.filter((n) => n !== k.owner).map((n) => this.btn(t, `tgo-${k.id}-${n}`, n, run(L.taskArgs(this.shownEnsemble, "give", k.id, n)), { always: true, h: 22 })))));
     };
     const col = (c) => v_flex().flex_1().min_w(0).h_full().border_r(1).border_color(t.border)
       .child(h_flex().flex_none().px(12).pt(10).pb(6).gap(6)
@@ -1204,7 +1198,7 @@ export default class MaestroPanel extends View {
     cx.spawn(async (cx) => {
       let lines = null;
       try {
-        const r = await this.baton(this.crewArgs(["peek"], ["--lines", "14", "--json", "--", name]), 10000);
+        const r = await this.baton(this.ensembleArgs(["peek"], ["--lines", "14", "--json", "--", name]), 10000);
         if (r.code === 0) lines = L.peekLines(r.stdout);
       } catch {}
       this.peeking = false;
@@ -1226,8 +1220,8 @@ export default class MaestroPanel extends View {
   }
 
   inspectorView(t) {
-    const name = this.sel?.kind === "member" ? this.sel.key : this.sel?.kind === "need" ? this.selectedNeed()?.member : null;
-    const m = name ? this.member(name) : null;
+    const name = this.sel?.kind === "player" ? this.sel.key : this.sel?.kind === "need" ? this.selectedNeed()?.player : null;
+    const m = name ? this.player(name) : null;
     this.previewing = false;
     if (!m) {
       return v_flex().p(12).gap(6).child(div().text_size(12).text_color(t.dim)
@@ -1236,11 +1230,11 @@ export default class MaestroPanel extends View {
     const s = this.snap;
     const st = L.statusOf(m.status);
     const task = s.tasks.find((k) => k.id === m.task);
-    const leases = s.leases.filter((l) => l.member === m.name);
+    const leases = s.leases.filter((l) => l.player === m.name);
     const head = (label) => div().pt(4).text_size(10.5).font_semibold().text_color(t.dim).child(label);
     const live = m.terminal && m.status !== "gone";
     const shown = live ? this.preview(this.addr(m.terminal)) : null;
-    // Not on screen here: baton peek reads the member's last lines instead, refreshed by the timer.
+    // Not on screen here: baton peek reads the player's last lines instead, refreshed by the timer.
     this.peekWant = live && !shown ? m.name : null;
     const lines = shown ?? (this.peekWant && this.peeked?.name === m.name ? this.peeked.lines : null);
     this.previewing = live;
@@ -1253,11 +1247,11 @@ export default class MaestroPanel extends View {
       .child(h_flex().gap(6).items_center()
         .child(this.mark(t, m.status, 15))
         .child(div().text_size(15).font_semibold().text_color(t.foreground).child(m.name))
-        .when(m.lead, (el) => el.child(div().px(5).rounded(4).bg(t.selected).text_size(11).text_color(t.accent).child("♪ conductor"))))
+        .when(m.conductor, (el) => el.child(div().px(5).rounded(4).bg(t.selected).text_size(11).text_color(t.accent).child("♪ conductor"))))
       .child(div().text_size(12).text_color(t.muted).child([m.agent, m.role, MODE_LABEL[m.mode] ?? m.mode, m.terminal || "no terminal"].filter(Boolean).join(" · ")))
       .child(div().text_size(12.5).text_color(m.status === "blocked" ? t.blocked : t.foreground)
         .child([st.word, m.kind && m.status === "blocked" ? m.kind : "", m.status === "gone" ? "" : m.msg, m.status === "working" ? L.progressText(m.progress) : ""].filter(Boolean).join(" · ")))
-      .child(this.memberActions(t, m))
+      .child(this.playerActions(t, m))
       .child(head("TERMINAL"))
       .child(lines?.length ? mono("preview", lines.join("\n"))
         : h_flex().gap(6).items_center().child(div().flex_1().min_w(0).text_size(12).text_color(t.dim)
@@ -1277,17 +1271,17 @@ export default class MaestroPanel extends View {
 
   // Reads cues the snapshot does not carry (a gap, or older ones) from `baton log --json`.
   readLog(rest, cx, after) {
-    const crew = this.shownCrew;
+    const ensemble = this.shownEnsemble;
     cx.spawn(async (cx) => {
       let got = null;
       try {
-        const r = await this.baton(this.crewArgs(["log"], [...rest, "--json"]), 60000);
+        const r = await this.baton(this.ensembleArgs(["log"], [...rest, "--json"]), 60000);
         if (r.code === 0) got = JSON.parse(r.stdout);
         else this.notice = L.explainFailure(r, this.hub).text;
       } catch (e) {
         this.notice = L.explainFailure(e, this.hub).text;
       }
-      if (Array.isArray(got) && crew === this.shownCrew) this.posts = L.mergePosts(this.posts, got.map((p) => L.cleanSnapshot(p)), Infinity);
+      if (Array.isArray(got) && ensemble === this.shownEnsemble) this.posts = L.mergePosts(this.posts, got.map((p) => L.cleanSnapshot(p)), Infinity);
       after?.(cx);
       cx.notify();
     });
@@ -1328,7 +1322,7 @@ export default class MaestroPanel extends View {
       .text_color(this.cueView === key ? t.foreground : t.muted).when(this.cueView === key, (el) => el.bg(t.selected))
       .hover((st) => st.bg(this.cueView === key ? t.selected : t.hover))
       .on_click((_e, cx) => { this.pickCueView(key); cx.notify(); }).child(label);
-    const names = s.members.map((m) => m.name);
+    const names = s.players.map((m) => m.name);
     const bar = h_flex().id("cue-bar").px(10).py(5).gap(4).items_center().flex_wrap().flex_none().border_b(1).border_color(t.border)
       .child(chip("all", "All"))
       .child(chip("me", `To me ${n("me")}`))
@@ -1405,7 +1399,7 @@ export default class MaestroPanel extends View {
         .text_size(12).line_height("17px").text_color(t.foreground).child(this.bodies[p.seq] ?? "")))
       .child(h_flex().gap(6).pt(4)
         .child(this.btn(t, "reader-reply", `Reply to ${to === me ? "you" : to}  r`, (cx) => this.compose(to, cx), { solid: true, always: true }))
-        .when(to !== "all" && to !== me && this.snap.members.some((m) => m.name === to), (el) =>
+        .when(to !== "all" && to !== me && this.snap.players.some((m) => m.name === to), (el) =>
           el.child(this.btn(t, "reader-only", `Only ${to}'s cues`, (cx) => { this.pickCueView(`p:${to}`); cx.notify(); }, { always: true }))));
   }
 
@@ -1439,7 +1433,7 @@ export default class MaestroPanel extends View {
     }
     const n = L.needsHead(needs, this.stripHeld);
     const key = L.needKey(n);
-    const a = L.needAction(n, this.snap.members, this.snap.tasks);
+    const a = L.needAction(n, this.snap.players, this.snap.tasks);
     const wait = L.needWait(n);
     const more = needs.length - 1;
     const line = h_flex().id("strip").px(10).h(30).gap(6).items_center().cursor_pointer().flex_none()
@@ -1459,7 +1453,7 @@ export default class MaestroPanel extends View {
   }
 
   needMark(t, n) {
-    const m = this.member(n.member);
+    const m = this.player(n.player);
     return n.type === "blocked" ? this.mark(t, "blocked")
       : n.type === "post" ? div().w(14).flex_none().font_semibold().text_color(t.accent).child("@")
       : n.type === "idle" ? this.mark(t, "idle") : this.mark(t, m?.status === "gone" ? "gone" : "error");
@@ -1467,7 +1461,7 @@ export default class MaestroPanel extends View {
 
   overviewView(t, narrow) {
     const s = this.snap;
-    const crew = s.crew;
+    const ensemble = s.ensemble;
     const done = s.tasks.filter((k) => k.state === "done").length;
     const head = (label) => div().pt(6).text_size(10.5).font_semibold().text_color(t.dim).child(label);
     const ch = L.changesSince(this.seen?.view, s);
@@ -1475,8 +1469,8 @@ export default class MaestroPanel extends View {
     if (ch) {
       if (ch.cues) lines.push(["@", `${ch.cues} new cue${ch.cues > 1 ? "s" : ""}`, () => this.showTab("cues")]);
       for (const x of ch.done) lines.push(["✓", `Done: ${x}`, () => this.showTab("tasks")]);
-      for (const x of ch.joined) lines.push(["+", `${x} joined`, () => { this.showTab("players"); this.select({ kind: "member", key: x }); }]);
-      for (const x of ch.exited) lines.push(["⌀", `${x} exited`, () => { this.showTab("players"); this.select({ kind: "member", key: x }); }]);
+      for (const x of ch.joined) lines.push(["+", `${x} joined`, () => { this.showTab("players"); this.select({ kind: "player", key: x }); }]);
+      for (const x of ch.exited) lines.push(["⌀", `${x} exited`, () => { this.showTab("players"); this.select({ kind: "player", key: x }); }]);
       for (const x of ch.left) lines.push(["−", `${x} left the ensemble`, null]);
       for (const x of ch.held) lines.push(["⚿", x, () => this.showTab("leases")]);
       for (const x of ch.freed) lines.push(["⚿", x, () => this.showTab("leases")]);
@@ -1493,8 +1487,8 @@ export default class MaestroPanel extends View {
     const fresh = ch ? this.posts.filter((p) => p.seq > this.seen.view.seq).slice(-8) : this.posts.slice(-5);
     const about = v_flex().gap(4)
       .child(head("GOAL"))
-      .child(div().text_size(13).line_height("19px").text_color(crew.goal ? t.foreground : t.dim).child(crew.goal || "No goal written."))
-      .child(div().text_size(12).text_color(t.muted).child([crew.lead === s.me ? "You conduct" : `${crew.lead} conducts`, crew.repo, `${s.members.length} of ${crew.max_players ?? 4} players`].filter(Boolean).join(" · ")))
+      .child(div().text_size(13).line_height("19px").text_color(ensemble.goal ? t.foreground : t.dim).child(ensemble.goal || "No goal written."))
+      .child(div().text_size(12).text_color(t.muted).child([ensemble.conductor === s.me ? "You conduct" : `${ensemble.conductor} conducts`, ensemble.repo, `${s.players.length} of ${ensemble.max_players ?? 4} players`].filter(Boolean).join(" · ")))
       .child(head("TASKS"))
       .child(s.tasks.length
         ? v_flex().gap(4)
@@ -1526,13 +1520,13 @@ export default class MaestroPanel extends View {
     const src = h ? { needs_you: [], posts: L.postsUpTo(this.posts, h.at) } : s;
     const counts = new Map(L.stageEdges(src, { now: h ? h.at : Date.now(), cap: Infinity }).filter((e) => !e.blocked)
       .map((e) => [`e:${e.from}>${e.to}`, e.count]));
-    if (!h) for (const m of s.members) if (m.undelivered > 0) counts.set(`q:${m.name}`, m.undelivered);
+    if (!h) for (const m of s.players) if (m.undelivered > 0) counts.set(`q:${m.name}`, m.undelivered);
     return counts;
   }
 
   // Seats fade in and out and counts pop, on a shown Stage with motion; Reduced keeps these, Off drops them.
   animateStage(cx) {
-    const live = this.full && this.tab === "stage" && this.motion !== "off" && !!this.snap?.crew && this.shown();
+    const live = this.full && this.tab === "stage" && this.motion !== "off" && !!this.snap?.ensemble && this.shown();
     if (!live) {
       this.stageNames = null;
       this.countsSeen = null;
@@ -1541,7 +1535,7 @@ export default class MaestroPanel extends View {
       return;
     }
     if (!this.hist && !this.heldAt) {
-      const names = this.snap.members.map((m) => m.name);
+      const names = this.snap.players.map((m) => m.name);
       const { joined, left } = L.rosterChange(this.stageNames, names);
       this.stageNames = names;
       for (const n of joined) this.entering.add(n);
@@ -1604,9 +1598,9 @@ export default class MaestroPanel extends View {
     const last = this.posts.length ? Date.parse(this.posts[this.posts.length - 1].at) : Date.now();
     this.hist = { at: last, playing: false, speed: 1, bucket: null, run: 0 };
     this.flights = [];
-    if (this.histFor !== this.shownCrew) {
+    if (this.histFor !== this.shownEnsemble) {
       // The whole log once; the snapshot and its --since gap fill keep it current after that.
-      this.histFor = this.shownCrew;
+      this.histFor = this.shownEnsemble;
       this.histLoading = true;
       this.readLog(["-n", "0"], cx, () => { this.histLoading = false; });
     }
@@ -1713,20 +1707,20 @@ export default class MaestroPanel extends View {
     if (this.flightSeen == null && this.motion === "full") this.flightSeen = s.posts.length ? s.posts[s.posts.length - 1].seq : 0;
     // The same for fades and pops: what is drawn now is the look the next change compares with.
     if (this.motion !== "off") {
-      if (this.stageNames == null && !this.hist) this.stageNames = s.members.map((m) => m.name);
+      if (this.stageNames == null && !this.hist) this.stageNames = s.players.map((m) => m.name);
       if (this.countsSeen == null) this.countsSeen = this.stageCounts();
     }
     const hist = this.hist;
-    const held = !hist && this.heldAt ? L.heldSeats(this.heldAt, s.members.map((m) => m.name)) : null;
+    const held = !hist && this.heldAt ? L.heldSeats(this.heldAt, s.players.map((m) => m.name)) : null;
     const rows = hist
-      ? L.historySeats(s.members, this.posts).map((key) => ({ key, item: null, past: true, member: this.member(key) }))
-      : held ? held.keys.map((key) => ({ key, item: this.member(key) ?? null }))
-      : this.stable("crew", s.members, (m) => m.name);
-    const lead = s.crew.lead;
+      ? L.historySeats(s.players, this.posts).map((key) => ({ key, item: null, past: true, player: this.player(key) }))
+      : held ? held.keys.map((key) => ({ key, item: this.player(key) ?? null }))
+      : this.stable("ensemble", s.players, (m) => m.name);
+    const conductor = s.ensemble.conductor;
     const W = this.stageW || 900, H = this.stageH || 560;
-    const at = held ? this.heldAt : L.seatLayout(rows.map((r) => r.key), lead, W, H);
-    const players = rows.filter((r) => r.key !== lead).length;
-    const selName = this.sel?.kind === "member" ? this.sel.key : null;
+    const at = held ? this.heldAt : L.seatLayout(rows.map((r) => r.key), conductor, W, H);
+    const players = rows.filter((r) => r.key !== conductor).length;
+    const selName = this.sel?.kind === "player" ? this.sel.key : null;
     const src = hist ? { needs_you: [], posts: L.postsUpTo(this.posts, hist.at) } : s;
     const now = hist ? hist.at : Date.now();
     const all = L.stageEdges(src, { now });
@@ -1782,17 +1776,17 @@ export default class MaestroPanel extends View {
         const sel = selName === r.key;
         kids.push(seat(r.key, p, v_flex().size_full().px(8).py(6).gap(1).rounded(10).cursor_pointer()
           .bg(sel ? t.selected : t.raised).border(1).border_color(sel ? t.accent : t.border)
-          .when(!r.member, (el) => el.border_dashed())
+          .when(!r.player, (el) => el.border_dashed())
           .child(h_flex().gap(5).items_center()
-            .child(div().min_w(0).truncate().text_size(12.5).font_semibold().text_color(r.member ? t.foreground : t.dim).child(r.key))
-            .when(r.key === lead, (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).child("♪"))))
-          .child(div().text_size(11.5).text_color(t.dim).child(r.member ? (r.key === lead ? "conductor" : "player") : "no longer here")),
-          (el) => el.on_click((_e, cx) => { this.select(sel ? null : { kind: "member", key: r.key }); cx.notify(); })));
+            .child(div().min_w(0).truncate().text_size(12.5).font_semibold().text_color(r.player ? t.foreground : t.dim).child(r.key))
+            .when(r.key === conductor, (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).child("♪"))))
+          .child(div().text_size(11.5).text_color(t.dim).child(r.player ? (r.key === conductor ? "conductor" : "player") : "no longer here")),
+          (el) => el.on_click((_e, cx) => { this.select(sel ? null : { kind: "player", key: r.key }); cx.notify(); })));
         continue;
       }
       if (!m) {
         kids.push(seat(r.key, p, v_flex().size_full().items_center().justify_center().rounded(10).border(1).border_color(t.border).border_dashed()
-          .text_size(11.5).text_color(t.dim).child(`${r.key} left`), (el) => el.on_hover((h) => this.rowHover("crew", r.key, h))));
+          .text_size(11.5).text_color(t.dim).child(`${r.key} left`), (el) => el.on_hover((h) => this.rowHover("ensemble", r.key, h))));
         continue;
       }
       const sel = selName === m.name;
@@ -1802,12 +1796,12 @@ export default class MaestroPanel extends View {
         .child(h_flex().gap(5).items_center()
           .child(this.mark(t, m.status, 12.5))
           .child(div().min_w(0).truncate().text_size(12.5).font_semibold().text_color(m.status === "gone" ? t.dim : t.foreground).child(m.name))
-          .when(m.lead, (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).tooltip("Conductor").child("♪"))))
+          .when(m.conductor, (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).tooltip("Conductor").child("♪"))))
         .child(div().min_w(0).truncate().text_size(11.5).text_color(m.status === "blocked" ? t.blocked : t.muted)
-          .child(m.lead ? `conductor · ${st.word}` : st.word));
+          .child(m.conductor ? `conductor · ${st.word}` : st.word));
       kids.push(seat(m.name, p, body, (el) => el
-        .on_hover((h) => this.rowHover("crew", r.key, h))
-        .on_click((_e, cx) => { this.select({ kind: "member", key: m.name }); this.handle.focus(); cx.notify(); })
+        .on_hover((h) => this.rowHover("ensemble", r.key, h))
+        .on_click((_e, cx) => { this.select({ kind: "player", key: m.name }); this.handle.focus(); cx.notify(); })
         .when(m.undelivered > 0, (x) => x.child(div().absolute().top(-7).right(-7).px(5).rounded(8).bg(t.surface ?? t.background)
           .border(1).border_color(this.pops.has(`q:${m.name}`) ? t.accent : t.border)
           .text_size(10.5).text_color(this.pops.has(`q:${m.name}`) ? t.accent : t.muted).tooltip(`${m.undelivered} cue${m.undelivered > 1 ? "s" : ""} queued`).child(`${m.undelivered} queued`)))));
@@ -1842,13 +1836,13 @@ export default class MaestroPanel extends View {
         this.stageH = size.height;
         cx.notify();
       })
-      .children(s.members.length ? kids : [div().p(14).text_size(12.5).text_color(t.dim).child("No players yet. Add one from Players.")])
+      .children(s.players.length ? kids : [div().p(14).text_size(12.5).text_color(t.dim).child("No players yet. Add one from Players.")])
       .child(div().absolute().left(12).top(10).text_size(11).text_color(t.dim)
         .child(`${held?.waiting.length ? `${held.waiting.join(", ")} joined; seats move once the pointer leaves · ` : ""}${hist ? `History at ${new Date(hist.at).toTimeString().slice(0, 5)}, statuses hidden · ` : ""}${players >= 8 ? (selName ? `cues to and from ${selName}, 30 minutes before` : "select a seat to see its cues") : hist ? "cues in the 30 minutes before" : "Cues in the last 30 minutes"}`))
       .when(!hist, (el) => el.child(div().absolute().right(12).top(8)
         .child(this.btn(t, "stage-history", "History", (cx) => this.openHistory(cx), { always: true, h: 22, tip: "Replay the cues" }))));
     const side = hist ? (hist.bucket != null ? this.bucketView(t) : null)
-      : selName && this.member(selName) ? v_flex().id("stage-side").w(440).h_full().flex_none().border_l(1).border_color(t.border)
+      : selName && this.player(selName) ? v_flex().id("stage-side").w(440).h_full().flex_none().border_l(1).border_color(t.border)
         .on_hover((h, cx) => this.holdStage("side", h, cx)).child(this.inspectorView(t)) : null;
     return v_flex().flex_1().min_h(0)
       .child(h_flex().flex_1().min_h(0).child(stage).when(!!side, (el) => el.child(side)))
@@ -1858,30 +1852,30 @@ export default class MaestroPanel extends View {
   // One card per player; the selected card's terminal, task, leases and diff show in the inspector.
   cardsView(t) {
     const s = this.snap;
-    const rows = this.stable("crew", s.members, (m) => m.name);
-    const idle = new Map(s.needs_you.filter((n) => n.type === "idle").map((n) => [n.member, L.needSince(n)]));
+    const rows = this.stable("ensemble", s.players, (m) => m.name);
+    const idle = new Map(s.needs_you.filter((n) => n.type === "idle").map((n) => [n.player, L.needSince(n)]));
     const add = this.btn(t, "cards-add", "+ Add player", (cx) => { this.drawer = this.drawer === "add" ? null : "add"; cx.notify(); }, { always: true, h: 22 });
     const card = (r) => {
       const m = r.item;
       if (!m) {
-        return div().id(`card-${r.key}`).w(250).h(CARD_H).p(10).rounded(8).border(1).border_color(t.border).on_hover((h) => this.rowHover("crew", r.key, h))
+        return div().id(`card-${r.key}`).w(250).h(CARD_H).p(10).rounded(8).border(1).border_color(t.border).on_hover((h) => this.rowHover("ensemble", r.key, h))
           .text_size(12).text_color(t.dim).child(`${r.key} left the ensemble`);
       }
-      const sel = this.sel?.kind === "member" && this.sel.key === m.name;
+      const sel = this.sel?.kind === "player" && this.sel.key === m.name;
       const f = L.cardFacts(m, s);
       const line = (text, color) => div().flex_none().h(17).min_w(0).truncate().text_size(12).text_color(color).child(text);
       return v_flex().id(`card-${m.name}`).w(250).h(CARD_H).p(10).gap(1).rounded(8).cursor_pointer()
         .border(1).border_color(sel ? t.accent : t.border).bg(sel ? t.selected : t.raised).hover((st) => st.bg(sel ? t.selected : t.hover))
-        .on_hover((h) => this.rowHover("crew", r.key, h))
-        .on_click((_e, cx) => { this.select({ kind: "member", key: m.name }); this.compose(m.name, cx, true); })
+        .on_hover((h) => this.rowHover("ensemble", r.key, h))
+        .on_click((_e, cx) => { this.select({ kind: "player", key: m.name }); this.compose(m.name, cx, true); })
         .child(h_flex().flex_none().h(20).gap(6).items_center()
           .child(this.mark(t, m.status, 14))
           .child(div().min_w(0).truncate().text_size(13.5).font_semibold().text_color(m.status === "gone" ? t.dim : t.foreground).child(m.name))
-          .when(m.lead, (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).child("♪ conductor"))))
+          .when(m.conductor, (el) => el.child(div().flex_none().text_size(11).text_color(t.accent).child("♪ conductor"))))
         .child(line(f.sub, t.dim))
         .child(h_flex().flex_none().h(17).gap(6).items_center()
           .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(m.status === "blocked" ? t.blocked : t.muted)
-            .child(L.memberLine(m, idle.get(m.name))))
+            .child(L.playerLine(m, idle.get(m.name))))
           .when(m.status === "working" && m.progress != null, (el) => el.child(div().flex_none().text_size(11.5).text_color(t.muted).child(L.progressText(m.progress)))))
         .child(line(f.task ?? "No task", f.task ? t.foreground : t.dim))
         .child(line(f.leases ? `Holds ${f.leases}` : "No leases", f.leases ? t.muted : t.dim))
@@ -1889,10 +1883,10 @@ export default class MaestroPanel extends View {
     };
     return v_flex().flex_1().min_h(0)
       .child(h_flex().flex_none().px(12).pt(10).pb(6).gap(8).items_center()
-        .child(div().text_size(10.5).font_semibold().text_color(t.dim).child(`PLAYERS (${s.members.length} of ${s.crew.max_players ?? 4})`))
+        .child(div().text_size(10.5).font_semibold().text_color(t.dim).child(`PLAYERS (${s.players.length} of ${s.ensemble.max_players ?? 4})`))
         .child(div().flex_1()).child(add))
-      .child(s.members.length
-        ? div().id("cards").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.crewScroll)
+      .child(s.players.length
+        ? div().id("cards").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.ensembleScroll)
           .child(h_flex().flex_wrap().items_start().gap(10).px(12).pb(12).children(rows.map(card)))
         : v_flex().px(12).gap(8).items_start().child(div().text_size(12.5).text_color(t.dim).child("No players yet.")).child(add));
   }
@@ -1903,21 +1897,21 @@ export default class MaestroPanel extends View {
     if (!live.length) return div().p(12).text_size(12.5).text_color(t.dim).child("No file locks. Players take one with baton lease before editing shared files.");
     this.ticking = true; // the countdown wants a draw each second
     return v_flex().id("leases").flex_1().min_h(0).overflow_y_scrollbar().children(live.flatMap((l, i) => {
-      const holder = this.member(l.member);
+      const holder = this.player(l.player);
       const row = h_flex().id(`lease-${i}`).h(ROW + 6).px(12).gap(10).items_center().border_b(1).border_color(t.border)
         .child(div().w(14).flex_none().text_color(t.muted).child("⚿"))
         .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_family("JetBrains Mono").text_color(t.foreground).child(l.glob))
         .child(h_flex().id(`lease-who-${i}`).flex_none().gap(5).items_center().px(6).py(2).rounded(5).cursor_pointer().hover((st) => st.bg(t.hover))
-          .tooltip(`Show ${l.member} in Players`)
-          .on_click((_e, cx) => { this.select({ kind: "member", key: l.member }); this.showTab("players"); cx.notify(); })
+          .tooltip(`Show ${l.player} in Players`)
+          .on_click((_e, cx) => { this.select({ kind: "player", key: l.player }); this.showTab("players"); cx.notify(); })
           .when(!!holder, (el) => el.child(this.mark(t, holder.status, 11.5)))
-          .child(div().text_size(12).text_color(t.foreground).child(l.member)))
+          .child(div().text_size(12).text_color(t.foreground).child(l.player)))
         .child(div().w(110).flex_none().text_size(12).text_color(t.muted).child(`ends in ${L.leaseLeft(l.expires)}`))
         .child(this.btn(t, `lease-break-${i}`, "Break…", (cx) => { this.confirmBreak = this.confirmBreak === l.glob ? null : l.glob; cx.notify(); }, { color: t.ansi1, always: true, h: 22 }));
       if (this.confirmBreak !== l.glob) return [row];
       return [row, h_flex().id(`lease-confirm-${i}`).px(12).py(8).gap(8).items_center().bg(t.raised).border_b(1).border_color(t.border)
-        .child(div().flex_1().text_size(12).text_color(t.foreground).child(`Break ${l.member}'s lease on ${l.glob}? baton tells ${l.member} on the board, and anyone may edit those files again.`))
-        .child(this.btn(t, `lease-break-yes-${i}`, "Break", (cx) => { this.confirmBreak = null; this.act([L.leaseBreakArgs(this.shownCrew, l.glob)], cx); }, { solid: true }))
+        .child(div().flex_1().text_size(12).text_color(t.foreground).child(`Break ${l.player}'s lease on ${l.glob}? baton tells ${l.player} on the board, and anyone may edit those files again.`))
+        .child(this.btn(t, `lease-break-yes-${i}`, "Break", (cx) => { this.confirmBreak = null; this.act([L.leaseBreakArgs(this.shownEnsemble, l.glob)], cx); }, { solid: true }))
         .child(this.btn(t, `lease-break-no-${i}`, "Cancel", (cx) => { this.confirmBreak = null; cx.notify(); }, { always: true }))];
     }));
   }
@@ -1927,7 +1921,7 @@ export default class MaestroPanel extends View {
       case "overview": return this.overviewView(t, narrow);
       case "cues": return this.cuesTab(t, narrow);
       case "players":
-        if (narrow) return v_flex().flex_1().min_h(0).child(this.crewView(t, true)).child(this.inspectorView(t));
+        if (narrow) return v_flex().flex_1().min_h(0).child(this.ensembleView(t, true)).child(this.inspectorView(t));
         return h_flex().flex_1().min_h(0).items_start()
           .child(v_flex().flex_1().min_w(0).h_full().child(this.cardsView(t)).child(this.composerView(t)))
           .child(v_flex().w(440).h_full().flex_none().border_l(1).border_color(t.border).child(this.inspectorView(t)));
@@ -1942,12 +1936,12 @@ export default class MaestroPanel extends View {
     const s = this.snap;
     this.peekWant = null;
     this.ticking = false;
-    this.rendered = { needs: [], crew: [] }; // navigation follows only the lists this tab draws
+    this.rendered = { needs: [], ensemble: [] }; // navigation follows only the lists this tab draws
     let body;
     if (!s && !this.err) body = div().p(14).text_size(12.5).text_color(t.dim).child("Reading the ensemble…");
     else if (!s) body = div().p(14).text_size(12.5).text_color(t.dim).child("The view will fill in once baton answers.");
-    else if (!s.crew && this.err) body = div().p(14).text_size(12.5).text_color(t.dim).child("The ensemble shows here again once baton answers.");
-    else if (!s.crew) body = this.emptyView(t);
+    else if (!s.ensemble && this.err) body = div().p(14).text_size(12.5).text_color(t.dim).child("The ensemble shows here again once baton answers.");
+    else if (!s.ensemble) body = this.emptyView(t);
     else body = v_flex().flex_1().min_h(0).child(this.tabBar(t, narrow)).child(this.strip(t)).child(this.tabBody(t, narrow));
     const drawer = s || ["menu", "settings", "help"].includes(this.drawer) ? this.drawerView(t) : null;
     return v_flex().id("maestro-root").size_full().bg(t.surface ?? t.background).text_color(t.foreground)
@@ -1975,16 +1969,16 @@ export default class MaestroPanel extends View {
     // Only an inspector drawn in this frame may ask for a peek; anything else stops the poll.
     this.peekWant = null;
     // Wide, forms open in the right column so the lists keep their place.
-    const formOpen = ["add", "settings"].includes(this.drawer) && !narrow && !!s?.crew;
+    const formOpen = ["add", "settings"].includes(this.drawer) && !narrow && !!s?.ensemble;
     let body;
     if (!s && !this.err) body = div().p(14).text_size(12.5).text_color(t.dim).child("Reading the ensemble…");
     else if (!s) body = div().p(14).text_size(12.5).text_color(t.dim).child("The panel will fill in once baton answers.");
-    else if (!s.crew && this.err) body = div().p(14).text_size(12.5).text_color(t.dim).child("The ensemble shows here again once baton answers.");
-    else if (!s.crew) body = this.emptyView(t);
+    else if (!s.ensemble && this.err) body = div().p(14).text_size(12.5).text_color(t.dim).child("The ensemble shows here again once baton answers.");
+    else if (!s.ensemble) body = this.emptyView(t);
     else if (narrow) {
       body = v_flex().flex_1().min_h(0)
         .child(this.needsView(t, true))
-        .child(this.crewView(t, true))
+        .child(this.ensembleView(t, true))
         .child(this.boardView(t))
         .child(this.composerView(t));
     } else {
@@ -1994,7 +1988,7 @@ export default class MaestroPanel extends View {
       body = h_flex().flex_1().min_h(0).items_start()
         .child(v_flex().w(left).h_full().flex_none().border_r(1).border_color(t.border)
           .child(this.needsView(t, false))
-          .child(this.crewView(t, false)))
+          .child(this.ensembleView(t, false)))
         .child(v_flex().flex_1().min_w(0).h_full()
           .child(this.boardView(t))
           .child(this.composerView(t)))

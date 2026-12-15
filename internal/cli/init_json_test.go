@@ -7,17 +7,17 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/progamesigner/maestro/internal/crew"
+	"github.com/progamesigner/maestro/internal/ensemble"
 	"github.com/progamesigner/maestro/internal/hc"
 )
 
 type initJSON struct {
-	Crew    string `json:"crew"`
-	Title   string `json:"title"`
-	Lead    string `json:"lead"`
-	Members []struct {
+	Ensemble  string `json:"ensemble"`
+	Title     string `json:"title"`
+	Conductor string `json:"conductor"`
+	Players   []struct {
 		Name, Agent, Role, Mode, Terminal string
-	} `json:"members"`
+	} `json:"players"`
 	Courier *string `json:"courier"`
 }
 
@@ -34,7 +34,7 @@ func (h *harness) initJSON(args ...string) (initJSON, string) {
 	if err := dec.Decode(&got); err != nil {
 		h.t.Fatalf("decode %q: %v", out, err)
 	}
-	if got.Courier == nil || got.Members == nil {
+	if got.Courier == nil || got.Players == nil {
 		h.t.Fatalf("courier or players missing: %s", out)
 	}
 	return got, out
@@ -44,22 +44,22 @@ func TestInitJSONConductor(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
 	got, _ := h.initJSON("--conductor", "claude", "--title", "Checkout", "--goal", "Ship it")
-	if got.Title != "Checkout" || got.Lead != "conductor" || len(got.Crew) != 6 {
+	if got.Title != "Checkout" || got.Conductor != "conductor" || len(got.Ensemble) != 6 {
 		t.Fatalf("got %+v", got)
 	}
-	if len(got.Members) != 1 || got.Members[0].Name != "conductor" {
-		t.Fatalf("players = %+v", got.Members)
+	if len(got.Players) != 1 || got.Players[0].Name != "conductor" {
+		t.Fatalf("players = %+v", got.Players)
 	}
 	addr := map[string]string{}
 	courier := ""
 	for _, r := range h.core.Runs {
-		if n := r.Spec.Labels["maestro.member"]; n != "" {
+		if n := r.Spec.Labels["maestro.player"]; n != "" {
 			addr[n] = r.Address
 		} else {
 			courier = r.Address
 		}
 	}
-	r := got.Members[0]
+	r := got.Players[0]
 	if r.Agent != "claude" || r.Role != "conductor" || r.Mode != "shared" || r.Terminal != addr["conductor"] {
 		t.Errorf("review = %+v, terminals %v", r, addr)
 	}
@@ -68,29 +68,29 @@ func TestInitJSONConductor(t *testing.T) {
 	}
 }
 
-func TestInitJSONPlainAndLeadSelf(t *testing.T) {
+func TestInitJSONPlainAndConductorSelf(t *testing.T) {
 	h := newHarness(t)
 	got, out := h.initJSON("--title", "Solo", "--no-courier")
-	if got.Lead != "you" || *got.Courier != "" || !strings.Contains(out, `"members":[]`) {
+	if got.Conductor != "you" || *got.Courier != "" || !strings.Contains(out, `"players":[]`) {
 		t.Errorf("plain init = %s", out)
 	}
 	h.env["HC_TERMINAL_ID"] = "t1"
 	h.core.AddTerminal("t1", nil)
-	got, _ = h.initJSON("--title", "Led", "--lead-self", "--name", "pm", "--agent", "claude")
-	if got.Lead != "pm" || len(got.Members) != 1 || got.Members[0].Terminal != "t1" || got.Members[0].Role != "conductor" || *got.Courier == "" {
-		t.Errorf("lead-self init = %+v", got)
+	got, _ = h.initJSON("--title", "Led", "--conduct-here", "--name", "pm", "--agent", "claude")
+	if got.Conductor != "pm" || len(got.Players) != 1 || got.Players[0].Terminal != "t1" || got.Players[0].Role != "conductor" || *got.Courier == "" {
+		t.Errorf("conduct-here init = %+v", got)
 	}
 }
 
 func TestInitJSONFailures(t *testing.T) {
 	courier := func(s hc.RunSpec) error {
-		if s.Labels[crew.LabelKind] == "courier" {
+		if s.Labels[ensemble.LabelKind] == "courier" {
 			return errors.New("no room for a courier")
 		}
 		return nil
 	}
 	conductor := func(s hc.RunSpec) error {
-		if s.Labels[crew.LabelMember] == "conductor" {
+		if s.Labels[ensemble.LabelPlayer] == "conductor" {
 			return errors.New("no claude here")
 		}
 		return nil
@@ -102,7 +102,7 @@ func TestInitJSONFailures(t *testing.T) {
 		failRun func(hc.RunSpec) error
 		failLog bool
 		code    int
-		members int // -1: stdout must be empty
+		players int // -1: stdout must be empty
 		stderr  []string
 	}{
 		{"plain courier fails", []string{"--title", "T"}, courier, false, 0, 0, []string{"could not start the courier", "no room for a courier", "courier --ensemble"}},
@@ -131,7 +131,7 @@ func TestInitJSONFailures(t *testing.T) {
 					t.Errorf("stderr lacks %q: %s", want, errs)
 				}
 			}
-			if tc.members < 0 {
+			if tc.players < 0 {
 				if out != "" {
 					t.Errorf("stdout = %q, want nothing", out)
 				}
@@ -141,11 +141,11 @@ func TestInitJSONFailures(t *testing.T) {
 			if strings.Count(out, "\n") != 1 || json.Unmarshal([]byte(out), &got) != nil {
 				t.Fatalf("stdout is not one JSON line: %q", out)
 			}
-			if len(got.Members) != tc.members || got.Crew == "" || got.Courier == nil {
+			if len(got.Players) != tc.players || got.Ensemble == "" || got.Courier == nil {
 				t.Fatalf("json = %s", out)
 			}
-			if tc.failLog && !strings.Contains(errs, "ensemble "+got.Crew+" runs") {
-				t.Errorf("stderr does not name ensemble %s: %s", got.Crew, errs)
+			if tc.failLog && !strings.Contains(errs, "ensemble "+got.Ensemble+" runs") {
+				t.Errorf("stderr does not name ensemble %s: %s", got.Ensemble, errs)
 			}
 			if tc.failRun != nil && *got.Courier != "" {
 				t.Errorf("courier = %q", *got.Courier)

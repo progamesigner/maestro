@@ -15,7 +15,7 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/progamesigner/maestro/internal/crew"
+	"github.com/progamesigner/maestro/internal/ensemble"
 	"github.com/progamesigner/maestro/internal/hc"
 )
 
@@ -36,8 +36,6 @@ type check struct {
 
 // probeTimeout bounds each program doctor runs and each call it makes to the core.
 var probeTimeout = 10 * time.Second
-
-func init() { offline["doctor"] = (*runner).doctor }
 
 // doctorRun is one baton doctor run. Every core call goes through bounded, because hc.Client ignores contexts.
 type doctorRun struct {
@@ -112,17 +110,10 @@ func (r *runner) doctor(args []string) error {
 		}
 	}
 	add(mod)
-	for _, n := range [][2]string{{"MAESTRO_CREW", "MAESTRO_ENSEMBLE"}, {"MAESTRO_MEMBER", "MAESTRO_PLAYER"}} {
-		if r.Getenv(n[0]) != "" {
-			add(check{Name: "environment", State: checkWarn,
-				Detail: n[0] + " is set, but baton no longer reads it; it is called " + n[1] + " now",
-				Fix:    "set " + n[1] + " instead of " + n[0]})
-		}
-	}
 	if reach.State == checkOK {
 		r.core = core
-		r.st = &crew.Store{Core: core, Now: r.Now}
-		for _, c := range d.checkCrew(*id) {
+		r.st = &ensemble.Store{Core: core, Now: r.Now}
+		for _, c := range d.checkEnsemble(*id) {
 			add(c)
 		}
 	}
@@ -134,9 +125,9 @@ func (r *runner) doctor(args []string) error {
 	} else {
 		tw := tabwriter.NewWriter(r.Stdout, 0, 0, 2, ' ', 0)
 		for _, c := range checks {
-			line := c.State + "\t" + crew.Flat(c.Name) + "\t" + crew.Flat(c.Detail)
+			line := c.State + "\t" + ensemble.Flat(c.Name) + "\t" + ensemble.Flat(c.Detail)
 			if c.Fix != "" {
-				line += "\tfix: " + crew.Flat(c.Fix)
+				line += "\tfix: " + ensemble.Flat(c.Fix)
 			}
 			fmt.Fprintln(tw, line)
 		}
@@ -216,7 +207,7 @@ func (r *runner) checkHC() check {
 // restartFix is the fix for a core that runs but stopped answering; its programs stay alive across a restart.
 func (d *doctorRun) restartFix() string { return "hc server restart" }
 
-// checkCore dials the core and reads the crew index, giving up after probeTimeout. The returned close func also
+// checkCore dials the core and reads the ensemble index, giving up after probeTimeout. The returned close func also
 // ends hc connect when it hangs.
 func (d *doctorRun) checkCore() (hc.Full, func(), check) {
 	c := check{Name: "core"}
@@ -229,7 +220,7 @@ func (d *doctorRun) checkCore() (hc.Full, func(), check) {
 	}
 	d.cancel = cancel
 	stop := func() { closeCore(); cancel() }
-	if _, err := bounded(d, func() (hc.Doc, error) { return core.DocGet(d.ctx, "maestro-index") }); err != nil {
+	if _, err := bounded(d, func() (hc.Doc, error) { return core.DocGet(d.ctx, "maestro-ensembles") }); err != nil {
 		c.State, c.Detail = checkFail, "herdr-core does not answer: "+err.Error()
 		c.Fix = "hc server start"
 		if d.dead {
@@ -310,28 +301,28 @@ func (r *runner) checkMod() check {
 	return c
 }
 
-func (d *doctorRun) checkCrew(id string) []check {
-	cr, err := bounded(d, func() (*crew.Crew, error) { return d.crew(id) })
+func (d *doctorRun) checkEnsemble(id string) []check {
+	cr, err := bounded(d, func() (*ensemble.Ensemble, error) { return d.ensemble(id) })
 	switch {
-	case errors.Is(err, crew.ErrNoCrew):
+	case errors.Is(err, ensemble.ErrNoEnsemble):
 		return []check{{Name: "ensemble", State: checkOK, Detail: "no ensemble is open"}}
 	case d.dead:
 		return []check{{Name: "ensemble", State: checkFail, Detail: "herdr-core stopped answering: " + err.Error(), Fix: d.restartFix()}}
 	case err != nil:
 		return []check{{Name: "ensemble", State: checkWarn, Detail: err.Error(), Fix: "baton doctor --ensemble ID"}}
 	}
-	out := []check{{Name: "ensemble", State: checkOK, Detail: fmt.Sprintf("%s (%s), %d players, conducted by %s", cr.Title, cr.ID, len(cr.Members), cr.Lead)}}
+	out := []check{{Name: "ensemble", State: checkOK, Detail: fmt.Sprintf("%s (%s), %d players, conducted by %s", cr.Title, cr.ID, len(cr.Players), cr.Conductor)}}
 	out = append(out, d.checkCourier(cr.ID))
-	names := cr.MemberNames()
+	names := cr.PlayerNames()
 	for _, n := range names {
-		out = append(out, d.checkMember(cr.Members[n]))
+		out = append(out, d.checkPlayer(cr.Players[n]))
 	}
 	return append(out, d.checkHooks(cr)...)
 }
 
 func (d *doctorRun) checkCourier(id string) check {
 	c := check{Name: "courier"}
-	live, err := bounded(d, func() ([]hc.Terminal, error) { return crew.Couriers(d.ctx, d.core, id) })
+	live, err := bounded(d, func() ([]hc.Terminal, error) { return ensemble.Couriers(d.ctx, d.core, id) })
 	switch {
 	case d.dead:
 		c.State, c.Detail, c.Fix = checkFail, "herdr-core stopped answering: "+err.Error(), d.restartFix()
@@ -345,7 +336,7 @@ func (d *doctorRun) checkCourier(id string) check {
 	return c
 }
 
-func (d *doctorRun) checkMember(m *crew.Member) check {
+func (d *doctorRun) checkPlayer(m *ensemble.Player) check {
 	c := check{Name: "player " + m.Name, Fix: "baton revive " + m.Name}
 	if m.Cwd == "" {
 		agent := ""
@@ -377,14 +368,14 @@ func (d *doctorRun) checkMember(m *crew.Member) check {
 	return c
 }
 
-// checkHooks looks for the lease hooks in the checkouts that shared members commit in: each local shared member's
-// folder, deduplicated by repository, or the current folder when no shared member has one on record.
-func (d *doctorRun) checkHooks(cr *crew.Crew) []check {
+// checkHooks looks for the lease hooks in the checkouts that shared players commit in: each local shared player's
+// folder, deduplicated by repository, or the current folder when no shared player has one on record.
+func (d *doctorRun) checkHooks(cr *ensemble.Ensemble) []check {
 	var dirs []string
 	local := false
-	for _, n := range cr.MemberNames() {
-		m := cr.Members[n]
-		if m.Mode != crew.Shared {
+	for _, n := range cr.PlayerNames() {
+		m := cr.Players[n]
+		if m.Mode != ensemble.Shared {
 			continue
 		}
 		switch {

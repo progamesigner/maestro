@@ -7,16 +7,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/progamesigner/maestro/internal/crew"
+	"github.com/progamesigner/maestro/internal/ensemble"
 )
-
-func init() { commands["log"] = (*runner).log }
 
 // logWidth caps the terminal columns of the text shown for one post, so it stays on one line.
 const logWidth = 100
 
-// log prints the board for a person: one line per post, oldest first. Under MAESTRO_OUTBOX it reads the mirror,
-// like every read.
+// log prints the board for a person: one line per post, oldest first.
 func (r *runner) log(args []string) error {
 	fs, id := r.flags("log")
 	from := fs.String("from", "", "only posts from this player (or you)")
@@ -35,21 +32,21 @@ func (r *runner) log(args []string) error {
 	if *n < 0 {
 		return fmt.Errorf("-n %d: give a number of posts, or 0 for all", *n)
 	}
-	c, err := r.crew(*id)
+	c, err := r.ensemble(*id)
 	if err != nil {
 		return err
 	}
-	// A name not in the crew may be a removed member whose posts are still on the board: note it, still filter.
+	// A name not in the ensemble may be a removed player whose posts are still on the board: note it, still filter.
 	formerTo := false
 	for _, f := range []struct{ flag, name string }{{"--from", *from}, {"--to", *to}} {
-		known := f.name == "" || f.name == crew.You || c.Members[f.name] != nil || (f.flag == "--to" && f.name == "all")
+		known := f.name == "" || f.name == ensemble.You || c.Players[f.name] != nil || (f.flag == "--to" && f.name == "all")
 		if !known {
-			fmt.Fprintf(r.Stderr, "%s %s: %[2]s is not in the ensemble now; players: %s\n", f.flag, f.name, strings.Join(c.MemberNames(), ", "))
+			fmt.Fprintf(r.Stderr, "%s %s: %[2]s is not in the ensemble now; players: %s\n", f.flag, f.name, strings.Join(c.PlayerNames(), ", "))
 			formerTo = formerTo || f.flag == "--to"
 		}
 	}
 	needle := strings.ToLower(*grep)
-	posts, err := r.st.Recent(r.ctx, c, *since, *n, func(p crew.Post) bool {
+	posts, err := r.st.Recent(r.ctx, c, *since, *n, func(p ensemble.Post) bool {
 		return (*from == "" || p.From == *from) &&
 			// so a typo in --to does not list every @all post
 			(*to == "" || (formerTo && slices.Contains(p.To, *to)) || (!formerTo && p.Addressed(*to))) &&
@@ -60,7 +57,7 @@ func (r *runner) log(args []string) error {
 	}
 	if *asJSON {
 		if posts == nil {
-			posts = []crew.Post{}
+			posts = []ensemble.Post{}
 		}
 		return json.NewEncoder(r.Stdout).Encode(posts)
 	}
@@ -73,7 +70,7 @@ func (r *runner) log(args []string) error {
 
 // logLine is one post as `#12 10:41 pm -> engineer, qa: first line`. A long post ends with its size and the
 // command that prints it.
-func logLine(p crew.Post, now time.Time) string {
+func logLine(p ensemble.Post, now time.Time) string {
 	text, rest, _ := strings.Cut(p.Text, "\n")
 	text = strings.TrimSpace(text)
 	if cut, ok := fitColumns(text, logWidth); ok {
@@ -81,7 +78,7 @@ func logLine(p crew.Post, now time.Time) string {
 	} else if strings.TrimSpace(rest) != "" {
 		text += " …"
 	}
-	line := fmt.Sprintf("#%d %s %s -> %s: %s", p.Seq, clock(p.At, now), crew.Flat(p.From), crew.Flat(strings.Join(p.To, ", ")), crew.Flat(text))
+	line := fmt.Sprintf("#%d %s %s -> %s: %s", p.Seq, clock(p.At, now), ensemble.Flat(p.From), ensemble.Flat(strings.Join(p.To, ", ")), ensemble.Flat(text))
 	if p.Att != "" {
 		line += fmt.Sprintf(" [long, %.1f KB: baton read %d]", float64(p.Size)/1024, p.Seq)
 	}

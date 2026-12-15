@@ -1,0 +1,80 @@
+# Command line
+
+`baton help` lists every command. `baton CMD -h` lists its flags.
+
+```text
+baton init --conductor A --title T --goal G [--model M] [--name N] [--cwd DIR] [--max-players N] [--no-hooks] [--no-courier] [--json]
+baton init --title T [--goal G] [--cwd DIR] [--max-players N] [--conduct-here --name N --agent A] [--no-courier] [--json]
+baton add NAME --agent A [--role R] [--mode shared|worktree|readonly] [--terminal T]
+baton add NAME --agent A --spawn [--cwd DIR] [--model M] [--no-hooks]
+baton status
+baton pass NAME
+baton limit [N]
+
+baton cue "@a @b text"
+baton tutti "text"
+baton read [N] [--me] [--since N] [--json]
+baton log [--from NAME] [--to NAME] [--since N] [--grep TEXT] [-n 50] [--json]
+baton wait [--since N] [--me] [--timeout 10m]
+baton wait --changed TOKEN [--timeout 25s]
+baton courier
+
+baton task add "title" [--to NAME]
+baton task claim N
+baton task done N [--note TEXT]
+baton task drop N
+baton task give N NAME
+baton task reopen N [--note TEXT]
+baton task list [--json]
+baton lease GLOB [--ttl 1h]
+baton lease break GLOB|NAME [--player|--glob]
+baton unlease [GLOB]
+baton hook install|uninstall [--claude]
+baton lease check --staged|--push|--tool
+
+baton snapshot [--json] [--posts 100]
+baton diff NAME [--stat]
+baton peek NAME [--lines N] [--json]
+baton kill NAME [--force]
+baton revive NAME
+baton remove NAME
+baton close [--cleanup] [--stop [--yes]]
+
+baton mod install [--dir D] [--link] [--from MOD]
+baton mod uninstall [--dir D]
+baton doctor [--json]
+baton version
+```
+
+Commands that act on an ensemble take `--ensemble ID`. Without it, `baton` uses `MAESTRO_ENSEMBLE`, then the ensemble whose player runs in this terminal, then the only open ensemble. When several ensembles are open, `snapshot` and `wait --changed` pick the newest one instead of failing. `baton` acts as `MAESTRO_PLAYER`, else the player at this terminal, else you.
+
+Agents started with `--spawn` get a first message that tells them how to work in the ensemble. An agent you bind with `--terminal` is told nothing, so tell it yourself, for example to run `baton help` and `baton read --me`. Maestro does not write to any agent's own configuration (`~/.claude`, `~/.codex`, `~/.gemini` and so on).
+
+`--spawn` knows four agents. Each starts with its first message as the last argument; `--model M` adds `--model M`. SANDBOX is the setting that lets `baton` out of Claude Code's sandbox (see [Agents in a sandbox](guide.md#agents-in-a-sandbox)):
+
+| `--agent` | Command |
+| --- | --- |
+| `claude` | `claude --settings SANDBOX [--model M] BRIEF` |
+| `codex` | `codex --no-daemon -s workspace-write -c sandbox_workspace_write.network_access=true [--model M] BRIEF` |
+| `agy` | `agy [--model M] -i BRIEF` |
+| `pi` | `pi [--model M] BRIEF` |
+
+`baton init --json` prints one JSON object on stdout: `{ensemble, title, conductor, players, courier}`. Warnings go to stderr, such as a courier that did not start or a terminal that could not be labeled, so read stderr as well. If a step fails after the agents are running, the JSON is still printed and the exit code is non-zero.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Done |
+| 1 | An error, including a core that cannot be reached, a usage error, a commit or push refused over a lease, and a failed `baton doctor` check |
+| 2 | An unknown command, a `baton lease check` usage error, or a Claude Code tool call blocked over a lease (Claude Code blocks only on exit 2) |
+| 3 | `wait` or `wait --changed` timed out |
+
+## Environment variables
+
+| Variable | Meaning |
+| --- | --- |
+| `MAESTRO_ENSEMBLE` | The ensemble to use when `--ensemble` is not given. `--spawn` sets it for its agents. |
+| `MAESTRO_PLAYER` | Who `baton` acts as, and who the hooks check. `--spawn` sets it for its agents. |
+| `BATON_HC` | The `hc` to run, when it is not `hc` on your PATH. The courier inherits it. |
+| `HC_TERMINAL_ID` | Set by herdr in each terminal. `baton` uses it to find the player at this terminal, and `--conduct-here` needs it. |

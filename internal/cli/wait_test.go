@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/progamesigner/maestro/internal/crew"
+	"github.com/progamesigner/maestro/internal/ensemble"
 )
 
 // syncBuffer is a bytes.Buffer that a running command and the test can share.
@@ -54,12 +54,12 @@ func (h *harness) listening(n int) {
 
 func TestWaitPrintsNewPostsToMe(t *testing.T) {
 	h := newHarness(t)
-	id := h.crew()
+	id := h.ensemble()
 	h.ok("cue", "@engineer before the wait")
 	h.env["HC_TERMINAL_ID"] = "t2"
 	w := h.start("wait", "--me", "--timeout", "5s")
 	h.listening(1)
-	st := &crew.Store{Core: h.core}
+	st := &ensemble.Store{Core: h.core}
 	c, _ := st.Load(context.Background(), id)
 	st.Post(context.Background(), c, "engineer", "@pm my own post does not wake me")
 	st.Post(context.Background(), c, "pm", "@engineer next task")
@@ -76,7 +76,7 @@ func TestWaitPrintsNewPostsToMe(t *testing.T) {
 
 func TestWaitTimesOutWithExit3(t *testing.T) {
 	h := newHarness(t)
-	h.crew()
+	h.ensemble()
 	h.ok("cue", "@engineer old")
 	if out, errs, code := h.run("wait", "--timeout", "20ms"); code != 3 || out != "" || !strings.Contains(errs, "timed out") {
 		t.Errorf("exit %d, %q, %q", code, out, errs)
@@ -85,7 +85,7 @@ func TestWaitTimesOutWithExit3(t *testing.T) {
 
 func TestWaitChangedFlags(t *testing.T) {
 	h := newHarness(t)
-	h.crew()
+	h.ensemble()
 	// An empty token, as from a failed snapshot, gets the current token at once.
 	if out := h.ok("wait", "--changed", ""); len(strings.TrimSpace(out)) != 16 {
 		t.Fatalf("empty token: %q", out)
@@ -97,7 +97,7 @@ func TestWaitChangedFlags(t *testing.T) {
 	}
 }
 
-func TestWaitChangedWithNoCrewWakesOnInit(t *testing.T) {
+func TestWaitChangedWithNoEnsembleWakesOnInit(t *testing.T) {
 	h := newHarness(t)
 	tok := strings.TrimSpace(h.ok("wait", "--changed", "stale"))
 	if _, _, code := h.run("wait", "--changed", tok, "--timeout", "20ms"); code != 3 {
@@ -105,7 +105,7 @@ func TestWaitChangedWithNoCrewWakesOnInit(t *testing.T) {
 	}
 	w := h.start("wait", "--changed", tok)
 	h.listening(1)
-	(&crew.Store{Core: h.core}).Init(context.Background(), "First", "", "", nil)
+	(&ensemble.Store{Core: h.core}).Init(context.Background(), "First", "", "", nil)
 	if code := <-w.code; code != 0 {
 		t.Fatalf("exit %d: %s", code, w.errs.String())
 	}
@@ -114,13 +114,13 @@ func TestWaitChangedWithNoCrewWakesOnInit(t *testing.T) {
 	}
 }
 
-func TestWaitChangedPicksTheNewestOfSeveralCrews(t *testing.T) {
+func TestWaitChangedPicksTheNewestOfSeveralEnsembles(t *testing.T) {
 	h := newHarness(t)
-	h.crew()
-	st := &crew.Store{Core: h.core, Now: func() time.Time { return time.Date(2026, 12, 13, 11, 0, 0, 0, time.UTC) }}
+	h.ensemble()
+	st := &ensemble.Store{Core: h.core, Now: func() time.Time { return time.Date(2026, 12, 13, 11, 0, 0, 0, time.UTC) }}
 	c, _ := st.Init(context.Background(), "Newer", "", "", nil)
 	delete(h.env, "HC_TERMINAL_ID")
-	want, _ := st.CrewToken(c.ID)(context.Background())
+	want, _ := st.EnsembleToken(c.ID)(context.Background())
 	if out := h.ok("wait", "--changed", "stale"); out != want+"\n" {
 		t.Fatalf("token %q, want the newest ensemble's %q", out, want)
 	}
@@ -128,8 +128,8 @@ func TestWaitChangedPicksTheNewestOfSeveralCrews(t *testing.T) {
 
 func TestWaitChangedPrintsTheNewToken(t *testing.T) {
 	h := newHarness(t)
-	id := h.crew()
-	st := &crew.Store{Core: h.core}
+	id := h.ensemble()
+	st := &ensemble.Store{Core: h.core}
 	c, _ := st.Load(context.Background(), id)
 	tok, _ := st.Token(context.Background(), c)
 	if out := h.ok("wait", "--changed", "old"); out != tok+"\n" {
@@ -153,7 +153,7 @@ func TestInitStartsACourier(t *testing.T) {
 	h := newHarness(t)
 	h.env["HC_TERMINAL_ID"] = "t1"
 	h.core.AddTerminal("t1", nil)
-	out := h.ok("init", "--title", "Checkout", "--lead-self", "--name", "pm", "--agent", "claude")
+	out := h.ok("init", "--title", "Checkout", "--conduct-here", "--name", "pm", "--agent", "claude")
 	id := strings.Fields(out)[1]
 	if len(h.core.Runs) != 1 {
 		t.Fatalf("runs = %+v", h.core.Runs)
@@ -161,10 +161,10 @@ func TestInitStartsACourier(t *testing.T) {
 	run := h.core.Runs[0]
 	spec := run.Spec
 	if strings.Join(spec.Argv, " ") != "/opt/maestro/bin/baton courier --ensemble "+id || spec.Name != "maestro-"+id+"-courier" ||
-		!spec.OutliveParent || spec.Labels["maestro.crew"] != id || spec.Labels["maestro.kind"] != "courier" {
+		!spec.OutliveParent || spec.Labels["maestro.ensemble"] != id || spec.Labels["maestro.kind"] != "courier" {
 		t.Fatalf("courier spec = %+v", spec)
 	}
-	if doc := h.core.Doc("maestro-" + id); strings.Contains(doc, run.Address) {
+	if doc := h.core.Doc("maestro-v2-" + id); strings.Contains(doc, run.Address) {
 		t.Fatalf("the ensemble doc records the courier: %s", doc)
 	}
 	if st := h.ok("status"); !strings.Contains(st, "Courier: live in "+run.Address) {
@@ -182,9 +182,9 @@ func TestInitStartsACourier(t *testing.T) {
 	}
 }
 
-func TestCourierCommandDeliversAndEndsWithTheCrew(t *testing.T) {
+func TestCourierCommandDeliversAndEndsWithTheEnsemble(t *testing.T) {
 	h := newHarness(t)
-	id := h.crew()
+	id := h.ensemble()
 	h.core.SetStatus("t2", "working")
 	h.ok("cue", "@engineer queued while you work")
 	if len(h.core.SentTo("t2")) != 0 {
@@ -204,12 +204,12 @@ func TestCourierCommandDeliversAndEndsWithTheCrew(t *testing.T) {
 		}
 	}
 
-	// Closing the crew ends the courier.
-	st := &crew.Store{Core: h.core}
+	// Closing the ensemble ends the courier.
+	st := &ensemble.Store{Core: h.core}
 	c, _ := st.Load(context.Background(), id)
 	c.Closed = true
-	d, _ := h.core.DocGet(context.Background(), "maestro-"+id)
-	if _, err := h.core.DocSet(context.Background(), "maestro-"+id, c, d.Version); err != nil {
+	d, _ := h.core.DocGet(context.Background(), "maestro-v2-"+id)
+	if _, err := h.core.DocSet(context.Background(), "maestro-v2-"+id, c, d.Version); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -223,8 +223,8 @@ func TestCourierCommandDeliversAndEndsWithTheCrew(t *testing.T) {
 
 	// Ctrl-C ends a courier cleanly too.
 	c.Closed = false
-	d, _ = h.core.DocGet(context.Background(), "maestro-"+id)
-	h.core.DocSet(context.Background(), "maestro-"+id, c, d.Version)
+	d, _ = h.core.DocGet(context.Background(), "maestro-v2-"+id)
+	h.core.DocSet(context.Background(), "maestro-v2-"+id, c, d.Version)
 	k = h.start("courier", "--ensemble", id)
 	h.listening(1)
 	k.stop()

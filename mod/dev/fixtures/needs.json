@@ -1,34 +1,34 @@
 {
-  "v": 1,
+  "v": 2,
   "token": "d0000000000000d1",
   "me": "you",
-  "crews": [
+  "ensembles": [
     {
       "id": "77ab01",
       "title": "Config parser"
     }
   ],
-  "crew": {
+  "ensemble": {
     "id": "77ab01",
     "title": "Config parser",
     "goal": "",
-    "lead": "lead",
+    "conductor": "conductor",
     "created": "2026-12-13T10:00:00Z",
     "repo": "",
     "max_players": 4
   },
-  "members": [
+  "players": [
     {
-      "name": "lead",
+      "name": "conductor",
       "agent": "claude",
-      "role": "lead",
+      "role": "conductor",
       "mode": "shared",
       "terminal": "t21",
       "status": "working",
       "kind": "",
       "msg": "reading the spec",
       "progress": null,
-      "lead": true,
+      "conductor": true,
       "task": null,
       "undelivered": 0,
       "leases": 0,
@@ -44,7 +44,7 @@
       "kind": "",
       "msg": "",
       "progress": null,
-      "lead": false,
+      "conductor": false,
       "task": null,
       "undelivered": 0,
       "leases": 0,
@@ -60,7 +60,7 @@
       "kind": "question",
       "msg": "which branch should I review?",
       "progress": null,
-      "lead": false,
+      "conductor": false,
       "task": null,
       "undelivered": 0,
       "leases": 0,
@@ -70,7 +70,7 @@
   "needs_you": [
     {
       "type": "blocked",
-      "member": "review",
+      "player": "review",
       "kind": "question",
       "msg": "which branch should I review?",
       "since_ms": 1797157800000
@@ -78,13 +78,13 @@
     {
       "type": "post",
       "seq": 3,
-      "from": "lead",
+      "from": "conductor",
       "text": "@you the spec says tabs or spaces?",
       "since_ms": 1797157500000
     },
     {
       "type": "idle",
-      "member": "impl",
+      "player": "impl",
       "since": "2026-12-13T10:20:00Z",
       "since_ms": 1797157200000
     }
@@ -92,7 +92,7 @@
   "posts": [
     {
       "seq": 1,
-      "from": "lead",
+      "from": "conductor",
       "to": [
         "impl"
       ],
@@ -105,16 +105,16 @@
       "seq": 2,
       "from": "impl",
       "to": [
-        "lead"
+        "conductor"
       ],
-      "text": "@lead parser done",
+      "text": "@conductor parser done",
       "att": "",
       "size": 0,
       "at": "2026-12-13T10:20:00Z"
     },
     {
       "seq": 3,
-      "from": "lead",
+      "from": "conductor",
       "to": [
         "you"
       ],

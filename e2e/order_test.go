@@ -11,7 +11,7 @@ import (
 // TestCourierAndCueKeepOrder: the engineer turns idle, so the courier starts typing #n in, while a cue posts
 // #n+1. The engineer must get #n before #n+1, each once.
 func TestCourierAndCueKeepOrder(t *testing.T) {
-	c, pm, eng := crew(t)
+	c, pm, eng := ensemble(t)
 	courier(t, c)
 	for round := range 3 {
 		first, second := fmt.Sprintf("@engineer first %d", round), fmt.Sprintf("@engineer second %d", round)
@@ -32,18 +32,18 @@ func TestCourierAndCueKeepOrder(t *testing.T) {
 	}
 }
 
-// TestDoneMemberGetsPosts: herdr-core's send takes only idle or working as its condition, so a member that
+// TestDonePlayerGetsPosts: herdr-core's send takes only idle or working as its condition, so a player that
 // reports done needs its own path.
-func TestDoneMemberGetsPosts(t *testing.T) {
-	c, pm, eng := crew(t, "--no-courier")
+func TestDonePlayerGetsPosts(t *testing.T) {
+	c, pm, eng := ensemble(t, "--no-courier")
 	eng.Set("done")
 	mustContain(t, "cue", c.Do(pm.Addr, "cue", "@engineer you are done, here is more"), "Delivered to engineer.")
 	c.WaitScreen(eng.Addr, "> [maestro #1 from pm] @engineer you are done, here is more")
 }
 
-// TestCourierDeliversWhenMemberTurnsDone is the courier's side of the same path.
-func TestCourierDeliversWhenMemberTurnsDone(t *testing.T) {
-	c, pm, eng := crew(t)
+// TestCourierDeliversWhenPlayerTurnsDone is the courier's side of the same path.
+func TestCourierDeliversWhenPlayerTurnsDone(t *testing.T) {
+	c, pm, eng := ensemble(t)
 	courier(t, c)
 	eng.Set("working")
 	c.Do(pm.Addr, "cue", "@engineer when you are done")

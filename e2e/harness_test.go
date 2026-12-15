@@ -85,7 +85,7 @@ func buildAll(dir string) error {
 }
 
 // sweep ends the processes and removes the temp dirs of earlier runs whose test binary is gone, such as
-// a run kilconducted by Ctrl-C or by go test -timeout, where t.Cleanup never ran.
+// a run killed by Ctrl-C or by go test -timeout, where t.Cleanup never ran.
 func sweep() {
 	stale := regexp.MustCompile(`^` + prefix + `(\d+)-`)
 	dead := func(name string) bool {
@@ -154,7 +154,7 @@ func (c *Core) Stays(addr, want string, n int, d time.Duration) {
 // Agent is a stand-in agent in a terminal of the core. Its status follows its control file.
 type Agent struct {
 	c     *Core
-	Name  string // the terminal name, or the member name for a spawned agent
+	Name  string // the terminal name, or the player name for a spawned agent
 	Addr  string // terminal address, such as t1
 	state string // control file
 }
@@ -305,7 +305,7 @@ type Proc struct {
 	err  error
 }
 
-// Go starts baton as the member at terminal as, in the background, for at most callTimeout.
+// Go starts baton as the player at terminal as, in the background, for at most callTimeout.
 func (c *Core) Go(as string, args ...string) *Proc {
 	p := &Proc{done: make(chan struct{})}
 	go func() {
@@ -389,12 +389,12 @@ func (c *Core) API(method string, params any) (json.RawMessage, error) {
 	return resp.Result, nil
 }
 
-// Try runs baton as the member at terminal as ("" for outside herdr) and returns what it printed.
+// Try runs baton as the player at terminal as ("" for outside herdr) and returns what it printed.
 func (c *Core) Try(as string, args ...string) (string, error) {
 	return c.Run("", as, c.Baton, args...)
 }
 
-// Do runs baton as the member at terminal as and fails the test if it fails.
+// Do runs baton as the player at terminal as and fails the test if it fails.
 func (c *Core) Do(as string, args ...string) string {
 	c.t.Helper()
 	out, err := c.Try(as, args...)
@@ -404,7 +404,7 @@ func (c *Core) Do(as string, args ...string) string {
 	return out
 }
 
-// control returns an agent's control file; a spawned stand-in finds it from its HOME and member name.
+// control returns an agent's control file; a spawned stand-in finds it from its HOME and player name.
 func (c *Core) control(name string) *Agent {
 	return &Agent{c: c, Name: name, state: filepath.Join(c.home, "fakeagent", name)}
 }
@@ -432,7 +432,7 @@ func (c *Core) Agent(name, status string) *Agent {
 // spawned matches the terminal in baton add --spawn and baton revive output.
 var spawned = regexp.MustCompile(`runs (?:again )?in (\S+?)[,.]`)
 
-// Spawn runs `baton add NAME --agent AGENT --spawn ARGS…` as terminal as, with the member's stand-in
+// Spawn runs `baton add NAME --agent AGENT --spawn ARGS…` as terminal as, with the player's stand-in
 // reporting status, and waits until the stand-in runs and reports it.
 func (c *Core) Spawn(as, name, agent, status string, args ...string) *Agent {
 	c.t.Helper()
@@ -627,7 +627,7 @@ func quoted(env []string) []string {
 	return out
 }
 
-// WithEnv returns a copy of the core whose calls also carry env, such as MAESTRO_MEMBER=x.
+// WithEnv returns a copy of the core whose calls also carry env, such as MAESTRO_PLAYER=x.
 func (c *Core) WithEnv(env ...string) *Core {
 	d := c.With(c.t)
 	d.Env = append(append([]string{}, c.Env...), env...)

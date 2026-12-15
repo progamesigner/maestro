@@ -1,4 +1,4 @@
-// Command baton leads a Maestro crew of coding agents in herdr.
+// Command baton leads a Maestro ensemble of coding agents in herdr.
 package main
 
 import (
