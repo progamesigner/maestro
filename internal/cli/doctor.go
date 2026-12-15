@@ -112,6 +112,13 @@ func (r *runner) doctor(args []string) error {
 		}
 	}
 	add(mod)
+	for _, n := range [][2]string{{"MAESTRO_CREW", "MAESTRO_ENSEMBLE"}, {"MAESTRO_MEMBER", "MAESTRO_PLAYER"}} {
+		if r.Getenv(n[0]) != "" {
+			add(check{Name: "environment", State: checkWarn,
+				Detail: n[0] + " is set; baton reads it for now, but it is called " + n[1] + " now",
+				Fix:    "set " + n[1] + " instead of " + n[0]})
+		}
+	}
 	if reach.State == checkOK {
 		r.core = core
 		r.st = &crew.Store{Core: core, Now: r.Now}

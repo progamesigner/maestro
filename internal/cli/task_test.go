@@ -35,12 +35,12 @@ func TestTaskCommands(t *testing.T) {
 	// Someone else's claimed task is off limits to a plain member.
 	h.env["HC_TERMINAL_ID"] = "t1" // the lead adds members
 	h.ok("add", "qa", "--agent", "agy")
-	h.env["MAESTRO_MEMBER"] = "qa"
-	h.env["HC_TERMINAL_ID"] = "" // not engineer's terminal, which would contradict MAESTRO_MEMBER
+	h.env["MAESTRO_PLAYER"] = "qa"
+	h.env["HC_TERMINAL_ID"] = "" // not engineer's terminal, which would contradict MAESTRO_PLAYER
 	if _, errs, code := h.run("task", "done", "2"); code != 1 || !strings.Contains(errs, "task #2 belongs to engineer") {
 		t.Fatalf("qa finished engineer's task: %d %s", code, errs)
 	}
-	delete(h.env, "MAESTRO_MEMBER")
+	delete(h.env, "MAESTRO_PLAYER")
 	h.env["HC_TERMINAL_ID"] = "t1"
 	if out := h.ok("task", "drop", "2"); out != "Task #2 is open again.\n" {
 		t.Fatalf("lead drop said %q", out)

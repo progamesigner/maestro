@@ -4,21 +4,21 @@ This is the design for the herdr-app mod, and the contract between the panel and
 
 ## What the panel is for
 
-A crew runs without you most of the time. The agents post to each other, take leases and finish tasks. You are needed in four situations, and they are not equally urgent:
+An ensemble runs without you most of the time. The agents post to each other, take leases and finish tasks. You are needed in four situations, and they are not equally urgent:
 
-1. **An agent is blocked on you**: a permission prompt, a question or a login. Until you answer, that agent produces nothing, and anyone waiting on it stalls too. Every minute costs the whole crew.
-2. **A post is addressed to you** (`@you`): the lead or a member needs a decision.
+1. **An agent is blocked on you**: a permission prompt, a question or a login. Until you answer, that agent produces nothing, and anyone waiting on it stalls too. Every minute costs the whole ensemble.
+2. **A post is addressed to you** (`@you`): the conductor or a player needs a decision.
 3. **An agent is idle or done with nothing queued**: paid capacity doing nothing. Not urgent, but it adds up.
 4. **Something went wrong**: an agent exited, errored, or a commit was refused over a lease.
 
 Everything else, such as who is working on what and what was said, is for awareness. You look at it when you choose to, not when it changes.
 
-So the scarce resource is your attention, and the panel spends it in this order. It is not a dashboard of everything. It is an inbox of what needs you, with the crew's state underneath for when you want it.
+So the scarce resource is your attention, and the panel spends it in this order. It is not a dashboard of everything. It is an inbox of what needs you, with the ensemble's state underneath for when you want it.
 
 Three rules follow:
 
 - **What needs you comes first and is sorted by cost**: blocked, then posts to you, then idle, then errors. Each item carries the one action that resolves it.
-- **Every action is one step from where you look.** Selecting a member pre-fills the composer with `@name`. Jumping to a blocked agent's terminal is one click or Enter. You never type a crew id or a member's terminal address.
+- **Every action is one step from where you look.** Selecting a player pre-fills the composer with `@name`. Jumping to a blocked agent's terminal is one click or Enter. You never type an ensemble id or a player's terminal address.
 - **Nothing moves under your cursor.** New posts append at the bottom of the board and do not scroll it while you are reading older ones; the "Needs you" list changes in place without reordering the item you are hovering.
 
 ## Flows, fastest path first
@@ -26,15 +26,15 @@ Three rules follow:
 | You want to | Path |
 | --- | --- |
 | Unblock an agent | "Needs you" card → Enter (opens its terminal) |
-| Answer the lead | "Needs you" post → `r` (composer gets `@pm `) → type → Enter |
+| Answer the conductor | "Needs you" post → `r` (composer gets `@pm `) → type → Enter |
 | Give an idle agent work | Its "Needs you" row → Enter: "Give #N" hands it the oldest open task (`baton task give N NAME`); with none open, the task field opens → type → Enter |
 | Tell everyone something | `/` → `@all …` → Enter |
 | See what an agent is doing | Click it → the inspector shows its terminal preview, task, leases and diff |
-| Start a crew | Empty panel → "Start a crew": title, goal, who leads (you, or a new agent) → members |
-| Add a member | "+" in the roster → agent, role, workspace mode; the name is suggested from the role |
-| Hand over the lead | Member menu → "Pass the baton" |
+| Start an ensemble | Empty panel → "Start a crew": title, goal, who leads (you, or a new agent) → players |
+| Add a player | "+" in the roster → agent, role, workspace mode; the name is suggested from the role |
+| Pass the baton | Player menu → "Pass the baton" |
 | Answer a post while away | The system notification for a post to you → click → the composer has `@sender ` |
-| Close a crew | ⋯ → "Close crew…" → confirm; runs `baton close --cleanup` and shows what it stopped and which worktrees to remove |
+| Close an ensemble | ⋯ → "Close ensemble…" → confirm; runs `baton close --cleanup` and shows what it stopped and which worktrees to remove |
 
 ## Layout
 
@@ -60,11 +60,11 @@ The mod places itself as a sidebar. It works at two widths.
 └─────────────────────────────────────────┘
 ```
 
-**Wide (640 px and up)**, three columns: needs you and the crew on the left, the board in the middle, and the inspector for the selected member on the right (terminal preview, current task, leases, `git diff --stat`, and actions: open terminal, pass the baton, kill, revive).
+**Wide (640 px and up)**, three columns: needs you and the ensemble on the left, the board in the middle, and the inspector for the selected player on the right (terminal preview, current task, leases, `git diff --stat`, and actions: open terminal, pass the baton, kill, revive).
 
 ### Status at a glance
 
-Each member shows a symbol, a color and a word, so color is never the only signal:
+Each player shows a symbol, a color and a word, so color is never the only signal:
 
 | Status | Symbol | Meaning |
 | --- | --- | --- |
@@ -75,7 +75,7 @@ Each member shows a symbol, a color and a word, so color is never the only signa
 | error | ✕ (red) | the agent reported an error |
 | gone | ⌀ (grey) | its terminal ended; "Revive" restarts it |
 
-The lead has a baton mark next to its name. A member with undelivered posts shows a small count.
+The conductor has a baton mark next to its name. A player with undelivered posts shows a small count.
 
 On the board, a post's header shows `via t7`, the terminal it was sent from, while the post is selected or under the pointer. The sender's name is self-declared, so `via` is how you check it.
 
@@ -85,33 +85,33 @@ On the board, a post's header shows `via t7`, the terminal it was sent from, whi
 
 ### Empty and error states
 
-- No crew: a short explanation, "Start a crew", and two starting shapes: "Pair" (a lead and an implementer) and "Trio" (lead, implementer, reviewer). When an agent leads, the panel runs one `baton init --shape pair|trio --title T --goal G --agent-lead A --agent-impl A [--agent-review A] --json`, which starts the agents and posts the goal to the lead; the goal is required then. When you lead, it runs `baton init` and then `baton add … --spawn` for each member, and the goal is optional.
-- Several crews: a switcher in the header.
-- `baton` missing or the core unreachable: one line saying which, with the command that fixes it. The panel never shows a stack trace. A missing `baton` fails to start. Any other failure exits 1 with `baton: …` on stderr, the core included; there is no separate exit code, so the panel shows that line. It then runs `baton doctor --json`, with the same `--crew` as the snapshot, once for that failure, and lists under the line every check that fails or warns, with its fix; a long list scrolls. It asks again only for a new failure, and drops an answer about an earlier one.
+- No ensemble: a short explanation and a start form. When an agent conducts, the panel runs one `baton init --conductor A --title T --goal G --json`, which starts that agent alone and posts the goal to it; the goal is required then, and the conductor adds the players it wants. When you conduct, it runs `baton init --title T [--goal G]`, and you add players yourself.
+- Several ensembles: a switcher in the header.
+- `baton` missing or the core unreachable: one line saying which, with the command that fixes it. The panel never shows a stack trace. A missing `baton` fails to start. Any other failure exits 1 with `baton: …` on stderr, the core included; there is no separate exit code, so the panel shows that line. It then runs `baton doctor --json`, with the same `--ensemble` as the snapshot, once for that failure, and lists under the line every check that fails or warns, with its fix; a long list scrolls. It asks again only for a new failure, and drops an answer about an earlier one.
 
 ## The contract with baton
 
-The panel never writes documents. It reads one snapshot, waits for it to change, and runs `baton` for every action. Every action names the crew on screen with `--crew ID`, and text the user typed goes last, after `--`, so it never reads as a flag.
+The panel never writes documents. It reads one snapshot, waits for it to change, and runs `baton` for every action. Every action names the ensemble on screen with `--ensemble ID`, and text the user typed goes last, after `--`, so it never reads as a flag.
 
 ### The hub
 
-The panel shows the crews of one machine, its hub. Until ⋯ → Settings names one, the hub is the machine of the space the window shows, and it changes when another space is shown. Settings can instead fix it to this computer or to a machine herdr has added (`hc machine add`), and remembers that choice. Every crew lives on its hub's core with all its members, so the panel runs every `baton` command on the hub, through herdr's `exec` with `on`. Only the hub needs `baton`: the panel looks for it on the hub's PATH, then in `~/.local/bin/baton` there, unless Settings names a path for that hub. On this computer it tries `mods/maestro/bin/` first. The crew names its terminals as the hub does (`t3`), so the panel calls them `hub/t3` when it asks herdr for a pane, a preview or a peek.
+The panel shows the ensembles of one machine, its hub. Until ⋯ → Settings names one, the hub is the machine of the space the window shows, and it changes when another space is shown. Settings can instead fix it to this computer or to a machine herdr has added (`hc machine add`), and remembers that choice. Every ensemble lives on its hub's core with all its players, so the panel runs every `baton` command on the hub, through herdr's `exec` with `on`. Only the hub needs `baton`: the panel looks for it on the hub's PATH, then in `~/.local/bin/baton` there, unless Settings names a path for that hub. On this computer it tries `mods/maestro/bin/` first. The ensemble names its terminals as the hub does (`t3`), so the panel calls them `hub/t3` when it asks herdr for a pane, a preview or a peek.
 
-While the window is in the background, each new post to you raises a system notification (`systemNotify`, tag `post-<crew>-<seq>`), withdrawn once the post no longer needs you; clicking one opens the composer to its sender. The app badge (`setBadge`, macOS) counts what needs you. Older herdr-app builds without these calls simply skip them.
+While the window is in the background, each new post to you raises a system notification (`systemNotify`, tag `post-<ensemble>-<seq>`), withdrawn once the post no longer needs you; clicking one opens the composer to its sender. The app badge (`setBadge`, macOS) counts what needs you. Older herdr-app builds without these calls simply skip them.
 
-Besides running `baton` and those notifications, the panel asks herdr for terminals only: the inspector's preview reads the member's last rows with `terminalRows` when a pane shows its terminal, "Open terminal" focuses that pane (`pane.focus`), and the Peek button opens `terminal.peek`. When no pane shows the terminal, the preview comes from `baton peek NAME --lines 14 --json` instead, every 3 seconds while the inspector shows that member.
+Besides running `baton` and those notifications, the panel asks herdr for terminals only: the inspector's preview reads the player's last rows with `terminalRows` when a pane shows its terminal, "Open terminal" focuses that pane (`pane.focus`), and the Peek button opens `terminal.peek`. When no pane shows the terminal, the preview comes from `baton peek NAME --lines 14 --json` instead, every 3 seconds while the inspector shows that player.
 
 Every string in a snapshot, in `baton read` and in a terminal preview comes from people or agents. The panel draws them as plain text, never markup, and strips escape sequences, control characters and bidi overrides first; only post text and the goal keep their line breaks.
 
 ```text
-baton snapshot --json [--crew ID] [--posts 100]
-baton wait --changed TOKEN [--crew ID] [--timeout 25s]   prints the new token; exit 3 on timeout
+baton snapshot --json [--ensemble ID] [--posts 100]
+baton wait --changed TOKEN [--ensemble ID] [--timeout 25s]   prints the new token; exit 3 on timeout
 baton cue / tutti / pass / task / add / kill / revive …  every action
 ```
 
-The panel loop: snapshot, then `wait --changed <token>`, then snapshot again. When `wait` times out (exit 3), the panel also takes a fresh snapshot rather than waiting again on the same token, because some changes come from time alone: an idle member passing 5 minutes, or a lease expiring. Actions run `baton` and then take a fresh snapshot at once.
+The panel loop: snapshot, then `wait --changed <token>`, then snapshot again. When `wait` times out (exit 3), the panel also takes a fresh snapshot rather than waiting again on the same token, because some changes come from time alone: an idle player passing 5 minutes, or a lease expiring. Actions run `baton` and then take a fresh snapshot at once.
 
-Without `--crew`, `snapshot` and `wait --changed` pick this terminal's crew, else the newest open crew, even when several are open. With no crew open, the token is the index token, so `wait --changed` wakes when a crew starts.
+Without `--ensemble`, `snapshot` and `wait --changed` pick this terminal's ensemble, else the newest open ensemble, even when several are open. With no ensemble open, the token is the index token, so `wait --changed` wakes when an ensemble starts.
 
 ### Snapshot format (version 1)
 
@@ -128,7 +128,9 @@ Without `--crew`, `snapshot` and `wait --changed` pick this terminal's crew, els
     "title": "Checkout revamp",
     "goal": "Ship the new cart behind a flag",
     "lead": "pm",
-    "created": "2026-12-13T10:00:00Z"
+    "created": "2026-12-13T10:00:00Z",
+    "repo": "/src/shop",
+    "max_players": 4
   },
   "members": [
     {
@@ -144,7 +146,8 @@ Without `--crew`, `snapshot` and `wait --changed` pick this terminal's crew, els
       "lead": false,
       "task": 4,
       "undelivered": 1,
-      "leases": 0
+      "leases": 0,
+      "starting_ms": null
     }
   ],
   "needs_you": [
@@ -166,17 +169,20 @@ Without `--crew`, `snapshot` and `wait --changed` pick this terminal's crew, els
 
 Rules:
 
-- `crew` is null and `members`, `posts`, `tasks`, `leases`, `needs_you` are empty arrays when no crew is open. Arrays are never null.
-- `status` is `idle`, `working`, `done`, `blocked`, `error`, `gone` (terminal not found or finished) or `""` (no terminal, or it reports nothing).
+- The keys keep the names from before the rename: `crews`, `crew`, `members`, `lead`, and `member` inside `needs_you` and `leases`. They mean the ensembles, the ensemble, its players and its conductor.
+- `crew` is null and `members`, `posts`, `tasks`, `leases`, `needs_you` are empty arrays when no ensemble is open. Arrays are never null.
+- `status` is `idle`, `working`, `done`, `blocked`, `error`, `starting` (baton is starting the agent), `gone` (terminal not found or finished, or a start that stopped without finishing) or `""` (no terminal, or it reports nothing).
+- `starting_ms` is when a `starting` player's start began, in Unix milliseconds, and null otherwise. A worktree checkout can take minutes; a start that goes quiet for 60 seconds turns `gone`, with an error under "Needs you".
+- `crew.repo` is the folder new players work in when `baton add --spawn` gets no `--cwd`, or `""`. `crew.max_players` is how many players the ensemble may hold, the conductor included; `baton limit N` changes it.
 - `kind`, `msg` and `progress` come from the agent's OSC 7501 report and may be empty or null.
-- `undelivered` counts posts addressed to that member after its delivery cursor, among the newest 1000 posts.
-- `needs_you` is already sorted: blocked, then posts to `you` that you have not answered (looking back at most 1000 posts), then members idle or done for over 5 minutes with no claimed task and nothing undelivered, then gone or error members.
-- Every `needs_you` entry carries `since_ms`: when it began to wait, in Unix milliseconds, so the panel can show "waiting 12m". It is the time of the member's last status change for blocked, idle and error entries, the post's time for a post, and 0 when unknown, as for a terminal that ended. `since` on idle entries is the same moment in RFC 3339.
-- A post to `you` is answered once `you` post to its sender, or to `@all`, after it. Only the leading mentions count as recipients (the post's `to`), so `@qa ask @pm` answers qa and not pm. Answering one member leaves the other members' questions under "Needs you". There is no reply-to field: a post answers everything its recipients sent you before it. The notices baton posts for you when you add, finish, give or reopen a task or pass the lead are not replies, so they answer no one.
+- `undelivered` counts posts addressed to that player after its delivery cursor, among the newest 1000 posts.
+- `needs_you` is already sorted: blocked, then posts to `you` that you have not answered (looking back at most 1000 posts), then players idle or done for over 5 minutes with no claimed task and nothing undelivered, then gone or error players.
+- Every `needs_you` entry carries `since_ms`: when it began to wait, in Unix milliseconds, so the panel can show "waiting 12m". It is the time of the player's last status change for blocked, idle and error entries, the post's time for a post, and 0 when unknown, as for a terminal that ended. `since` on idle entries is the same moment in RFC 3339.
+- A post to `you` is answered once `you` post to its sender, or to `@all`, after it. Only the leading mentions count as recipients (the post's `to`), so `@qa ask @pm` answers qa and not pm. Answering one player leaves the other players' questions under "Needs you". There is no reply-to field: a post answers everything its recipients sent you before it. The notices baton posts for you when you add, finish, give or reopen a task or pass the lead are not replies, so they answer no one.
 - `posts` holds the newest `--posts` posts (default 100), oldest first; long posts keep their summary and `att` key, and `baton read N` returns the body. `via`, when present, is the terminal the post was sent from; the sender's name is self-declared, so the panel can show `via` next to it.
 - Post `text` keeps its leading mentions (`@you …`), as stored; `to` lists the recipients separately.
 - `tasks` lists every task in id order. `state` is `open`, `claimed` or `done`; `owner` is `""` while a task is open. `note` is what came of it, given with `baton task done N --note TEXT`, or after `baton task reopen N --note TEXT` what is still wrong, and `""` when there is none. A reopen replaces the done note, so one without `--note` leaves `""`.
-- `token` changes whenever the index, the crew document, the log, the delivery cursors or any member's status record (word, kind, msg, progress) changes.
+- `token` changes whenever the index, the ensemble document, the log, the delivery cursors or any player's status record (word, kind, msg, progress) changes.
 - Times are RFC 3339 in UTC, except `since_ms`.
 - Text fields are stored as given by the core, so a document written with `hc doc set` can hold anything. baton drops control and format characters on entry, but it keeps variation selectors (U+FE00–FE0F, U+E0100–E01EF) and invisible letters such as U+3164. The panel should escape what it shows and not trust that a field is a single line.
 - Posts may carry `notice: true`, which marks a notice baton wrote for a command, such as a task change or a pass.

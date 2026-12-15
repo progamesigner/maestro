@@ -50,3 +50,14 @@ func TestAFailedStartFreesItsSeat(t *testing.T) {
 	h.fails("is not in a git repository", "add", "dev", "--agent", "codex", "--spawn", "--mode", "worktree")
 	h.ok("add", "dev", "--agent", "codex", "--spawn")
 }
+
+func TestASpawnedAgentGetsTheNewNames(t *testing.T) {
+	h := newHarness(t)
+	h.getwd = h.dir
+	id := h.crew()
+	h.ok("add", "dev", "--agent", "codex", "--spawn")
+	env := h.core.Runs[len(h.core.Runs)-1].Spec.Env
+	if env["MAESTRO_ENSEMBLE"] != id || env["MAESTRO_PLAYER"] != "dev" || env["MAESTRO_CREW"] != "" || env["MAESTRO_MEMBER"] != "" {
+		t.Fatalf("env = %v", env)
+	}
+}

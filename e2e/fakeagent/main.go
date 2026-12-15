@@ -3,7 +3,7 @@
 // works on what it is sent: it reports working for one short turn, then the control file's status again.
 //
 // Run as `fakeagent -state FILE`, or under an agent's name (claude, codex, agy, pi) through a symlink with
-// any arguments, as baton add --spawn starts it; then the control file is $HOME/fakeagent/$MAESTRO_MEMBER.
+// any arguments, as baton add --spawn starts it; then the control file is $HOME/fakeagent/$MAESTRO_PLAYER.
 //
 // Every line it receives is appended to the control file plus ".log", with the time, the status it last
 // reported and how many milliseconds before: "unixms<TAB>state<TAB>ms<TAB>line".
@@ -34,7 +34,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "fakeagent:", err)
 		os.Exit(2)
 	}
-	fmt.Printf("fakeagent %s as %s, member %q, terminal %s\n", state, filepath.Base(os.Args[0]), os.Getenv("MAESTRO_MEMBER"), os.Getenv("HC_TERMINAL_ID"))
+	fmt.Printf("fakeagent %s as %s, player %q, terminal %s\n", state, filepath.Base(os.Args[0]), os.Getenv("MAESTRO_PLAYER"), os.Getenv("HC_TERMINAL_ID"))
 	if len(args) > 0 {
 		fmt.Printf("args: %.300s\n", strings.Join(args, " "))
 	}
@@ -89,9 +89,9 @@ func control(args []string) (string, []string, error) {
 	if len(args) >= 2 && args[0] == "-state" {
 		return args[1], args[2:], nil
 	}
-	member, home := os.Getenv("MAESTRO_MEMBER"), os.Getenv("HOME")
+	member, home := os.Getenv("MAESTRO_PLAYER"), os.Getenv("HOME")
 	if member == "" || home == "" {
-		return "", nil, fmt.Errorf("run me with -state FILE, or with MAESTRO_MEMBER and HOME set")
+		return "", nil, fmt.Errorf("run me with -state FILE, or with MAESTRO_PLAYER and HOME set")
 	}
 	return filepath.Join(home, "fakeagent", member), args, nil
 }

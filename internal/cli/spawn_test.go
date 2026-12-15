@@ -59,7 +59,7 @@ func TestSpawnStartsTheAgent(t *testing.T) {
 	if len(s.Argv) != 6 || strings.Join(s.Argv[3:5], " ") != "--model opus-5" || !strings.HasPrefix(s.Argv[5], "You are reviewer, the review in") {
 		t.Errorf("argv = %q", s.Argv)
 	}
-	wantEnv := map[string]string{"MAESTRO_CREW": id, "MAESTRO_MEMBER": "reviewer"}
+	wantEnv := map[string]string{"MAESTRO_ENSEMBLE": id, "MAESTRO_PLAYER": "reviewer"}
 	wantLabels := map[string]string{"maestro.crew": id, "maestro.member": "reviewer", "maestro.role": "review"}
 	if !mapsEqual(s.Env, wantEnv) || !mapsEqual(s.Labels, wantLabels) {
 		t.Errorf("env = %v, labels = %v", s.Env, s.Labels)
@@ -228,7 +228,7 @@ func TestKillAndRevive(t *testing.T) {
 		t.Fatalf("runs = %d", len(h.core.Runs))
 	}
 	r := h.core.Runs[1]
-	if r.Spec.Name != "dev" || r.Spec.Cwd != h.dir || r.Spec.Labels["maestro.role"] != "impl" || r.Spec.Env["MAESTRO_MEMBER"] != "dev" {
+	if r.Spec.Name != "dev" || r.Spec.Cwd != h.dir || r.Spec.Labels["maestro.role"] != "impl" || r.Spec.Env["MAESTRO_PLAYER"] != "dev" {
 		t.Errorf("revive spec = %+v", r.Spec)
 	}
 	if b := r.Spec.Argv[len(r.Spec.Argv)-1]; !strings.Contains(b, "restarted") || !strings.Contains(b, "baton read --me") {
@@ -331,12 +331,12 @@ func TestRemove(t *testing.T) {
 	id := h.crew()
 	h.ok("add", "dev", "--agent", "codex", "--spawn")
 	addr := h.core.Runs[0].Address
-	h.env["MAESTRO_MEMBER"] = "dev"
-	h.env["HC_TERMINAL_ID"] = "" // not pm's terminal, which would contradict MAESTRO_MEMBER
+	h.env["MAESTRO_PLAYER"] = "dev"
+	h.env["HC_TERMINAL_ID"] = "" // not pm's terminal, which would contradict MAESTRO_PLAYER
 	h.ok("lease", "src/**")
-	h.env["MAESTRO_MEMBER"] = "engineer"
+	h.env["MAESTRO_PLAYER"] = "engineer"
 	h.ok("lease", "docs/**")
-	delete(h.env, "MAESTRO_MEMBER")
+	delete(h.env, "MAESTRO_PLAYER")
 	h.fails("pm conducts the ensemble", "remove", "pm")
 	out := h.ok("remove", "dev")
 	if !strings.Contains(out, "Removed dev") {

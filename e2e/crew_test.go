@@ -92,6 +92,7 @@ func TestCourierDeliversWhenMemberTurnsIdle(t *testing.T) {
 
 func TestSpawnStartsEachAgent(t *testing.T) {
 	c, pm, _ := crew(t)
+	mustContain(t, "limit", c.Do("", "limit", "6"), "may hold 6 players") // pm, engineer and four more
 	members := map[string]string{"writer": "claude", "coder": "codex", "tester": "agy", "designer": "pi"}
 	for _, name := range slices.Sorted(maps.Keys(members)) {
 		a := c.Spawn(pm.Addr, name, members[name], "idle", "--role", "helper", "--cwd", c.Dir, "--model", "m-"+name)

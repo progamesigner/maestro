@@ -97,6 +97,19 @@ func TestDoctorHealthy(t *testing.T) {
 	}
 }
 
+func TestDoctorNotesTheOldNames(t *testing.T) {
+	h := doctorEnv(t)
+	id := h.crew()
+	healthy(t, h, id)
+	h.env["MAESTRO_CREW"] = id
+	_, by, _ := doctor(t, h)
+	c := by["environment"]
+	if c.State != checkWarn || c.Detail != "MAESTRO_CREW is set; baton reads it for now, but it is called MAESTRO_ENSEMBLE now" ||
+		c.Fix != "set MAESTRO_ENSEMBLE instead of MAESTRO_CREW" {
+		t.Fatalf("environment: %+v", c)
+	}
+}
+
 func TestDoctorFailures(t *testing.T) {
 	h := doctorEnv(t)
 	id := h.crew()

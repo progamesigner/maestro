@@ -170,7 +170,7 @@ func Start(ctx context.Context, t hc.Terminals, crewID string, m *Member, brief 
 	if err != nil {
 		return err
 	}
-	env := map[string]string{"MAESTRO_CREW": crewID, "MAESTRO_MEMBER": m.Name}
+	env := map[string]string{"MAESTRO_ENSEMBLE": crewID, "MAESTRO_PLAYER": m.Name}
 	labels := map[string]string{LabelCrew: crewID, LabelMember: m.Name}
 	if m.Role != "" {
 		labels[LabelRole] = m.Role

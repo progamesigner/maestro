@@ -259,7 +259,7 @@ func (r *runner) crew(id string) (*crew.Crew, error) {
 // terminalID is this terminal's address as the crew's documents name it.
 func (r *runner) terminalID() string { return r.Getenv("HC_TERMINAL_ID") }
 
-// me is the member running baton: MAESTRO_MEMBER, else the member at this terminal, else you.
+// me is the player running baton: MAESTRO_PLAYER, else the member at this terminal, else you.
 func (r *runner) me(c *crew.Crew) string {
 	if m := r.player(); m != "" {
 		return m
@@ -283,7 +283,7 @@ func (r *runner) admin(c *crew.Crew, what string) error {
 }
 
 // sender is who a write acts as. Senders are self-declared and cannot be proven, so it refuses the two
-// cheap forgeries: a MAESTRO_MEMBER that this terminal's member contradicts, and you from an agent's terminal.
+// cheap forgeries: a MAESTRO_PLAYER that this terminal's member contradicts, and you from an agent's terminal.
 func (r *runner) sender(c *crew.Crew) (string, error) {
 	term := r.terminalID()
 	if name := r.player(); name != "" {

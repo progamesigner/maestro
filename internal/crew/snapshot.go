@@ -146,7 +146,7 @@ func (n Need) MarshalJSON() ([]byte, error) {
 type SnapshotOptions struct {
 	Crew     string // a crew id; empty picks the crew of Terminal, else the newest open crew
 	Terminal string // HC_TERMINAL_ID of the caller
-	Member   string // MAESTRO_MEMBER of the caller
+	Member   string // MAESTRO_PLAYER of the caller
 	Posts    int    // how many recent posts to include; zero means DefaultSnapshotPosts
 }
 
