@@ -208,6 +208,7 @@ func (r *runner) leaseCheck(args []string) int {
 	case *tool:
 		verb = "edit"
 	}
+	told := r.tellHolders(*id, res, verb)
 	fmt.Fprintf(r.Stderr, "maestro: %s cannot %s files that other players hold:\n", res.me, verb)
 	holders := map[string]bool{}
 	var at []string
@@ -219,6 +220,9 @@ func (r *runner) leaseCheck(args []string) int {
 		}
 	}
 	ask := fmt.Sprintf("baton cue \"%s may I take these files?\"", strings.Join(at, " "))
+	if told != "" {
+		fmt.Fprintln(r.Stderr, told)
+	}
 	switch {
 	case *staged:
 		fmt.Fprintf(r.Stderr, "Unstage them with git restore --staged <path>, or ask: %s\n", ask)
@@ -233,6 +237,43 @@ func (r *runner) leaseCheck(args []string) int {
 
 // leaseTimeout bounds how long a hook waits for herdr-core.
 var leaseTimeout = 5 * time.Second
+
+// refusalQuiet is how long a refusal is not repeated to the same holder; a refused agent often retries at once.
+const refusalQuiet = 10 * time.Minute
+
+// tellHolders posts each holder a notice that its lease stopped this change, unless it was told lately.
+// It is best effort within leaseTimeout and says whom it told, or "" when it told no one.
+func (r *runner) tellHolders(id string, res leaseResult, verb string) string {
+	ctx, cancel := context.WithTimeout(r.ctx, leaseTimeout)
+	defer cancel()
+	core, closeCore, err := r.Dial(ctx)
+	if err != nil {
+		return ""
+	}
+	defer closeCore()
+	st := &crew.Store{Core: core, Now: r.Now}
+	c, err := st.Resolve(ctx, id, r.terminalID())
+	if err != nil {
+		return ""
+	}
+	recent, err := st.Recent(ctx, c, 0, 50, nil)
+	if err != nil {
+		return ""
+	}
+	var told []string
+	for _, text := range crew.RefusalNotices(verb, res.conflicts) {
+		if crew.Told(recent, res.me, text, r.now().Add(-refusalQuiet)) {
+			continue
+		}
+		if p, err := st.Notice(ctx, c, res.me, r.terminalID(), text); err == nil {
+			told = append(told, fmt.Sprintf("%s in #%d", crew.Flat(p.To[0]), p.Seq))
+		}
+	}
+	if len(told) == 0 {
+		return ""
+	}
+	return "Told " + strings.Join(told, ", ") + "."
+}
 
 type leaseResult struct {
 	me        string

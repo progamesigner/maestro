@@ -411,3 +411,25 @@ func TestPlayerEnvironment(t *testing.T) {
 		t.Fatalf("read 3 = %q", got)
 	}
 }
+
+func TestRefusedLeaseTellsTheHolderOnce(t *testing.T) {
+	h := newHarness(t)
+	h.crew()
+	h.git("init", "-q")
+	os.MkdirAll(filepath.Join(h.dir, "src/ui"), 0o755)
+	os.WriteFile(filepath.Join(h.dir, "src/ui/cart.tsx"), []byte("x"), 0o644)
+	h.git("add", ".")
+	h.env["HC_TERMINAL_ID"] = "t2"
+	h.ok("lease", "src/ui/**")
+	h.env["HC_TERMINAL_ID"] = "t1"
+	for i := 0; i < 2; i++ {
+		_, errs, code := h.run("lease", "check", "--staged")
+		if code != 1 || (i == 0) != strings.Contains(errs, "Told engineer in #") {
+			t.Fatalf("check %d: %d %s", i, code, errs)
+		}
+	}
+	log := h.ok("log", "-n", "0")
+	if strings.Count(log, "I could not commit src/ui/cart.tsx: your lease on src/ui/** holds it.") != 1 {
+		t.Fatalf("log:\n%s", log)
+	}
+}
