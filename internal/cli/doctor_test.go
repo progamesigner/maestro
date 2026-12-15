@@ -41,6 +41,11 @@ func healthy(t *testing.T, h *harness, id string) {
 	h.repo(false)
 	h.core.AddTerminal("t50", map[string]string{ensemble.LabelEnsemble: id, ensemble.LabelKind: "courier"})
 	st := &ensemble.Store{Core: h.core, Now: time.Now}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if err := st.Courier(ctx, h.core, id, time.Hour, func(ensemble.Delivery) { cancel() }); err != nil {
+		t.Fatal(err)
+	}
 	h.core.AddTerminal("t9", nil)
 	if _, err := st.Add(context.Background(), id, ensemble.Player{Name: "tester", Agent: "codex", Mode: ensemble.Worktree, Terminal: "t9", Cwd: "/w"}); err != nil {
 		t.Fatal(err)
@@ -395,5 +400,23 @@ func TestDoctorSkipsHooksWithoutSharedPlayers(t *testing.T) {
 	}
 	if _, ok := by["hook pre-commit"]; ok {
 		t.Errorf("checked hooks for an ensemble without shared players: %+v", by)
+	}
+}
+
+func TestMissingActivityTracker(t *testing.T) {
+	h := doctorEnv(t)
+	id := h.ensemble()
+	for _, live := range []bool{false, true} {
+		if live {
+			h.core.AddTerminal("t50", map[string]string{ensemble.LabelEnsemble: id, ensemble.LabelKind: "courier"})
+		}
+		if out := h.ok("status"); !strings.Contains(out, "restart the courier") {
+			t.Errorf("status: %s", out)
+		}
+		_, by, _ := doctor(t, h)
+		c := by["courier"]
+		if !strings.Contains(c.Detail+c.Fix, "restart the courier") || live && c.State != checkWarn {
+			t.Errorf("doctor: %+v", c)
+		}
 	}
 }

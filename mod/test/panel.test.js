@@ -11,11 +11,21 @@ const stubs = {
 const hooks = registerHooks({
   resolve(name, context, next) {
     if (!Object.hasOwn(stubs, name)) return next(name, context);
-    const source = "const chain = new Proxy({}, {get: () => () => chain});" + stubs[name];
+    const source = `
+      export let trace;
+      export function capture(events) { trace = events; }
+      const chain = new Proxy({}, {get: (_,method) => (...args) => {
+        trace?.push([method,args[0]]);
+        if (trace && method === "when" && args[0]) args[1](chain);
+        return chain;
+      }});
+    ` + stubs[name];
     return {shortCircuit:true, url:"data:text/javascript," + encodeURIComponent(source)};
   },
 });
 const {default: Panel} = await import("../main.js");
+const {capture} = await import("gpui-kit");
+const base = await import("gpui-base");
 hooks.deregister();
 
 const cx = {notify() {}, stop_propagation() {}};
@@ -183,4 +193,33 @@ test("a stale rendered selection cannot answer a resolved question", () => {
   p.sel = {kind:"need",key:"post:4"};
   p.onKey({key:"1"},cx);
   assert.equal(p.commands,undefined);
+});
+
+function rendered(draw) {
+  const events = [];
+  capture(events);
+  base.capture(events);
+  try { draw(); } finally { capture(); base.capture(); }
+  return events;
+}
+
+test("recommended buttons are solid with an inverted badge", () => {
+  const p = panel("post","working");
+  p.answers = new Map();
+  for (const where of ["card","strip","focus"]) {
+    const events = rendered(() => p.options({solid:"ink",solid_foreground:"paper",raised:"plain"},
+      {seq:1,options:["A","B"],recommend:1},where));
+    assert.deepEqual(events.filter(([method])=>method==="bg").map(e=>e[1]),["paper","ink","plain"]);
+  }
+});
+
+test("Overview explains why stall detection is off", () => {
+  const p = panel("post","working");
+  Object.assign(p.snap,{posts:[],needs_you:[],leases:[]});
+  p.miniStage = p.bar = () => null;
+  for (const active of [false,true]) {
+    p.snap.ensemble.activity_tracking = active;
+    const events = rendered(() => p.overviewView({},true));
+    assert.equal(events.some(([method,text])=>method==="child" && typeof text==="string" && text.includes("courier")),!active);
+  }
 });

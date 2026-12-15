@@ -10,6 +10,7 @@
     }
   ],
   "ensemble": {
+    "activity_tracking": false,
     "id": "6e6ceb",
     "title": "Checkout revamp",
     "goal": "Ship the new cart behind a flag",

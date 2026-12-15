@@ -35,10 +35,11 @@ const claimFor = 2 * time.Minute
 
 // cursorState is the cursor document: how far delivery has got for each player, and who is typing into whom.
 type cursorState struct {
-	Activity map[string]playerActivity `json:"activity,omitempty"`
-	At       map[string]int            `json:"at"`
-	Claims   map[string]claim          `json:"claims,omitempty"`
-	Typed    map[string]typed          `json:"typed,omitempty"`
+	ActivityTracking bool                      `json:"activity_tracking,omitempty"`
+	Activity         map[string]playerActivity `json:"activity,omitempty"`
+	At               map[string]int            `json:"at"`
+	Claims           map[string]claim          `json:"claims,omitempty"`
+	Typed            map[string]typed          `json:"typed,omitempty"`
 }
 
 // KeepTyped is how many of the posts typed last into a player's terminal the cursor document remembers.

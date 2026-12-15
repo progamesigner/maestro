@@ -43,7 +43,7 @@ the person can make, such as spending money or approving an irreversible step.
 
 Click a choice or press its number (1–4) in Focus, on a selected question,
 or while hovering over the Needs you strip. Otherwise, 1–6 switch tabs in
-full view. A badge marks the recommended choice. Press `r` to write a reply.
+full view. A solid button with a contrasting badge marks the recommended choice. Press `r` to write a reply.
 
 The panel runs `baton answer N K` for choice K of post N. You can append
 `-- note` at the command line. This answers only question N. If the sender
@@ -57,10 +57,23 @@ Cues marks the chosen option when both posts are loaded.
 
 For each claimed task, `quiet_ms` records the most recent task update, owner
 post or change to the owner’s status, message or progress in Unix milliseconds.
-The courier records changes to the status word, message and progress in the
-cursor document. Without a courier, baton can only date changes to the status
-word. Snapshots read at most the latest 1,000 posts for owner activity.
-Other tasks have `quiet_ms: null`. After 30 quiet minutes, Needs you lists the
+Snapshots read at most the latest 1,000 posts for owner activity.
+Other tasks have `quiet_ms: null`.
+
+When the courier starts, it enables `activity_tracking` in the cursor document.
+The snapshot exposes this flag as `ensemble.activity_tracking`. Until a current
+courier has started, baton still reports `quiet_ms` but skips stall alerts.
+Overview, `baton status` and `baton doctor` prompt you to restart the courier.
+The flag persists after shutdown. Use `baton doctor` to check whether a
+courier is running.
+
+The courier records changes to the status word, message and progress. If it
+finds a different message or progress value after a restart and the state
+timestamp is unchanged, it counts activity from the moment it observed the
+change. A task that stalled during the gap may take another 30 minutes to
+appear.
+
+With tracking enabled, after 30 quiet minutes Needs you lists the
 task if the owner is working, idle or done and has no error or blocked item.
 The entry carries `type: "stalled"`, `player`, `task` and the time it crossed
 the threshold in `since_ms`. The quiet duration starts at the last activity.

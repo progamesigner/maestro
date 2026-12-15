@@ -1182,9 +1182,9 @@ export default class MaestroPanel extends View {
     return true;
   }
 
-  choiceRow(t, choice, wrap = false) {
+  choiceRow(t, choice, wrap = false, solid = false) {
     const badge = label => div().flex_none().rounded(4).px(4).text_size(11).font_semibold()
-      .bg(t.solid).text_color(t.solid_foreground).child(label);
+      .bg(solid ? t.solid_foreground : t.solid).text_color(solid ? t.solid : t.solid_foreground).child(label);
     const text = div().flex_1().min_w(0).child(choice.text);
     return h_flex().w_full().min_w(0).items_center().gap(5)
       .child(div().flex_none().child(String(choice.number)))
@@ -1195,9 +1195,9 @@ export default class MaestroPanel extends View {
 
   options(t, n, where) {
     return v_flex().w_full().gap(L.CHOICE_GAP).children(L.choiceLines(n,this.answers).map(choice =>
-      this.btn(t, `${where}-option-${n.seq}-${choice.number}`, this.choiceRow(t,choice),
+      this.btn(t, `${where}-option-${n.seq}-${choice.number}`, this.choiceRow(t,choice,false,choice.recommended),
         cx => this.answer(n,String(choice.number),cx),
-        {on:choice.recommended, h:L.choiceHeight(where), tip:choice.number+"  "+choice.text})));
+        {solid:choice.recommended, h:L.choiceHeight(where), tip:choice.number+"  "+choice.text})));
   }
 
   focusAction(key, cx) {
@@ -1984,6 +1984,8 @@ export default class MaestroPanel extends View {
     const goal = card("Goal").child(div().text_color(t.foreground).child(s.ensemble.goal || "No goal written."))
       .child(this.bar(t, counts.map((count,i) => ({count, color:["done","working","idle"][i]}))))
       .child(div().text_color(t.muted).child(`${counts[0]} done · ${counts[1]} in progress · ${counts[2]} open`))
+      .when(!s.ensemble.activity_tracking, el => el.child(div().text_color(t.foreground)
+        .child("Stall detection is off. Restart the courier with the latest baton.")))
       .when(stalled > 0, el => el.child(div().text_color(t.foreground).child(`${stalled} stalled`)))
       .when(stale > 0, el => el.child(div().text_color(t.ansi1).child(`${stale} claimed ${stale === 1 ? "task has nobody on it" : "tasks have nobody on them"}`)));
     const cues = card("Latest cues", `All ${s.last_seq} →`, "cues").children(this.posts.slice(-3).map(p => this.postRow(t,p)));

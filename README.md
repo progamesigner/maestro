@@ -39,8 +39,9 @@ For a decision, a player can offer choices with
 `baton cue --option "Use a flag" --option "Wait" --recommend 1 -- @you Ship?`.
 Press the option number in Focus or run `baton answer 10 1` for post #10.
 
-After 30 minutes without activity, a claimed task appears in Needs you
-and `baton status`. Ask for an update or give the task to another player.
+The courier flags claimed tasks after 30 quiet minutes. Check Needs you
+or `baton status` to ask for an update or reassign the task. If tracking
+is off after an upgrade, restart the courier with the latest baton.
 
 To set a reminder aside, select it and press `s`, then `1`, `2` or `3` for
 15 minutes, an hour or a day. Blocked players stay visible.

@@ -67,7 +67,9 @@ Agents started with `--spawn` get a first message that tells them how to work in
 
 `baton status` lists stalled tasks and their quiet time. A task stalls after
 30 minutes without a change to the task, a status update or a post from its
-owner. Blocked players and errors already appear separately.
+owner. Blocked players and errors already appear separately. If tracking
+is off, `baton status` and `baton doctor` prompt you to restart the courier
+with the latest baton. See [Stalled tasks](panel.md#stalled-tasks).
 
 Find a key in `baton snapshot --json`. For example, use
 `baton snooze idle:qa --for 1h` to hide this idle period, or

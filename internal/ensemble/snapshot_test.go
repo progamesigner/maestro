@@ -79,6 +79,7 @@ func TestSnapshotNeedsYou(t *testing.T) {
 			ck.t = t0.Add(6 * time.Minute)
 		}, "idle:engineer"},
 		{"idle with an old claim is stalled", func(s *Store, core *hctest.Core, c *Ensemble, ck *clock) {
+			sweepCourier(t, s, core, c)
 			core.Report("t2", idle, t0)
 			s.AddTask(ctx, c.ID, "pm", "cart", "engineer")
 			ck.t = t0.Add(time.Hour)
@@ -618,6 +619,7 @@ func TestStalledExcludesUnavailableOwners(t *testing.T) {
 			}
 			want := "error:engineer"
 			var err error
+			sweepCourier(t, s, core, c)
 			switch reason {
 			case "gone":
 				err = core.Kill(ctx, "t2")
@@ -657,5 +659,72 @@ func sweepCourier(t *testing.T, s *Store, core *hctest.Core, c *Ensemble) {
 		}
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestUntrackedMessageDoesNotStall(t *testing.T) {
+	s, core, c, clock := snapshotEnsemble(t)
+	ctx := t.Context()
+	if _, err := s.AddTask(ctx, c.ID, "pm", "cart", "engineer"); err != nil {
+		t.Fatal(err)
+	}
+	clock.t = t0.Add(time.Hour)
+	core.Report("t2", hc.AgentStatus{State: "working", Msg: "testing"}, clock.t)
+	snap, err := s.Snapshot(ctx, core, SnapshotOptions{Ensemble: c.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if needs(snap) != "" || *snap.Tasks[0].QuietMS != t0.UnixMilli() {
+		t.Errorf("needs=%s quiet=%v", needs(snap), snap.Tasks[0].QuietMS)
+	}
+	raw, _ := json.Marshal(snap.Ensemble)
+	if !bytes.Contains(raw, []byte(`"activity_tracking":false`)) {
+		t.Error(string(raw))
+	}
+	sweepCourier(t, s, core, c)
+	snap, err = s.Snapshot(ctx, core, SnapshotOptions{Ensemble: c.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ = json.Marshal(snap.Ensemble)
+	if !bytes.Contains(raw, []byte(`"activity_tracking":true`)) {
+		t.Error(string(raw))
+	}
+}
+
+func TestActivityDoesNotWakePanelTwice(t *testing.T) {
+	s, core, c, clock := snapshotEnsemble(t)
+	ctx := t.Context()
+	sweepCourier(t, s, core, c)
+	token := func() string {
+		v, err := s.Token(ctx, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	before := token()
+	clock.t = t0.Add(time.Minute)
+	core.Report("t2", hc.AgentStatus{State: "working", Msg: "testing"}, clock.t)
+	changed := token()
+	if changed == before {
+		t.Fatal("live update missed")
+	}
+	sweepCourier(t, s, core, c)
+	if token() != changed {
+		t.Error("courier caused a second wake")
+	}
+}
+
+func TestRemoveClearsActivity(t *testing.T) {
+	s, core, c, _ := snapshotEnsemble(t)
+	ctx := t.Context()
+	sweepCourier(t, s, core, c)
+	if _, err := s.Remove(ctx, c.ID, "engineer"); err != nil {
+		t.Fatal(err)
+	}
+	cur, _, err := get[cursorState](ctx, core, cursorDoc(c.ID))
+	if err != nil || cur.Activity["engineer"].Terminal != "" || cur.Activity["pm"].Terminal != "t1" {
+		t.Fatal(cur.Activity, err)
 	}
 }

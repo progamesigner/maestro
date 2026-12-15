@@ -760,6 +760,9 @@ func (r *runner) status(args []string) error {
 		fmt.Fprintln(r.Stderr, "baton: could not tell what needs you:", err)
 	} else {
 		r.printNeeds(snap.NeedsYou)
+		if snap.Ensemble != nil && !snap.Ensemble.ActivityTracking {
+			fmt.Fprintln(r.Stdout, "Stall detection is off. Please restart the courier with the latest baton.")
+		}
 	}
 	fmt.Fprintln(r.Stdout, r.courierStatus(c.ID))
 	if len(c.Players) == 0 {

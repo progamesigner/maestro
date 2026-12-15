@@ -46,6 +46,16 @@ func (s *Store) Courier(ctx context.Context, ev hc.Events, id string, sweep time
 	if c.Closed {
 		return nil
 	}
+	_, err = update(ctx, s.Core, cursorDoc(id), func(cur *cursorState, _ bool) error {
+		if cur.ActivityTracking {
+			return errStop
+		}
+		cur.ActivityTracking = true
+		return nil
+	})
+	if err != nil && !errors.Is(err, errStop) {
+		return fmt.Errorf("enable activity tracking: %w", err)
+	}
 	closed := false
 	reload := func() {
 		got, ok, err := get[Ensemble](ctx, s.Core, ensembleDoc(id))
@@ -134,6 +144,11 @@ func (s *Store) Courier(ctx context.Context, ev hc.Events, id string, sweep time
 		case <-time.After(min(sweep, 5*time.Second)):
 		}
 	}
+}
+
+func (s *Store) ActivityTracking(ctx context.Context, id string) (bool, error) {
+	cur, _, err := get[cursorState](ctx, s.Core, cursorDoc(id))
+	return cur.ActivityTracking, err
 }
 
 type playerActivity struct {

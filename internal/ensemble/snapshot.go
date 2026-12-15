@@ -52,13 +52,14 @@ type EnsembleRef struct {
 
 // EnsembleInfo is the selected ensemble's header.
 type EnsembleInfo struct {
-	ID         string    `json:"id"`
-	Title      string    `json:"title"`
-	Goal       string    `json:"goal"`
-	Conductor  string    `json:"conductor"`
-	Created    time.Time `json:"created"`
-	Repo       string    `json:"repo"`        // where new players work by default; empty when unset
-	MaxPlayers int       `json:"max_players"` // how many players the ensemble may hold
+	ActivityTracking bool      `json:"activity_tracking"`
+	ID               string    `json:"id"`
+	Title            string    `json:"title"`
+	Goal             string    `json:"goal"`
+	Conductor        string    `json:"conductor"`
+	Created          time.Time `json:"created"`
+	Repo             string    `json:"repo"`        // where new players work by default; empty when unset
+	MaxPlayers       int       `json:"max_players"` // how many players the ensemble may hold
 }
 
 // PlayerView is one player with the status herdr-core reports for its terminal.
@@ -219,6 +220,7 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 	if err != nil {
 		return nil, err
 	}
+	snap.Ensemble.ActivityTracking = cur.ActivityTracking
 	activity := map[string]int64{}
 	now := s.now()
 	live := c.Live(now)
@@ -357,7 +359,7 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 			quiet := max(task.Updated.UnixMilli(), activity[task.Owner])
 			view.QuietMS = &quiet
 			since := quiet + StalledAfter.Milliseconds()
-			if running[task.Owner] && now.UnixMilli() >= since {
+			if cur.ActivityTracking && running[task.Owner] && now.UnixMilli() >= since {
 				snap.NeedsYou = append(snap.NeedsYou, Need{Type: NeedStalled, Player: task.Owner, Task: task.ID, SinceMS: since})
 			}
 		}
