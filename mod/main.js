@@ -92,6 +92,9 @@ export default class MaestroPanel extends View {
     this.entering = new Set();
     this.leaving = new Map(); // name -> its last seat centre, kept while it fades out
     this.seatAt = {};
+    this.stageHolders = new Set(); // "stage" and "side" while the pointer is on them
+    this.heldAt = null; // seat places kept while the stage is held
+    this.holdRun = 0;
     this.countsSeen = null; // arrow and queued counts at the last look, for the pops
     this.pops = new Map(); // count key -> {phase, run}
     this.popRun = 0;
@@ -1533,9 +1536,11 @@ export default class MaestroPanel extends View {
     if (!live) {
       this.stageNames = null;
       this.countsSeen = null;
+      this.stageHolders.clear(); // a hidden stage gets no hover-out
+      this.heldAt = null;
       return;
     }
-    if (!this.hist) {
+    if (!this.hist && !this.heldAt) {
       const names = this.snap.members.map((m) => m.name);
       const { joined, left } = L.rosterChange(this.stageNames, names);
       this.stageNames = names;
@@ -1554,6 +1559,24 @@ export default class MaestroPanel extends View {
     const mine = (k) => this.pops.get(k)?.run === run;
     cx.timer.after(40, (cx) => { for (const k of changed) if (mine(k)) this.pops.get(k).phase = 1; cx.notify(); });
     cx.timer.after(520, (cx) => { for (const k of changed) if (mine(k)) this.pops.delete(k); cx.notify(); });
+  }
+
+  // The pointer on the stage or its inspector holds the seats; they move 600 ms after it leaves both.
+  holdStage(part, on, cx) {
+    this.holdRun++;
+    if (on) {
+      if (!this.heldAt && !this.hist) this.heldAt = this.seatAt;
+      this.stageHolders.add(part);
+      return;
+    }
+    this.stageHolders.delete(part);
+    const run = this.holdRun;
+    cx.timer.after(600, (cx) => {
+      if (this.holdRun !== run || this.stageHolders.size || !this.heldAt) return;
+      this.heldAt = null;
+      this.animateStage(cx);
+      cx.notify();
+    });
   }
 
   // A ring that grows out of a count and fades: drawn small, then the transitions open it.
@@ -1694,12 +1717,14 @@ export default class MaestroPanel extends View {
       if (this.countsSeen == null) this.countsSeen = this.stageCounts();
     }
     const hist = this.hist;
+    const held = !hist && this.heldAt ? L.heldSeats(this.heldAt, s.members.map((m) => m.name)) : null;
     const rows = hist
       ? L.historySeats(s.members, this.posts).map((key) => ({ key, item: null, past: true, member: this.member(key) }))
-      : this.stable("crew", s.members, (m) => m.name); // seats keep their places while hovered
+      : held ? held.keys.map((key) => ({ key, item: this.member(key) ?? null }))
+      : this.stable("crew", s.members, (m) => m.name);
     const lead = s.crew.lead;
     const W = this.stageW || 900, H = this.stageH || 560;
-    const at = L.seatLayout(rows.map((r) => r.key), lead, W, H);
+    const at = held ? this.heldAt : L.seatLayout(rows.map((r) => r.key), lead, W, H);
     const players = rows.filter((r) => r.key !== lead).length;
     const selName = this.sel?.kind === "member" ? this.sel.key : null;
     const src = hist ? { needs_you: [], posts: L.postsUpTo(this.posts, hist.at) } : s;
@@ -1809,6 +1834,7 @@ export default class MaestroPanel extends View {
         .transition("opacity", { duration: 200, delay: f.ms - 100 }));
     }
     const stage = div().id("stage").relative().flex_1().min_w(0).h_full().overflow_hidden()
+      .on_hover((h, cx) => this.holdStage("stage", h, cx))
       .on_size_change((size, cx) => {
         if (Math.abs(size.width - this.stageW) <= 1 && Math.abs(size.height - this.stageH) <= 1) return;
         this.stageW = size.width;
@@ -1817,11 +1843,12 @@ export default class MaestroPanel extends View {
       })
       .children(s.members.length ? kids : [div().p(14).text_size(12.5).text_color(t.dim).child("No players yet. Add one from Players.")])
       .child(div().absolute().left(12).top(10).text_size(11).text_color(t.dim)
-        .child(`${hist ? `History at ${new Date(hist.at).toTimeString().slice(0, 5)}, statuses hidden · ` : ""}${players >= 8 ? (selName ? `cues to and from ${selName}, 30 minutes before` : "select a seat to see its cues") : hist ? "cues in the 30 minutes before" : "Cues in the last 30 minutes"}`))
+        .child(`${held?.waiting.length ? `${held.waiting.join(", ")} joined; seats move once the pointer leaves · ` : ""}${hist ? `History at ${new Date(hist.at).toTimeString().slice(0, 5)}, statuses hidden · ` : ""}${players >= 8 ? (selName ? `cues to and from ${selName}, 30 minutes before` : "select a seat to see its cues") : hist ? "cues in the 30 minutes before" : "Cues in the last 30 minutes"}`))
       .when(!hist, (el) => el.child(div().absolute().right(12).top(8)
         .child(this.btn(t, "stage-history", "History", (cx) => this.openHistory(cx), { always: true, h: 22, tip: "Replay the cues" }))));
     const side = hist ? (hist.bucket != null ? this.bucketView(t) : null)
-      : selName && this.member(selName) ? v_flex().w(440).h_full().flex_none().border_l(1).border_color(t.border).child(this.inspectorView(t)) : null;
+      : selName && this.member(selName) ? v_flex().id("stage-side").w(440).h_full().flex_none().border_l(1).border_color(t.border)
+        .on_hover((h, cx) => this.holdStage("side", h, cx)).child(this.inspectorView(t)) : null;
     return v_flex().flex_1().min_h(0)
       .child(h_flex().flex_1().min_h(0).child(stage).when(!!side, (el) => el.child(side)))
       .when(!!hist, (el) => el.child(this.historyBar(t)));

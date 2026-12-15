@@ -719,3 +719,11 @@ test("a count pops when it changes, not when it first shows or stays the same", 
   assert.deepEqual(L.countChanges(null, next), []);
   assert.deepEqual(L.countChanges(new Map([["q:api", 4]]), new Map([["q:api", 1]])), ["q:api"], "a count going down pops too");
 });
+
+test("a held stage keeps every drawn seat in place and lets newcomers wait", () => {
+  const at = { you: { x: 450, y: 520 }, pm: { x: 450, y: 420 }, api: { x: 200, y: 200 }, qa: { x: 700, y: 200 } };
+  const held = L.heldSeats(at, ["pm", "qa", "docs"]);
+  assert.deepEqual(held.keys, ["pm", "api", "qa"], "api left but keeps its seat until the stage is let go");
+  assert.deepEqual(held.waiting, ["docs"]);
+  assert.deepEqual(L.heldSeats(at, ["pm", "api", "qa"]), { keys: ["pm", "api", "qa"], waiting: [] });
+});

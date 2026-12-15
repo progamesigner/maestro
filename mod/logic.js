@@ -861,6 +861,12 @@ export function historySeats(members, posts) {
   return names;
 }
 
+// While the stage is held, the seats drawn stay put, a player who left included; a newcomer waits.
+export function heldSeats(at, names) {
+  const keys = Object.keys(at).filter((k) => k !== "you");
+  return { keys, waiting: names.filter((n) => !(n in at)) };
+}
+
 // Who joined and who left between two looks at the stage; a first look changes nothing.
 export function rosterChange(prev, names) {
   if (!prev) return { joined: [], left: [] };
