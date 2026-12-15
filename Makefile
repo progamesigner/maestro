@@ -27,6 +27,7 @@ package: dist
 	rm -rf dist && mkdir -p dist/maestro-$(VERSION)
 	tar -C mod --exclude=./test --exclude=./dev --exclude=./bin/baton --exclude=./.gitignore \
 		--exclude=./gpui-kit.d.ts --exclude=./jsconfig.json -cf - . | tar -C dist/maestro-$(VERSION) -xf -
+	cp LICENSE dist/maestro-$(VERSION)/
 	cd dist && tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@$(EPOCH) -cf - maestro-$(VERSION) \
 		| gzip -n > maestro-$(VERSION).tar.gz
 	cd dist && sha256sum maestro-$(VERSION).tar.gz > SHA256SUMS

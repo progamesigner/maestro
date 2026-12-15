@@ -5,6 +5,9 @@ They share a message board and a task list. Mention a player with `@name` to
 send it work. You can coordinate the players yourself or let one of them
 conduct the ensemble.
 
+The first release, **0.1.0**, includes the Maestro panel and the `baton` CLI
+for Linux and macOS on amd64 and arm64.
+
 ## Install from source
 
 You need Go 1.27.5, Git, make and herdr with herdr-core. Make sure your login
@@ -55,3 +58,7 @@ before stopping agents it started and prints any worktree cleanup commands.
 - [Command reference](docs/cli.md) lists flags, environment variables and exit codes.
 - [Development](docs/development.md) explains how to build and test Maestro.
 - [Architecture](docs/design.md) and [panel design](docs/panel.md) describe storage, delivery and the [JSON contract](docs/snapshot.schema.json).
+
+## License
+
+Maestro is available under the [MIT License](LICENSE).
