@@ -23,15 +23,15 @@ func TestShapeInstallsHooks(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
 	h.repo(false)
-	out := h.ok("init", "--shape", "pair", "--title", "Checkout", "--goal", "Ship the cart")
+	out := h.ok("init", "--conductor", "claude", "--title", "Checkout", "--goal", "Ship the cart")
 	if git, claude := h.hooksIn(); !git || !claude {
-		t.Fatalf("hooks after init --shape: git %v, claude %v\n%s", git, claude, out)
+		t.Fatalf("hooks after init --conductor: git %v, claude %v\n%s", git, claude, out)
 	}
 	if !strings.Contains(out, "lease hooks") || !strings.Contains(out, "Claude Code now checks leases") {
 		t.Errorf("init should say it installed the hooks:\n%s", out)
 	}
 	// A second crew in the same repository finds them and says nothing about hooks.
-	out = h.ok("init", "--shape", "pair", "--title", "Again", "--goal", "Ship it again")
+	out = h.ok("init", "--conductor", "claude", "--title", "Again", "--goal", "Ship it again")
 	if strings.Contains(out, "hook") {
 		t.Errorf("hooks were there already, yet:\n%s", out)
 	}
@@ -41,7 +41,7 @@ func TestShapeNoHooks(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
 	h.repo(false)
-	h.ok("init", "--shape", "pair", "--title", "Checkout", "--goal", "Ship the cart", "--no-hooks")
+	h.ok("init", "--conductor", "claude", "--title", "Checkout", "--goal", "Ship the cart", "--no-hooks")
 	if git, claude := h.hooksIn(); git || claude {
 		t.Fatalf("--no-hooks installed git %v, claude %v", git, claude)
 	}
@@ -50,7 +50,7 @@ func TestShapeNoHooks(t *testing.T) {
 func TestShapeOutsideARepository(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
-	out := h.ok("init", "--shape", "pair", "--title", "Checkout", "--goal", "Ship the cart")
+	out := h.ok("init", "--conductor", "claude", "--title", "Checkout", "--goal", "Ship the cart")
 	if !strings.Contains(out, "not in a git repository") {
 		t.Errorf("init should say why it installed no hooks:\n%s", out)
 	}
@@ -60,7 +60,7 @@ func TestShapeJSONTellsHooksOnStderr(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
 	h.repo(false)
-	out, errs, code := h.run("init", "--shape", "pair", "--title", "Checkout", "--goal", "Ship the cart", "--json")
+	out, errs, code := h.run("init", "--conductor", "claude", "--title", "Checkout", "--goal", "Ship the cart", "--json")
 	if code != 0 || strings.Count(out, "\n") != 1 || !strings.Contains(errs, "lease hooks") {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errs)
 	}
@@ -71,6 +71,7 @@ func TestSpawnSharedInstallsHooks(t *testing.T) {
 	h.getwd = h.dir
 	h.repo(true)
 	h.crew()
+	h.roomFor("6")
 	h.ok("add", "review", "--agent", "codex", "--spawn", "--mode", "readonly")
 	if git, claude := h.hooksIn(); git || claude {
 		t.Fatalf("a readonly player installed git %v, claude %v", git, claude)
@@ -106,7 +107,7 @@ func TestShapeUnderHooksPath(t *testing.T) {
 	h.getwd = h.dir
 	h.repo(false)
 	h.git("config", "core.hooksPath", ".husky")
-	out := h.ok("init", "--shape", "pair", "--title", "Checkout", "--goal", "Ship the cart")
+	out := h.ok("init", "--conductor", "claude", "--title", "Checkout", "--goal", "Ship the cart")
 	if strings.Contains(out, "Installing") || strings.Contains(out, "Add these lines") || !strings.Contains(out, "runs hooks from .husky") {
 		t.Fatalf("init under core.hooksPath said:\n%s", out)
 	}
@@ -114,7 +115,7 @@ func TestShapeUnderHooksPath(t *testing.T) {
 	for _, name := range []string{"pre-commit", "pre-push"} {
 		os.WriteFile(filepath.Join(h.dir, ".husky", name), []byte("#!/bin/sh\nbaton lease check --x || exit 1\n"), 0o755)
 	}
-	if out = h.ok("init", "--shape", "pair", "--title", "Again", "--goal", "Ship it again"); strings.Contains(out, "hook") {
+	if out = h.ok("init", "--conductor", "claude", "--title", "Again", "--goal", "Ship it again"); strings.Contains(out, "hook") {
 		t.Errorf("the checks are in .husky already, yet:\n%s", out)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/progamesigner/maestro/internal/crew"
 	"github.com/progamesigner/maestro/internal/hc"
@@ -113,6 +114,7 @@ func TestSpawnPicksAFreeTerminalName(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
 	id := h.crew()
+	h.roomFor("5")
 	ctx := context.Background()
 	h.core.Run(ctx, hc.RunSpec{Name: "qa"})
 	h.core.Run(ctx, hc.RunSpec{Name: "pi"})
@@ -306,13 +308,14 @@ func TestSpawnWorktreeErrors(t *testing.T) {
 	// Re-adding finds the kept branch and worktree; git's own reason reaches the user.
 	h.fails("already exists", "add", "dev", "--agent", "codex", "--spawn", "--mode", "worktree")
 
-	// When joining fails after the worktree exists, the message says where it stays.
-	st := &crew.Store{Core: h.core}
-	raced := false
+	// When the seat is taken away during the start, the message says where the worktree stays.
+	later := &crew.Store{Core: h.core, Now: func() time.Time { return time.Now().Add(time.Hour) }}
+	writes := 0
 	h.core.BeforeSet = func(name string) {
-		if name == "maestro-"+id && !raced {
-			raced = true
-			st.Add(context.Background(), id, crew.Member{Name: "rev", Agent: "pi"})
+		if name == "maestro-"+id {
+			if writes++; writes == 2 { // the first write reserved the seat; this one seats the player
+				later.Remove(context.Background(), id, "rev")
+			}
 		}
 	}
 	h.fails("its worktree stays at", "add", "rev", "--agent", "codex", "--spawn", "--mode", "worktree")

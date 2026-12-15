@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/progamesigner/maestro/internal/crew"
 )
@@ -39,6 +41,17 @@ func (r *runner) spawnMember(c *crew.Crew, m *crew.Member, cwd string, hooks boo
 		return err
 	}
 	cwd = abs
+	token, err := r.st.Reserve(r.ctx, c.ID, *m)
+	if err != nil {
+		return err // nothing started yet
+	}
+	seated := false
+	defer func() {
+		if !seated {
+			r.st.Unreserve(context.WithoutCancel(r.ctx), c.ID, m.Name, token)
+		}
+	}()
+	defer r.beat(c.ID, m.Name, token)()
 	if err := crew.Prepare(r.ctx, r.core, c.ID, m, cwd); err != nil {
 		return err
 	}
@@ -51,7 +64,7 @@ func (r *runner) spawnMember(c *crew.Crew, m *crew.Member, cwd string, hooks boo
 		}
 		return err
 	}
-	if _, err := r.st.Add(r.ctx, c.ID, *m); err != nil {
+	if _, err := r.st.Seat(r.ctx, c.ID, *m, token); err != nil {
 		if kerr := r.core.Kill(r.ctx, m.Terminal); kerr != nil {
 			err = fmt.Errorf("%w; also could not end %s: %v", err, m.Terminal, kerr)
 		}
@@ -60,8 +73,30 @@ func (r *runner) spawnMember(c *crew.Crew, m *crew.Member, cwd string, hooks boo
 		}
 		return err
 	}
+	seated = true
 	fmt.Fprintf(r.Stdout, "%s joined ensemble %s: %s runs in %s, %s mode in %s.\n", m.Name, c.ID, crew.Flat(m.Agent), m.Terminal, m.Mode, crew.Flat(m.Cwd))
 	return nil
+}
+
+// beat keeps a starting seat's heartbeat until the returned stop is called.
+func (r *runner) beat(id, name, token string) (stop func()) {
+	done, ended := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(ended)
+		tick := time.NewTicker(crew.BeatEvery)
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-r.ctx.Done():
+				return
+			case <-tick.C:
+				r.st.Beat(r.ctx, id, name, token)
+			}
+		}
+	}()
+	return func() { close(done); <-ended }
 }
 
 // abs resolves dir against the current folder; an empty dir is the current folder.

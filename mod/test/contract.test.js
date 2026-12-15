@@ -80,7 +80,7 @@ test("fake-baton's --json outputs follow docs/snapshot.schema.json", { skip: !py
         }
       }
     }
-    assert.deepEqual(check("#/$defs/init", run("init", "--json", "--shape", "trio", "--title", "T", "--goal", "G")), [], "init --shape");
+    assert.deepEqual(check("#/$defs/init", run("init", "--json", "--conductor", "claude", "--title", "T", "--goal", "G")), [], "init --conductor");
     const snap = run("snapshot", "--json");
     assert.deepEqual(check("#", snap), [], "snapshot after init");
     assert.deepEqual(check("#/$defs/peek", run("peek", snap.members[0].name, "--json", "--lines", "3")), [], "peek");

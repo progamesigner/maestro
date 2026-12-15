@@ -28,7 +28,7 @@ func (r *runner) snapshot(args []string) error {
 		return json.NewEncoder(r.Stdout).Encode(snap)
 	}
 	if snap.Crew == nil {
-		fmt.Fprintln(r.Stdout, `No ensemble is open; start one with: baton init --shape trio --title "T" --goal "G"`)
+		fmt.Fprintln(r.Stdout, `No ensemble is open; start one with: baton init --conductor claude --title "T" --goal "G"`)
 		return nil
 	}
 	fmt.Fprintf(r.Stdout, "%s (ensemble %s), conducted by %s\n", crew.Flat(snap.Crew.Title), crew.Flat(snap.Crew.ID), crew.Flat(snap.Crew.Lead))

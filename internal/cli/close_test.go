@@ -15,6 +15,7 @@ import (
 func TestCloseCleanup(t *testing.T) {
 	h := newHarness(t)
 	id := h.crew()
+	h.roomFor("5")
 	h.git("init", "-q")
 	os.WriteFile(filepath.Join(h.dir, "a"), []byte("a"), 0o644)
 	h.git("add", "a")

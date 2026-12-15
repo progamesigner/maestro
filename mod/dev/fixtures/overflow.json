@@ -21,7 +21,9 @@
     "title": "Mobile launch",
     "goal": "Ship 3.0 on every platform",
     "lead": "lead",
-    "created": "2026-12-13T10:00:00Z"
+    "created": "2026-12-13T10:00:00Z",
+    "repo": "",
+    "max_players": 12
   },
   "members": [
     {
@@ -37,7 +39,8 @@
       "lead": true,
       "task": null,
       "undelivered": 2,
-      "leases": 0
+      "leases": 0,
+      "starting_ms": null
     },
     {
       "name": "api",
@@ -52,7 +55,8 @@
       "lead": false,
       "task": null,
       "undelivered": 0,
-      "leases": 0
+      "leases": 0,
+      "starting_ms": null
     },
     {
       "name": "web",
@@ -67,7 +71,8 @@
       "lead": false,
       "task": null,
       "undelivered": 0,
-      "leases": 0
+      "leases": 0,
+      "starting_ms": null
     },
     {
       "name": "ios",
@@ -82,7 +87,8 @@
       "lead": false,
       "task": null,
       "undelivered": 0,
-      "leases": 0
+      "leases": 0,
+      "starting_ms": null
     },
     {
       "name": "android",
@@ -97,7 +103,8 @@
       "lead": false,
       "task": null,
       "undelivered": 2,
-      "leases": 0
+      "leases": 0,
+      "starting_ms": null
     },
     {
       "name": "infra",
@@ -112,7 +119,8 @@
       "lead": false,
       "task": null,
       "undelivered": 0,
-      "leases": 0
+      "leases": 0,
+      "starting_ms": null
     },
     {
       "name": "db",
@@ -127,7 +135,8 @@
       "lead": false,
       "task": null,
       "undelivered": 0,
-      "leases": 0
+      "leases": 0,
+      "starting_ms": null
     },
     {
       "name": "search",
@@ -142,7 +151,8 @@
       "lead": false,
       "task": null,
       "undelivered": 0,
-      "leases": 0
+      "leases": 0,
+      "starting_ms": null
     },
     {
       "name": "auth",
@@ -157,7 +167,8 @@
       "lead": false,
       "task": null,
       "undelivered": 2,
-      "leases": 0
+      "leases": 0,
+      "starting_ms": null
     },
     {
       "name": "billing",
@@ -172,7 +183,8 @@
       "lead": false,
       "task": null,
       "undelivered": 0,
-      "leases": 0
+      "leases": 0,
+      "starting_ms": null
     },
     {
       "name": "qa",
@@ -187,7 +199,8 @@
       "lead": false,
       "task": null,
       "undelivered": 0,
-      "leases": 0
+      "leases": 0,
+      "starting_ms": null
     },
     {
       "name": "docs",
@@ -202,7 +215,8 @@
       "lead": false,
       "task": null,
       "undelivered": 0,
-      "leases": 0
+      "leases": 0,
+      "starting_ms": null
     }
   ],
   "needs_you": [

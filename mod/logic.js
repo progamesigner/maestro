@@ -184,30 +184,14 @@ export function suggestName(role, taken) {
   for (let i = 2; ; i++) if (!used.has(`${base}-${i}`)) return `${base}-${i}`;
 }
 
-// The shapes "Start a crew" offers. The lead is added only when an agent leads.
-// Members the panel adds when you lead; an agent-led crew comes from baton init --shape instead.
-export const SHAPES = {
-  pair: [{ name: "engineer", role: "engineer", mode: "worktree" }],
-  trio: [
-    { name: "engineer", role: "engineer", mode: "worktree" },
-    { name: "reviewer", role: "reviewer", mode: "readonly" },
-  ],
-};
-
-// The baton commands that start a crew from the panel, in order. An agent-led crew needs a goal.
-export function startCommands({ title, goal, shape, leader, agent }) {
-  shape = shape === "trio" ? "trio" : "pair";
-  if (leader !== "me") {
-    const cmd = ["init", "--shape", shape, "--title", title, "--goal", goal, "--agent-lead", agent, "--agent-impl", agent];
-    if (shape === "trio") cmd.push("--agent-review", agent);
-    return [[...cmd, "--json"]];
-  }
-  const cmds = [["init", "--title", title, ...(goal ? ["--goal", goal] : [])]];
-  for (const m of SHAPES[shape]) cmds.push(addArgs(null, m.name, { agent, role: m.role, mode: m.mode }));
-  return cmds;
+// The baton commands that start an ensemble from the panel, in order. You conduct an empty one and add
+// players yourself; an agent conductor needs a goal and adds the players it wants.
+export function startCommands({ title, goal, leader, agent }) {
+  if (leader !== "me") return [["init", "--conductor", agent, "--title", title, "--goal", goal, "--json"]];
+  return [["init", "--title", title, ...(goal ? ["--goal", goal] : [])]];
 }
 
-// The new crew's id from baton init: its --json object, or the text line "Crew <id> (<title>) started…".
+// The new ensemble's id from baton init: its --json object, or the line "Ensemble <id> (<title>) started…".
 export function crewFromInit(out) {
   const text = String(out ?? "").trim();
   if (text.startsWith("{")) {
@@ -217,7 +201,7 @@ export function crewFromInit(out) {
       if (typeof id === "string" && id) return id;
     } catch {}
   }
-  return text.match(/\bcrew\s+([0-9a-z]+)\b/i)?.[1] ?? null;
+  return text.match(/\b(?:ensemble|crew)\s+([0-9a-z]+)\b/i)?.[1] ?? null;
 }
 
 // A baton that predates --json rejects the flag before doing anything; returns the command without it.
@@ -432,7 +416,7 @@ export function addArgs(crew, name, { agent, role, mode }) {
 
 // Puts --crew right after the subcommand words, before any positional argument.
 export function withCrew(words, crew, rest) {
-  return crew ? [...words, "--crew", crew, ...rest] : [...words, ...rest];
+  return crew ? [...words, "--ensemble", crew, ...rest] : [...words, ...rest];
 }
 
 // One line for a failed baton run; never a stack trace.

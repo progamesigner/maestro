@@ -1,0 +1,52 @@
+package cli
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestLimitIsThePersonsCall(t *testing.T) {
+	h := newHarness(t)
+	h.crew() // pm and engineer
+	if out := h.ok("limit"); !strings.Contains(out, "has 2 of 4 players") {
+		t.Fatalf("limit said %q", out)
+	}
+	h.env["HC_TERMINAL_ID"] = "t1" // pm's terminal
+	h.fails("only you can change the player limit", "limit", "6")
+	h.env["HC_TERMINAL_ID"] = ""
+	h.fails("a player limit must be 1 to 32", "limit", "33")
+	if out := h.ok("limit", "6"); !strings.Contains(out, "may hold 6 players") {
+		t.Fatalf("limit 6 said %q", out)
+	}
+	if out := h.ok("limit"); !strings.Contains(out, "has 2 of 6 players") {
+		t.Fatalf("limit said %q", out)
+	}
+}
+
+// roomFor lets the ensemble hold n players, set as the person.
+func (h *harness) roomFor(n string) {
+	term := h.env["HC_TERMINAL_ID"]
+	h.env["HC_TERMINAL_ID"] = ""
+	h.ok("limit", n)
+	h.env["HC_TERMINAL_ID"] = term
+}
+
+func TestAFullEnsembleStartsNothing(t *testing.T) {
+	h := newHarness(t)
+	h.getwd = h.dir
+	h.crew()
+	h.roomFor("2")
+	h.fails("The ensemble has 2 of 2 players. Ask @you to run: baton limit 3", "add", "dev", "--agent", "codex", "--spawn")
+	if len(h.core.Runs) != 0 {
+		t.Fatalf("a refused add started %d terminals", len(h.core.Runs))
+	}
+}
+
+func TestAFailedStartFreesItsSeat(t *testing.T) {
+	h := newHarness(t)
+	h.getwd = h.dir
+	h.crew()
+	h.roomFor("3")
+	h.fails("is not in a git repository", "add", "dev", "--agent", "codex", "--spawn", "--mode", "worktree")
+	h.ok("add", "dev", "--agent", "codex", "--spawn")
+}

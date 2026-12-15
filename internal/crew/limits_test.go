@@ -47,12 +47,15 @@ func TestCapsRefuseOversizedFields(t *testing.T) {
 		t.Errorf("renewing a lease at the cap: %v", err)
 	}
 
+	if _, err := s.SetLimit(ctx, c.ID, MaxMembers); err != nil {
+		t.Fatal(err)
+	}
 	for i := len(c.Members); i < MaxMembers; i++ {
 		if _, err := s.Add(ctx, c.ID, Member{Name: fmt.Sprintf("m%d", i)}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := s.Add(ctx, c.ID, Member{Name: "extra"}); err == nil || !strings.Contains(err.Error(), "the most it can") {
+	if _, err := s.Add(ctx, c.ID, Member{Name: "extra"}); err == nil || !strings.Contains(err.Error(), "has 32 of 32 players") {
 		t.Errorf("player %d: err = %v", MaxMembers+1, err)
 	}
 	if doc := len(s.Core.(interface{ Doc(string) string }).Doc(crewDoc(c.ID))); doc > 64<<10 {

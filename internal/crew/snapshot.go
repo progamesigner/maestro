@@ -45,11 +45,13 @@ type CrewRef struct {
 
 // CrewInfo is the selected crew's header.
 type CrewInfo struct {
-	ID      string    `json:"id"`
-	Title   string    `json:"title"`
-	Goal    string    `json:"goal"`
-	Lead    string    `json:"lead"`
-	Created time.Time `json:"created"`
+	ID         string    `json:"id"`
+	Title      string    `json:"title"`
+	Goal       string    `json:"goal"`
+	Lead       string    `json:"lead"`
+	Created    time.Time `json:"created"`
+	Repo       string    `json:"repo"`        // where new players work by default; empty when unset
+	MaxPlayers int       `json:"max_players"` // how many players the ensemble may hold
 }
 
 // MemberView is one member with the status herdr-core reports for its terminal.
@@ -67,6 +69,7 @@ type MemberView struct {
 	Task        *int   `json:"task"`
 	Undelivered int    `json:"undelivered"`
 	Leases      int    `json:"leases"`
+	StartingMS  *int64 `json:"starting_ms"` // when a starting player's start began; null otherwise
 }
 
 // PostView is a post with every field present, so the panel never meets a missing key.
@@ -188,7 +191,8 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 	} else if m := c.MemberAt(o.Terminal); m != nil {
 		snap.Me = m.Name
 	}
-	snap.Crew = &CrewInfo{ID: c.ID, Title: c.Title, Goal: c.Goal, Lead: c.Lead, Created: c.Created}
+	snap.Crew = &CrewInfo{ID: c.ID, Title: c.Title, Goal: c.Goal, Lead: c.Lead, Created: c.Created,
+		Repo: c.Repo, MaxPlayers: c.Limit()}
 
 	cur, _, err := get[cursorState](ctx, s.Core, cursorDoc(c.ID))
 	if err != nil {
@@ -212,7 +216,14 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 		v := MemberView{Name: name, Agent: m.Agent, Role: m.Role, Mode: m.Mode, Terminal: m.Terminal, Lead: name == c.Lead}
 		var since time.Time
 		var sinceMS int64
-		if m.Terminal != "" {
+		switch {
+		case m.Interrupted(now):
+			v.Status = "gone"
+		case m.Starting != nil:
+			v.Status = "starting"
+			ms := m.Joined.UnixMilli()
+			v.StartingMS = &ms
+		case m.Terminal != "":
 			t, err := terms.Get(ctx, m.Terminal)
 			var he *hc.Error
 			switch {
@@ -248,7 +259,11 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 				idle = append(idle, Need{Type: NeedIdle, Member: name, Since: since, SinceMS: sinceMS})
 			}
 		case "gone":
-			broken = append(broken, Need{Type: NeedError, Member: name, Msg: "terminal ended"})
+			msg := "terminal ended"
+			if m.Starting != nil {
+				msg = "its start was interrupted"
+			}
+			broken = append(broken, Need{Type: NeedError, Member: name, Msg: msg})
 		case "error":
 			msg := v.Msg
 			if msg == "" {

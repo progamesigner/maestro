@@ -17,7 +17,9 @@
     "title": "Checkout revamp",
     "goal": "Ship the new cart behind a flag",
     "lead": "pm",
-    "created": "2026-12-13T10:00:00Z"
+    "created": "2026-12-13T10:00:00Z",
+    "repo": "",
+    "max_players": 8
   },
   "members": [
     {
@@ -33,7 +35,8 @@
       "lead": true,
       "task": 1,
       "undelivered": 0,
-      "leases": 0
+      "leases": 0,
+      "starting_ms": null
     },
     {
       "name": "engineer",
@@ -48,7 +51,8 @@
       "lead": false,
       "task": 2,
       "undelivered": 0,
-      "leases": 1
+      "leases": 1,
+      "starting_ms": null
     },
     {
       "name": "qa",
@@ -63,7 +67,8 @@
       "lead": false,
       "task": 4,
       "undelivered": 1,
-      "leases": 0
+      "leases": 0,
+      "starting_ms": null
     },
     {
       "name": "design",
@@ -78,7 +83,8 @@
       "lead": false,
       "task": null,
       "undelivered": 0,
-      "leases": 0
+      "leases": 0,
+      "starting_ms": null
     },
     {
       "name": "reviewer",
@@ -93,7 +99,8 @@
       "lead": false,
       "task": null,
       "undelivered": 0,
-      "leases": 0
+      "leases": 0,
+      "starting_ms": null
     },
     {
       "name": "docs",
@@ -108,7 +115,8 @@
       "lead": false,
       "task": null,
       "undelivered": 0,
-      "leases": 0
+      "leases": 0,
+      "starting_ms": null
     },
     {
       "name": "ops",
@@ -123,7 +131,8 @@
       "lead": false,
       "task": null,
       "undelivered": 2,
-      "leases": 0
+      "leases": 0,
+      "starting_ms": null
     },
     {
       "name": "intern",
@@ -138,7 +147,8 @@
       "lead": false,
       "task": null,
       "undelivered": 0,
-      "leases": 0
+      "leases": 0,
+      "starting_ms": null
     }
   ],
   "needs_you": [

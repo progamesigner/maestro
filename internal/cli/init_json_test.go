@@ -40,14 +40,14 @@ func (h *harness) initJSON(args ...string) (initJSON, string) {
 	return got, out
 }
 
-func TestInitJSONShape(t *testing.T) {
+func TestInitJSONConductor(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
-	got, _ := h.initJSON("--shape", "trio", "--title", "Checkout", "--goal", "Ship it")
-	if got.Title != "Checkout" || got.Lead != "lead" || len(got.Crew) != 6 {
+	got, _ := h.initJSON("--conductor", "claude", "--title", "Checkout", "--goal", "Ship it")
+	if got.Title != "Checkout" || got.Lead != "conductor" || len(got.Crew) != 6 {
 		t.Fatalf("got %+v", got)
 	}
-	if len(got.Members) != 3 || got.Members[0].Name != "lead" || got.Members[1].Name != "impl" || got.Members[2].Name != "review" {
+	if len(got.Members) != 1 || got.Members[0].Name != "conductor" {
 		t.Fatalf("players = %+v", got.Members)
 	}
 	addr := map[string]string{}
@@ -59,8 +59,8 @@ func TestInitJSONShape(t *testing.T) {
 			courier = r.Address
 		}
 	}
-	r := got.Members[2]
-	if r.Agent != "codex" || r.Role != "reviewer" || r.Mode != "readonly" || r.Terminal != addr["review"] {
+	r := got.Members[0]
+	if r.Agent != "claude" || r.Role != "conductor" || r.Mode != "shared" || r.Terminal != addr["conductor"] {
 		t.Errorf("review = %+v, terminals %v", r, addr)
 	}
 	if *got.Courier == "" || *got.Courier != courier {
@@ -77,7 +77,7 @@ func TestInitJSONPlainAndLeadSelf(t *testing.T) {
 	h.env["HC_TERMINAL_ID"] = "t1"
 	h.core.AddTerminal("t1", nil)
 	got, _ = h.initJSON("--title", "Led", "--lead-self", "--name", "pm", "--agent", "claude")
-	if got.Lead != "pm" || len(got.Members) != 1 || got.Members[0].Terminal != "t1" || got.Members[0].Role != "lead" || *got.Courier == "" {
+	if got.Lead != "pm" || len(got.Members) != 1 || got.Members[0].Terminal != "t1" || got.Members[0].Role != "conductor" || *got.Courier == "" {
 		t.Errorf("lead-self init = %+v", got)
 	}
 }
@@ -89,13 +89,13 @@ func TestInitJSONFailures(t *testing.T) {
 		}
 		return nil
 	}
-	review := func(s hc.RunSpec) error {
-		if s.Labels[crew.LabelMember] == "review" {
-			return errors.New("no codex here")
+	conductor := func(s hc.RunSpec) error {
+		if s.Labels[crew.LabelMember] == "conductor" {
+			return errors.New("no claude here")
 		}
 		return nil
 	}
-	trio := []string{"--shape", "trio", "--title", "T", "--goal", "G"}
+	started := []string{"--conductor", "claude", "--title", "T", "--goal", "G"}
 	for _, tc := range []struct {
 		name    string
 		args    []string
@@ -106,9 +106,9 @@ func TestInitJSONFailures(t *testing.T) {
 		stderr  []string
 	}{
 		{"plain courier fails", []string{"--title", "T"}, courier, false, 0, 0, []string{"could not start the courier", "no room for a courier", "courier --ensemble"}},
-		{"shape courier fails", trio, courier, false, 0, 3, []string{"could not start the courier"}},
-		{"rollback", trio, review, false, 1, -1, []string{"could not start review", "closed ensemble"}},
-		{"goal post fails", trio, nil, true, 1, 3, []string{"runs, but the goal post to lead failed"}},
+		{"conductor courier fails", started, courier, false, 0, 1, []string{"could not start the courier"}},
+		{"rollback", started, conductor, false, 1, -1, []string{"could not start conductor", "closed ensemble"}},
+		{"goal post fails", started, nil, true, 1, 1, []string{"runs, but the goal post to conductor failed"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t)
@@ -157,7 +157,7 @@ func TestInitJSONFailures(t *testing.T) {
 func TestInitJSONErrorsStayOnStderr(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
-	out, errs, code := h.run("init", "--json", "--shape", "trio", "--title", "T", "--goal", "G", "--agent-impl", "gemini")
+	out, errs, code := h.run("init", "--json", "--conductor", "claude", "--title", "T", "--goal", "G", "--model", "x", "--conductor", "gemini")
 	if code == 0 || out != "" || !strings.Contains(errs, "known agents") {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errs)
 	}

@@ -13,7 +13,9 @@
     "title": "Search latency",
     "goal": "p95 under 200 ms on /search",
     "lead": "you",
-    "created": "2026-12-13T10:00:00Z"
+    "created": "2026-12-13T10:00:00Z",
+    "repo": "",
+    "max_players": 4
   },
   "members": [
     {
@@ -29,7 +31,8 @@
       "lead": false,
       "task": null,
       "undelivered": 0,
-      "leases": 0
+      "leases": 0,
+      "starting_ms": null
     },
     {
       "name": "backend",
@@ -44,7 +47,8 @@
       "lead": false,
       "task": 1,
       "undelivered": 0,
-      "leases": 1
+      "leases": 1,
+      "starting_ms": null
     },
     {
       "name": "bench",
@@ -59,7 +63,8 @@
       "lead": false,
       "task": null,
       "undelivered": 0,
-      "leases": 0
+      "leases": 0,
+      "starting_ms": null
     }
   ],
   "needs_you": [],

@@ -287,6 +287,9 @@ func (s *Store) Remove(ctx context.Context, id, name string) (*Member, error) {
 		if c.Lead == name {
 			return fmt.Errorf("%s conducts the ensemble; pass the baton to someone else first", name)
 		}
+		if gone.Starting != nil && !gone.Interrupted(s.now()) {
+			return fmt.Errorf("%s is still starting; remove it once its start ends", name)
+		}
 		delete(c.Members, name)
 		var keep []Lease
 		for _, l := range c.Leases {

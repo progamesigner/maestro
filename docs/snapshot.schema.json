@@ -12,8 +12,8 @@
       "pattern": "Z$"
     },
     "status": {
-      "description": "The OSC 7501 word herdr-core reports, gone when the terminal ended or is unknown, empty when there is none.",
-      "enum": ["idle", "working", "done", "blocked", "error", "gone", ""]
+      "description": "The OSC 7501 word herdr-core reports, starting while baton starts the agent, gone when the terminal ended, is unknown or its start was interrupted, empty when there is none.",
+      "enum": ["idle", "working", "done", "blocked", "error", "starting", "gone", ""]
     },
     "reported": {
       "description": "A status word as a terminal reports it: peek refuses a gone member, so gone never appears.",
@@ -76,19 +76,21 @@
     "crewInfo": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "title", "goal", "lead", "created"],
+      "required": ["id", "title", "goal", "lead", "created", "repo", "max_players"],
       "properties": {
         "id": { "$ref": "#/$defs/name" },
         "title": { "type": "string" },
         "goal": { "type": "string" },
         "lead": { "$ref": "#/$defs/name" },
-        "created": { "$ref": "#/$defs/time" }
+        "created": { "$ref": "#/$defs/time" },
+        "repo": { "type": "string" },
+        "max_players": { "type": "integer", "minimum": 1 }
       }
     },
     "member": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "agent", "role", "mode", "terminal", "status", "kind", "msg", "progress", "lead", "task", "undelivered", "leases"],
+      "required": ["name", "agent", "role", "mode", "terminal", "status", "kind", "msg", "progress", "lead", "task", "undelivered", "leases", "starting_ms"],
       "properties": {
         "name": { "$ref": "#/$defs/name" },
         "agent": { "type": "string" },
@@ -102,7 +104,8 @@
         "lead": { "type": "boolean" },
         "task": { "type": ["integer", "null"], "minimum": 1 },
         "undelivered": { "type": "integer", "minimum": 0 },
-        "leases": { "type": "integer", "minimum": 0 }
+        "leases": { "type": "integer", "minimum": 0 },
+        "starting_ms": { "type": ["integer", "null"], "minimum": 0 }
       }
     },
     "need": {

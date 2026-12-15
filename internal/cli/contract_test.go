@@ -26,7 +26,8 @@ func TestSnapshotFollowsTheSchema(t *testing.T) {
 	h.conforms(s, "#", "snapshot", "--json") // no crew
 
 	h.getwd = h.dir
-	h.crew() // pm leads from t1; engineer at t2
+	h.crew() // pm conducts from t1; engineer at t2
+	h.roomFor("5")
 	h.repo(true)
 	h.core.AddTerminal("t3", nil)
 	h.ok("add", "qa", "--agent", "agy", "--role", "qa", "--mode", "readonly", "--terminal", "t3")
@@ -76,7 +77,7 @@ func TestOtherJSONOutputsFollowTheSchema(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir
 	h.repo(true)
-	h.conforms(s, "#/$defs/init", "init", "--json", "--shape", "trio", "--title", "Checkout", "--goal", "Ship it")
+	h.conforms(s, "#/$defs/init", "init", "--json", "--conductor", "claude", "--title", "Checkout", "--goal", "Ship it")
 	h.conforms(s, "#/$defs/init", "init", "--json", "--title", "Plain", "--no-courier") // no members, no courier
 
 	h2 := newHarness(t)

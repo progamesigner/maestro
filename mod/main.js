@@ -50,7 +50,7 @@ export default class MaestroPanel extends View {
     this.confirmKill = null;
     this.assignFor = null;
     this.typing = 0;
-    this.form = { leader: "me", agent: "claude", shape: "pair", addAgent: "claude", mode: "worktree" };
+    this.form = { leader: "me", agent: "claude", addAgent: "claude", mode: "worktree" };
 
     this.handle = cx.focus_handle();
     this.boardScroll = ScrollHandle.new();
@@ -502,7 +502,7 @@ export default class MaestroPanel extends View {
     let made = null;
     const cmds = [init, ...rest.map((args) => (out) => {
       made = made ?? L.crewFromInit(out);
-      return made ? [args[0], "--crew", made, ...args.slice(1)] : args;
+      return made ? [args[0], "--ensemble", made, ...args.slice(1)] : args;
     })];
     this.act(cmds, cx, (out) => {
       this.crewId = made ?? L.crewFromInit(out) ?? this.crewId;
@@ -776,12 +776,6 @@ export default class MaestroPanel extends View {
 
   startForm(t) {
     const f = this.form;
-    const who = f.leader === "me" ? "you" : `an agent (${f.agent})`;
-    const shape = (key, name, cap) => v_flex().id(`shape-${key}`).flex_1().min_w(0).p(8).gap(2).rounded(6).cursor_pointer()
-      .border(1).border_color(f.shape === key ? t.accent : t.border).bg(f.shape === key ? t.selected : t.background)
-      .on_click((_e, cx) => { f.shape = key; cx.notify(); })
-      .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child(name))
-      .child(div().text_size(11.5).text_color(t.muted).child(cap));
     return v_flex().gap(8)
       .child(this.field(t, this.titleIn, false))
       .child(this.field(t, this.goalIn, false))
@@ -789,11 +783,8 @@ export default class MaestroPanel extends View {
         .child(f.leader === "me" ? "Goal is optional when you lead." : "Goal is required: the lead's first post carries it."))
       .child(h_flex().gap(8).items_center().child(div().w(64).text_size(12).text_color(t.muted).child("Who leads"))
         .child(this.chips(t, "lead", ["me", "agent"], f.leader, (v) => { f.leader = v; }, (v) => (v === "me" ? "You" : "An agent"))))
-      .child(h_flex().gap(8).items_center().child(div().w(64).text_size(12).text_color(t.muted).child("Agents"))
-        .child(this.chips(t, "agent", AGENTS, f.agent, (v) => { f.agent = v; })))
-      .child(h_flex().gap(6)
-        .child(shape("pair", "Pair", `${who} lead${f.leader === "me" ? "" : "s"}, one implementer`))
-        .child(shape("trio", "Trio", `${who} lead${f.leader === "me" ? "" : "s"}, an implementer and a reviewer`)))
+      .when(f.leader !== "me", (el) => el.child(h_flex().gap(8).items_center().child(div().w(64).text_size(12).text_color(t.muted).child("Agent"))
+        .child(this.chips(t, "agent", AGENTS, f.agent, (v) => { f.agent = v; }))))
       .child(h_flex().child(this.btn(t, "start-go", "Start a crew", (cx) => this.startCrew(cx), { solid: true, h: 26 })));
   }
 

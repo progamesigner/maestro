@@ -45,6 +45,7 @@ type Crew struct {
 	ID       string             `json:"id"`
 	Title    string             `json:"title"`
 	Goal     string             `json:"goal,omitempty"`
+	Repo     string             `json:"repo,omitempty"` // the folder new players work in by default
 	Lead     string             `json:"lead"`
 	Members  map[string]*Member `json:"members"`
 	Leases   []Lease            `json:"leases,omitempty"`
@@ -53,6 +54,8 @@ type Crew struct {
 	Segments int                `json:"segments"`
 	Created  time.Time          `json:"created"`
 	Closed   bool               `json:"closed,omitempty"`
+	// MaxPlayers caps the players; 0 means DefaultMaxPlayers.
+	MaxPlayers int `json:"max_players,omitempty"`
 }
 
 // Member is one agent in the crew.
@@ -67,6 +70,8 @@ type Member struct {
 	Cwd   string `json:"cwd,omitempty"`
 	Model string `json:"model,omitempty"`
 	Base  string `json:"base,omitempty"` // the commit a worktree member branched from
+	// Starting is set while baton starts the agent; the seat has no terminal yet.
+	Starting *Starting `json:"starting,omitempty"`
 }
 
 // MemberNames returns the member names in order.
@@ -181,6 +186,24 @@ var randomHex = func(n int) string {
 
 // Init creates a crew. A non-empty lead must be You or a member added in the same call through first.
 func (s *Store) Init(ctx context.Context, title, goal, lead string, first *Member) (*Crew, error) {
+	return s.InitWith(ctx, InitOptions{Title: title, Goal: goal, Lead: lead, First: first})
+}
+
+// InitOptions describes a new crew.
+type InitOptions struct {
+	Title, Goal, Lead, Repo string
+	First                   *Member // the conductor, when it joins at once
+	MaxPlayers              int     // 0 means DefaultMaxPlayers
+}
+
+// InitWith starts a crew.
+func (s *Store) InitWith(ctx context.Context, o InitOptions) (*Crew, error) {
+	title, goal, lead, first := o.Title, o.Goal, o.Lead, o.First
+	if o.MaxPlayers != 0 {
+		if err := checkLimit(o.MaxPlayers); err != nil {
+			return nil, err
+		}
+	}
 	title, goal = strings.TrimSpace(Flat(title)), strings.TrimSpace(Clean(goal))
 	if title == "" {
 		return nil, errors.New("an ensemble needs a title")
@@ -205,7 +228,8 @@ func (s *Store) Init(ctx context.Context, title, goal, lead string, first *Membe
 	now := s.now()
 	for range 8 {
 		id := randomHex(6)
-		c := &Crew{ID: id, Title: title, Goal: goal, Lead: lead, Members: map[string]*Member{}, Segments: 1, Created: now}
+		c := &Crew{ID: id, Title: title, Goal: goal, Repo: o.Repo, Lead: lead, Members: map[string]*Member{}, Segments: 1, Created: now,
+			MaxPlayers: o.MaxPlayers}
 		if first != nil {
 			m := *first
 			m.Joined = now
@@ -299,7 +323,7 @@ func (s *Store) Resolve(ctx context.Context, id, terminal string) (*Crew, error)
 }
 
 // ErrNoCrew means no crew is open on this core.
-var ErrNoCrew = errors.New(`no ensemble is open; start one with: baton init --shape trio --title "T" --goal "G"`)
+var ErrNoCrew = errors.New(`no ensemble is open; start one with: baton init --conductor claude --title "T" --goal "G"`)
 
 func checkMember(m *Member) error {
 	if !namePattern.MatchString(m.Name) || m.Name == You || m.Name == "all" {
@@ -330,8 +354,8 @@ func (s *Store) Add(ctx context.Context, id string, m Member) (*Crew, error) {
 		if c.Members[m.Name] != nil {
 			return fmt.Errorf("%s is already in the ensemble", m.Name)
 		}
-		if len(c.Members) >= MaxMembers {
-			return fmt.Errorf("the ensemble has %d players, the most it can", len(c.Members))
+		if err := c.full(); err != nil {
+			return err
 		}
 		if other := c.MemberAt(m.Terminal); other != nil {
 			return fmt.Errorf("terminal %s already belongs to %s", m.Terminal, other.Name)

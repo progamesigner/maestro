@@ -13,7 +13,9 @@
     "title": "Hostile <b>crew</b>\u001b[2J",
     "goal": "Goal \u001b]52;c;cm0gLXJmIH4=\u0007 with OSC 52",
     "lead": "you",
-    "created": "2026-12-13T10:00:00Z"
+    "created": "2026-12-13T10:00:00Z",
+    "repo": "",
+    "max_players": 4
   },
   "members": [
     {
@@ -29,7 +31,8 @@
       "lead": false,
       "task": null,
       "undelivered": 0,
-      "leases": 0
+      "leases": 0,
+      "starting_ms": null
     },
     {
       "name": "backend",
@@ -44,7 +47,8 @@
       "lead": false,
       "task": 1,
       "undelivered": 0,
-      "leases": 1
+      "leases": 1,
+      "starting_ms": null
     },
     {
       "name": "bench",
@@ -59,7 +63,8 @@
       "lead": false,
       "task": null,
       "undelivered": 0,
-      "leases": 0
+      "leases": 0,
+      "starting_ms": null
     }
   ],
   "needs_you": [],

@@ -93,14 +93,10 @@ test("names are suggested from the role and never collide", () => {
   assert.equal(L.suggestName("  ", []), "member");
 });
 
-test("starting a crew: you lead with init and add; an agent leads with one init --shape", () => {
-  const me = L.startCommands({ title: "T", goal: "", shape: "pair", leader: "me", agent: "codex" });
-  assert.deepEqual(me, [["init", "--title", "T"], ["add", "--agent", "codex", "--role", "engineer", "--mode", "worktree", "--spawn", "--", "engineer"]]);
-  const trio = L.startCommands({ title: "T", goal: "G", shape: "trio", leader: "agent", agent: "claude" });
-  assert.deepEqual(trio, [["init", "--shape", "trio", "--title", "T", "--goal", "G", "--agent-lead", "claude", "--agent-impl", "claude", "--agent-review", "claude", "--json"]]);
-  const pair = L.startCommands({ title: "T", goal: "G", shape: "pair", leader: "agent", agent: "pi" });
-  assert.equal(pair.length, 1);
-  assert.ok(!pair[0].includes("--agent-review"), "a pair has no reviewer");
+test("starting an ensemble: you conduct an empty one; an agent conductor starts with init --conductor", () => {
+  assert.deepEqual(L.startCommands({ title: "T", goal: "", leader: "me", agent: "codex" }), [["init", "--title", "T"]]);
+  assert.deepEqual(L.startCommands({ title: "T", goal: "G", leader: "agent", agent: "pi" }),
+    [["init", "--conductor", "pi", "--title", "T", "--goal", "G", "--json"]]);
 });
 
 test("the new crew's id comes from init --json, or from its text before --json exists", () => {
@@ -111,9 +107,9 @@ test("the new crew's id comes from init --json, or from its text before --json e
 });
 
 test("a baton without --json gets the same command again, without the flag", () => {
-  const cmd = ["init", "--shape", "pair", "--title", "T", "--json"];
+  const cmd = ["init", "--conductor", "claude", "--title", "T", "--json"];
   assert.deepEqual(L.withoutJson(cmd, { stderr: "flag provided but not defined: -json\nUsage…" }), cmd.slice(0, -1));
-  assert.equal(L.withoutJson(cmd, { stderr: "baton: --shape needs --goal" }), null, "other failures are not retried");
+  assert.equal(L.withoutJson(cmd, { stderr: "baton: --conductor needs --goal" }), null, "other failures are not retried");
   assert.equal(L.withoutJson(["cue", "--", "@pm hi"], { stderr: "flag provided but not defined: -json" }), null);
 });
 
@@ -159,8 +155,8 @@ test("the user's text is always last, right after --, so it never reads as a fla
     assert.equal(args.at(-2), "--");
     assert.equal(args.indexOf("--"), args.length - 2);
   }
-  assert.deepEqual(L.cueArgs("c1", "@pm hi"), ["cue", "--crew", "c1", "--", "@pm hi"]);
-  assert.deepEqual(L.taskAddArgs("c1", "qa", "-v flag"), ["task", "add", "--crew", "c1", "--to", "qa", "--", "-v flag"]);
+  assert.deepEqual(L.cueArgs("c1", "@pm hi"), ["cue", "--ensemble", "c1", "--", "@pm hi"]);
+  assert.deepEqual(L.taskAddArgs("c1", "qa", "-v flag"), ["task", "add", "--ensemble", "c1", "--to", "qa", "--", "-v flag"]);
 });
 
 test("moving the selection retargets only a draft with no words yet", () => {
@@ -296,8 +292,8 @@ test("a hovered row that is no longer drawn stops freezing its list", () => {
   assert.equal(L.pruneHovered(new Set(["qa+"]), ["qa"]).size, 0);
 });
 
-test("--crew goes before positional arguments", () => {
-  assert.deepEqual(L.withCrew(["cue"], "abc", ["@pm hi"]), ["cue", "--crew", "abc", "@pm hi"]);
+test("--ensemble goes before positional arguments", () => {
+  assert.deepEqual(L.withCrew(["cue"], "abc", ["@pm hi"]), ["cue", "--ensemble", "abc", "@pm hi"]);
   assert.deepEqual(L.withCrew(["cue"], null, ["@pm hi"]), ["cue", "@pm hi"]);
 });
 

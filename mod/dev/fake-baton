@@ -24,9 +24,9 @@ STATE = os.environ.get("FAKE_BATON_STATE") or os.path.join(HERE, ".state")
 SNAP = os.path.join(STATE, "snapshot.json")
 LOG = os.path.join(STATE, "log")
 FAIL = os.path.join(STATE, "fail")
-VALUE_FLAGS = {"--crew", "--posts", "--changed", "--timeout", "--title", "--goal", "--agent", "--role", "--mode",
+VALUE_FLAGS = {"--ensemble", "--crew", "--posts", "--changed", "--timeout", "--title", "--goal", "--agent", "--role", "--mode",
                "--terminal", "--to", "--ttl", "--name", "--cwd", "--on", "--model", "--since", "--note",
-               "--lines", "--shape", "--agent-lead", "--agent-impl", "--agent-review"}
+               "--lines", "--conductor"}
 STAMP = re.compile(r'"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)"')
 
 
@@ -172,7 +172,7 @@ def main(argv):
             print("baton: no crew 9f9f9f", file=sys.stderr)
             return 1
         s = load()
-        want = flags.get("crew")
+        want = flags.get("ensemble") or flags.get("crew")
         if want and s["crew"] and want != s["crew"]["id"]:
             for name in sorted(os.listdir(FIXTURES)):
                 if json.loads(fixture_text(name[:-5])).get("crew", {}) and json.loads(fixture_text(name[:-5]))["crew"]["id"] == want:
@@ -224,30 +224,25 @@ def main(argv):
         return 2
     if cmd == "init":
         cid = os.urandom(3).hex()
-        s.update(crew={"id": cid, "title": flags.get("title", "Crew"), "goal": flags.get("goal", ""), "lead": s["me"], "created": iso(now())},
+        s.update(crew={"id": cid, "title": flags.get("title", "Crew"), "goal": flags.get("goal", ""), "lead": s["me"], "created": iso(now()),
+                       "repo": flags.get("cwd", ""), "max_players": 4},
                  members=[], needs_you=[], posts=[], last_seq=0, tasks=[], leases=[])
         s["crews"] = [{"id": cid, "title": s["crew"]["title"]}] + s["crews"]
-        shape = flags.get("shape")
-        if shape:
+        conductor = flags.get("conductor")
+        if conductor:
             if not flags.get("goal"):
-                print("baton: --shape needs --goal; the lead's first post carries it", file=sys.stderr)
+                print("baton: --conductor needs --goal (the conductor's first post carries it)", file=sys.stderr)
                 return 1
-            plan = [("lead", "lead", "shared"), ("impl", "implementer", "shared")]
-            if shape == "trio":
-                plan.append(("review", "reviewer", "readonly"))
-            for name, role, mode in plan:
-                s["members"].append({"name": name, "agent": flags.get("agent-" + name, "claude"), "role": role, "mode": mode,
-                                     "terminal": "t9%d" % len(s["members"]), "status": "idle", "kind": "", "msg": "", "progress": None,
-                                     "lead": name == "lead", "task": None, "undelivered": 0, "leases": 0})
-            s["crew"]["lead"] = "lead"
-            cue(s, f"@lead You lead this crew. Goal: {flags['goal']}", say="json" not in flags)  # --json: stdout is one object
+            s["members"].append({"name": "conductor", "agent": conductor, "role": "conductor", "mode": "shared",
+                                 "terminal": "t90", "status": "idle", "kind": "", "msg": "", "progress": None,
+                                 "lead": True, "task": None, "undelivered": 0, "leases": 0, "starting_ms": None})
+            s["crew"]["lead"] = "conductor"
+            cue(s, f"@conductor You conduct this ensemble. Goal: {flags['goal']}", say="json" not in flags)  # --json: one object
         if "json" in flags:
             ms = [{k: m[k] for k in ("name", "agent", "role", "mode", "terminal")} for m in s["members"]]
             print(json.dumps({"crew": cid, "title": s["crew"]["title"], "lead": s["crew"]["lead"], "members": ms, "courier": "t99"}))
-        elif shape:
-            print(f"Crew {cid} ({s['crew']['title']}) started as a {shape}; lead leads it.")
         else:
-            print(f"Crew {cid} ({s['crew']['title']}) started; you lead it.")
+            print(f"Ensemble {cid} ({s['crew']['title']}) started, conducted by {s['crew']['lead']}.")
     elif s["crew"] is None:
         print("baton: no crew is open; start one with baton init", file=sys.stderr)
         return 1
@@ -312,11 +307,12 @@ def main(argv):
     elif cmd == "add":
         name = pos[0]
         if any(m["name"] == name for m in s["members"]):
-            print(f"baton: {name} is already in the crew", file=sys.stderr)
+            print(f"baton: {name} is already in the ensemble", file=sys.stderr)
             return 1
         s["members"].append({"name": name, "agent": flags.get("agent", "claude"), "role": flags.get("role", name),
                              "mode": flags.get("mode", "shared"), "terminal": "t9%d" % len(s["members"]), "status": "idle",
-                             "kind": "", "msg": "", "progress": None, "lead": False, "task": None, "undelivered": 0, "leases": 0})
+                             "kind": "", "msg": "", "progress": None, "lead": False, "task": None, "undelivered": 0, "leases": 0,
+                             "starting_ms": None})
     elif cmd == "task" and pos and pos[0] == "add":
         tid = max([t["id"] for t in s["tasks"]] + [0]) + 1
         owner = flags.get("to", "")

@@ -75,15 +75,18 @@ func System(getenv func(string) string, stdout, stderr io.Writer, executable str
 const usage = `baton conducts a Maestro ensemble of coding agents in herdr.
 
 Start here:
-  baton init --shape trio --title "Checkout revamp" --goal "Ship the cart behind a flag"
+  baton init --conductor claude --title "Checkout revamp" --goal "Ship the cart behind a flag"
   baton status                 then watch the ensemble; baton log shows the board
 
 Start an ensemble and its players:
-  baton init --title T [--goal G] [--lead-self --name N --agent A] [--no-courier] [--json]
-  baton init --shape pair|trio --title T --goal G [--agent-lead A] [--agent-impl A] [--agent-review A] [--cwd DIR] [--no-hooks] [--json]
+  baton init --conductor A --title T --goal G [--model M] [--name N] [--cwd DIR] [--no-hooks] [--no-courier] [--json]
+                               start agent A to conduct; it adds the other players
+  baton init --title T [--goal G] [--cwd DIR] [--lead-self --name N --agent A] [--no-courier] [--json]
+                               you conduct, or with --lead-self the agent at this terminal
   baton add NAME --agent A [--role R] [--mode shared|worktree|readonly] [--terminal T]
-  baton add NAME --agent A --spawn [--cwd DIR] [--model M] [--no-hooks]   start a new agent
+  baton add NAME --agent A --spawn [--cwd DIR] [--model M] [--no-hooks]   start a new agent, in the ensemble's folder
   baton pass NAME              hand the baton to NAME (or you)
+  baton limit [N]              how many players the ensemble may hold (4 unless you set more)
 
 Talk and read:
   baton cue "@name text"       post to players; @all or @you work too
@@ -302,46 +305,59 @@ func (r *runner) init(args []string) error {
 	fs.SetOutput(r.Stderr)
 	title := fs.String("title", "", "what the ensemble is for")
 	goal := fs.String("goal", "", "the outcome that ends the ensemble")
+	conductor := fs.String("conductor", "", "start this agent to conduct the ensemble (claude, codex, agy, pi…)")
+	model := fs.String("model", "", "with --conductor: the conductor's model")
+	cwd := fs.String("cwd", "", "the folder players work in by default (default: this one)")
+	noHooks := fs.Bool("no-hooks", false, "with --conductor: do not install the lease hooks in the repository")
 	self := fs.Bool("lead-self", false, "join as the conductor, at this terminal")
-	name := fs.String("name", "lead", "your player name with --lead-self")
+	name := fs.String("name", "conductor", "the conductor's player name, with --conductor or --lead-self")
 	agent := fs.String("agent", "", "your agent with --lead-self (claude, codex, agy, pi…)")
-	role := fs.String("role", "lead", "your role with --lead-self")
+	role := fs.String("role", "conductor", "the conductor's role, with --conductor or --lead-self")
 	noCourier := fs.Bool("no-courier", false, "do not start a courier terminal")
 	asJSON := fs.Bool("json", false, "print only one JSON object describing the new ensemble")
-	sh := shapeFlags(fs)
 	if _, err := parse(fs, args); err != nil {
 		return err
 	}
-	out := r.Stdout
-	sh.notes = r.Stdout
+	given := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	out, notes := r.Stdout, r.Stdout
 	if *asJSON {
 		r.Stdout = io.Discard // the JSON object is the only output
-		sh.notes = r.Stderr
+		notes = r.Stderr
 	}
-	if *sh.name != "" {
+	if given["conductor"] {
 		if *self {
-			return errors.New("use either --shape or --lead-self")
+			return errors.New("use either --conductor or --lead-self")
 		}
-		var selfOnly []string
-		fs.Visit(func(f *flag.Flag) {
-			if f.Name == "agent" || f.Name == "name" || f.Name == "role" {
-				selfOnly = append(selfOnly, "--"+f.Name)
-			}
-		})
-		if len(selfOnly) > 0 {
-			return fmt.Errorf("%s go with --lead-self; with --shape use --agent-lead, --agent-impl and --agent-review", strings.Join(selfOnly, ", "))
+		if given["agent"] {
+			return errors.New("--agent goes with --lead-self; --conductor names the agent to start")
 		}
-		done, err := r.initShape(*title, *goal, sh, *noCourier)
+		done, err := r.initConductor(*title, *goal, conductorOpts{agent: *conductor, model: *model, name: *name, role: *role,
+			cwd: *cwd, noHooks: *noHooks, noCourier: *noCourier, notes: notes})
 		if *asJSON && done.id != "" {
-			// Agents run, so stdout names the crew even when a later step failed.
+			// An agent runs, so stdout names the ensemble even when a later step failed.
 			if perr := printInit(out, done); err == nil {
 				err = perr
 			}
 		}
 		return err
 	}
-	if sh.given() {
-		return errors.New("--agent-lead, --agent-impl, --agent-review and --cwd need --shape")
+	if given["model"] || given["no-hooks"] {
+		return errors.New("--model and --no-hooks need --conductor")
+	}
+	if !*self && (given["name"] || given["role"] || given["agent"]) {
+		return errors.New("--name, --role and --agent need --conductor or --lead-self")
+	}
+	repo, err := r.abs(*cwd)
+	if given["cwd"] {
+		if err != nil {
+			return err
+		}
+		if info, err := os.Stat(repo); err != nil || !info.IsDir() {
+			return fmt.Errorf("--cwd %s is not a folder here", repo)
+		}
+	} else if err != nil {
+		repo = "" // add --spawn then uses its own folder
 	}
 	lead := crew.You
 	var first *crew.Member
@@ -353,7 +369,7 @@ func (r *runner) init(args []string) error {
 		first = &crew.Member{Name: *name, Agent: *agent, Role: *role, Terminal: t}
 		lead = *name
 	}
-	c, err := r.st.Init(r.ctx, *title, *goal, lead, first)
+	c, err := r.st.InitWith(r.ctx, crew.InitOptions{Title: *title, Goal: *goal, Lead: lead, Repo: repo, First: first})
 	if err != nil {
 		return err
 	}
@@ -370,7 +386,7 @@ func (r *runner) init(args []string) error {
 	if !*noCourier {
 		done.courier = r.launchCourier(c.ID)
 	}
-	fmt.Fprintf(r.Stdout, "Add players with: baton add NAME --agent claude --terminal t7\n")
+	fmt.Fprintf(r.Stdout, "Add players with: baton add NAME --agent claude --spawn\n")
 	if *asJSON {
 		return printInit(out, done)
 	}
@@ -413,7 +429,7 @@ func (r *runner) add(args []string) error {
 	mode := fs.String("mode", crew.Shared, "shared, worktree or readonly")
 	terminal := fs.String("terminal", "", "the herdr terminal the player runs in, on this machine (t7)")
 	spawn := fs.Bool("spawn", false, "start the agent in a new terminal")
-	cwd := fs.String("cwd", "", "with --spawn: the folder to work in (default: this one)")
+	cwd := fs.String("cwd", "", "with --spawn: the folder to work in (default: the ensemble's, else this one)")
 	model := fs.String("model", "", "with --spawn: the agent's model")
 	noHooks := fs.Bool("no-hooks", false, "with --spawn: do not install the lease hooks for a shared player")
 	pos, err := parse(fs, args)
@@ -434,7 +450,11 @@ func (r *runner) add(args []string) error {
 		if *terminal != "" {
 			return errors.New("use either --terminal or --spawn")
 		}
-		_, err := r.spawn(c, crew.Member{Name: pos[0], Agent: *agent, Role: *role, Mode: *mode, Model: *model}, *cwd, !*noHooks)
+		dir := *cwd
+		if dir == "" {
+			dir = c.Repo // empty for an ensemble started before baton kept it: this folder
+		}
+		_, err := r.spawn(c, crew.Member{Name: pos[0], Agent: *agent, Role: *role, Mode: *mode, Model: *model}, dir, !*noHooks)
 		return err
 	}
 	if *cwd != "" || *model != "" || *noHooks {

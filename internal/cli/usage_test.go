@@ -8,7 +8,7 @@ import (
 func TestHelpListsEveryCommandAndStartsWithAnExample(t *testing.T) {
 	h := newHarness(t)
 	out := h.ok("help")
-	if !strings.Contains(out, "Start here:\n  baton init --shape trio --title") {
+	if !strings.Contains(out, "Start here:\n  baton init --conductor claude --title") {
 		t.Fatalf("help does not start with an example:\n%s", out)
 	}
 	for name := range commands {
@@ -16,7 +16,7 @@ func TestHelpListsEveryCommandAndStartsWithAnExample(t *testing.T) {
 			t.Errorf("help does not list baton %s", name)
 		}
 	}
-	if _, errs, code := h.run("status"); code != 1 || !strings.Contains(errs, `baton init --shape trio --title "T" --goal "G"`) {
+	if _, errs, code := h.run("status"); code != 1 || !strings.Contains(errs, `baton init --conductor claude --title "T" --goal "G"`) {
 		t.Fatalf("status with no ensemble: exit %d, %s", code, errs)
 	}
 }
