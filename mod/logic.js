@@ -929,7 +929,7 @@ export function health(players) {
     counts[i]++;
   }
   return ["working", "blocked", "idle", "error"].map((key, i) => ({
-    ...STATUS[key], word: ["playing", "need you", "resting", "exited/error"][i], count: counts[i],
+    ...STATUS[key], color: key === "blocked" ? "amber" : STATUS[key].color, word: ["playing", "need you", "resting", "exited/error"][i], count: counts[i],
   }));
 }
 
@@ -955,4 +955,32 @@ export function noticeGroups(posts) {
 export function splitRecipient(text) {
   const match = /^(@[\w.-]+)\s+/.exec(text);
   return match ? [match[1], text.slice(match[0].length)] : ["", text];
+}
+
+export function freshToMe(posts, seq, me) {
+  return cueFilter(posts.filter(p => p.seq > seq), "me", me).length;
+}
+
+export function overview(s, width) {
+  const columns = taskColumns(s.tasks, s.players).reverse();
+  const counts = columns.map(c => c.items.length);
+  const stale = columns[1].items.filter(item => item.stale).length;
+  const conductor = s.ensemble.conductor;
+  const arc = s.players.filter(m => m.name !== conductor && m.name !== "you");
+  const seats = Object.create(null);
+  const waiting = new Set(s.needs_you.map(n => n.from ?? n.player));
+  for (const m of s.players) {
+    if (m.name === "you") continue;
+    const i = arc.indexOf(m);
+    const u = arc.length < 2 ? 0 : i * 2 / (arc.length - 1) - 1;
+    const owned = s.tasks.filter(k => k.owner === m.name);
+    seats[m.name] = {
+      x: i < 0 ? width / 2 : width / 2 + u * (width / 2 - 38),
+      y: i < 0 ? 163 : 34 + 66 * u * u,
+      share: owned.filter(k => k.state === "done").length / (owned.length || 1),
+      waiting: waiting.has(m.name), gone: m.status === "gone",
+    };
+  }
+  const edges = stageEdges(s, {cap: Infinity}).filter(e => seats[e.from] && seats[e.to]).slice(0, 6);
+  return { seats, edges, counts, stale };
 }

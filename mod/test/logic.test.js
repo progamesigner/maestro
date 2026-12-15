@@ -808,6 +808,7 @@ test("a selected card and its actions always stay on the visible page", () => {
 test("health accounts for every seat and roster chips have one priority", () => {
   const players = ["working","starting","blocked","done","idle","","gone","error"].map(status => ({status}));
   assert.deepEqual(L.health(players).map(g => g.count), [2,1,3,2]);
+  assert.equal(L.health(players)[1].color, "amber");
   const m = { name: "qa", undelivered: 3, task: 4, progress: 34 };
   const s = { tasks: [{ id: 4, title: "Check" }], leases: [{player:"qa", glob:"src/**"}] };
   assert.equal(L.rosterDetail(m,s).line, "#4 Check · 34%");
@@ -828,4 +829,29 @@ test("only consecutive notices fold and notices never answer a question", () => 
 test("only a complete first recipient becomes a removable composer chip", () => {
   assert.deepEqual(L.splitRecipient("@qa @ops test"), ["@qa","@ops test"]);
   assert.deepEqual(L.splitRecipient("@q"), ["","@q"]);
+});
+
+test("Overview counts abandoned claims and each seated player's completed share", () => {
+  const snap = {players: [{name:"qa"}, {name:"pm"}, {name:"ops", status:"gone"}], ensemble:{conductor:"pm"},
+    tasks: [["claimed","ops"], ["claimed","left"], ["claimed","you"], ["done","qa"], ["claimed","qa"], ["open"]]
+      .map(([state,owner]) => ({state,owner})), needs_you:[{player:"qa",type:"blocked"}], posts:[]};
+  const {seats, counts, stale} = L.overview(snap, 400);
+  assert.deepEqual(counts, [1,4,1]);
+  assert.equal(stale, 2);
+  assert.equal(seats.qa.share, .5);
+  assert.equal(seats.qa.waiting, true);
+  assert.equal(seats.pm.share, 0);
+  assert.ok(seats.pm.y > seats.qa.y);
+  assert.equal(seats.you, undefined);
+});
+
+test("Overview omits you before capping arrows and counts only fresh incoming cues", () => {
+  const players = Array.from({length:9}, (_,i) => ({name:"p"+i}));
+  const posts = ["you",...players.slice(1).map(m=>m.name),"you"].map((name,i) =>
+    ({seq:i+1, from:"p0", to:[name], at:new Date().toISOString()}));
+  const snap = {players, ensemble:{conductor:"you"}, posts, tasks:[], needs_you:[]};
+  const {edges} = L.overview(snap, 400);
+  assert.equal(edges.length, 6);
+  assert.ok(edges.every(e => e.to !== "you"));
+  assert.equal(L.freshToMe(posts, 1, "you"), 1);
 });
