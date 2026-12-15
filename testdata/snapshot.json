@@ -177,7 +177,8 @@
       "state": "claimed",
       "note": "",
       "created": "2026-12-13T10:20:00Z",
-      "updated": "2026-12-13T10:20:00Z"
+      "updated": "2026-12-13T10:20:00Z",
+      "quiet_ms": 1797158640000
     },
     {
       "id": 2,
@@ -186,7 +187,8 @@
       "state": "open",
       "note": "",
       "created": "2026-12-13T10:20:00Z",
-      "updated": "2026-12-13T10:20:00Z"
+      "updated": "2026-12-13T10:20:00Z",
+      "quiet_ms": null
     },
     {
       "id": 3,
@@ -195,7 +197,8 @@
       "state": "done",
       "note": "rollout looks safe",
       "created": "2026-12-13T10:20:00Z",
-      "updated": "2026-12-13T10:25:00Z"
+      "updated": "2026-12-13T10:25:00Z",
+      "quiet_ms": null
     },
     {
       "id": 4,
@@ -204,7 +207,8 @@
       "state": "claimed",
       "note": "",
       "created": "2026-12-13T10:25:00Z",
-      "updated": "2026-12-13T10:25:00Z"
+      "updated": "2026-12-13T10:25:00Z",
+      "quiet_ms": 1797158580000
     }
   ],
   "leases": [

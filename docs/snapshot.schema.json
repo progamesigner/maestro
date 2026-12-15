@@ -158,6 +158,17 @@
             "msg": { "type": "string" },
             "since_ms": { "$ref": "#/$defs/sinceMs" }
           }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "player", "task", "since_ms"],
+          "properties": {
+            "type": { "const": "stalled" },
+            "player": { "$ref": "#/$defs/name" },
+            "task": { "type": "integer", "minimum": 1 },
+            "since_ms": { "$ref": "#/$defs/sinceMs" }
+          }
         }
       ]
     },
@@ -194,6 +205,7 @@
         "note": { "type": "string" },
         "created": { "$ref": "#/$defs/time" },
         "updated": { "$ref": "#/$defs/time" },
+        "quiet_ms": { "type": ["integer", "null"], "description": "Snapshot only. Last activity of a claimed task, null otherwise." },
         "op": { "type": "string", "description": "Internal; the panel ignores it." },
         "last_op": { "type": "string", "description": "Internal; the panel ignores it." }
       }

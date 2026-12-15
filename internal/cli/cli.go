@@ -98,7 +98,7 @@ Talk and read:
   baton wait [--since N] [--me] [--timeout 10m]   block until new posts arrive; exit 3 on timeout
 
 Watch and steer players:
-  baton status                 players, their status, task and undelivered posts; the conductor, leases and what needs you
+  baton status                 players, their status, task and undelivered posts; the conductor, leases and what needs you, including stalled tasks
   baton diff NAME [--stat]     what a player changed in its folder
   baton peek NAME [--lines 40] [--json]   a player's recent screen (at most 2000 lines)
   baton kill NAME [--force]    end a player's terminal; it stays in the ensemble

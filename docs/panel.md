@@ -4,12 +4,14 @@ This is the design for the herdr-app mod, and the contract between the panel and
 
 ## What the panel is for
 
-An ensemble runs without you most of the time. The agents post to each other, take leases and finish tasks. You are needed in four situations, and they are not equally urgent:
+An ensemble runs without you most of the time. The agents post to each other, take leases and finish tasks. You are needed in five situations, and they are not equally urgent:
 
 1. **An agent is blocked on you**: a permission prompt, a question or a login. Until you answer, that agent produces nothing, and anyone waiting on it stalls too. Every minute costs the whole ensemble.
 2. **A post is addressed to you** (`@you`): the conductor or a player needs a decision.
 3. **An agent is idle or done with nothing queued**: paid capacity doing nothing. Not urgent, but it adds up.
 4. **Something went wrong**: an agent exited, errored, or a commit was refused over a lease.
+
+5. **A claimed task has stalled**. Check in with the owner or reassign the work.
 
 Everything else, such as who is working on what and what was said, is for awareness. You look at it when you choose to, not when it changes.
 
@@ -17,7 +19,7 @@ So the scarce resource is your attention, and the panel spends it in this order.
 
 Three rules follow:
 
-- **What needs you comes first and is sorted by cost**: blocked, then posts to you, then idle, then errors. Each item carries the one action that resolves it.
+- **What needs you comes first and is sorted by cost**: blocked, then posts to you, then idle, errors, then stalled tasks. Each item carries the one action that resolves it.
 - **Every action is one step from where you look.** Selecting a player pre-fills the composer with `@name`. Jumping to a blocked agent's terminal is one click or Enter. You never type an ensemble id or a player's terminal address.
 - **Nothing moves under your cursor.** New posts append at the bottom of the board and do not scroll it while you are reading older ones; the "Needs you" list changes in place without reordering the item you are hovering.
 
@@ -48,6 +50,20 @@ resolves outstanding questions from that player like any other reply.
 Questions carry `options` and an optional one-based `recommend` in posts and
 Needs you. Answer posts carry `answers` (the question number) and `choice`.
 Cues marks the chosen option when both posts are loaded.
+
+## Stalled tasks
+
+For each claimed task, `quiet_ms` records the most recent task update, owner
+post or change to the owner’s status, message or progress in Unix milliseconds.
+Other tasks have `quiet_ms: null`. After 30 quiet minutes, Needs you lists the
+task if the owner is working, idle or done and has no error or blocked item.
+The entry carries `type: "stalled"`, `player`, `task` and the time it crossed
+the threshold in `since_ms`. The quiet duration starts at the last activity.
+
+Press Enter to draft a status request. Review it before sending. In Focus,
+check the terminal and last cue, press `g` to reassign or `j` to skip.
+Tasks puts stalled work first in In progress with an amber border.
+Overview counts stalled tasks and lists new stalls since the last visit.
 
 ## Sidebar
 

@@ -81,6 +81,7 @@ export function size(bytes) {
 }
 
 export function needKey(n) {
+  if (n.type === "stalled") return `stalled:${n.task}`;
   return n.type === "post" ? `post:${n.seq}` : `${n.type}:${n.player}`;
 }
 
@@ -93,6 +94,8 @@ export function nextOpenTask(tasks) {
 export function needAction(n, players, tasks = []) {
   const m = players.find((x) => x.name === n.player);
   switch (n.type) {
+    case "stalled":
+      return { act:"ask", hint:"⏎", label:`Ask ${n.player}` };
     case "blocked":
       return { act: "open", hint: "⏎", label: "Open terminal" };
     case "post":
@@ -137,8 +140,14 @@ export function replyArgs(ensemble, from, draft) {
   return body ? cueArgs(ensemble, `@${from} ${body}`) : null;
 }
 
+export const statusDraft = n => `@${n.player} status on #${n.task}?`;
+
 export function needText(n, now = Date.now(), tasks = []) {
   switch (n.type) {
+    case "stalled": {
+      const task = tasks.find(k => k.id === n.task);
+      return `#${n.task} ${task?.title ?? ""} has been quiet ${ago(task?.quiet_ms, now)} (${n.player})`;
+    }
     case "blocked": {
       const what = [n.kind && n.kind !== "permission" ? n.kind : "", n.msg].filter(Boolean).join(": ");
       return n.kind === "permission" ? `${n.player} wants permission${what ? `: ${what}` : ""}` : `${n.player} needs you${what ? `: ${what}` : ""}`;
@@ -496,7 +505,7 @@ export function validateSnapshot(s) {
   if (s.ensemble.conductor === "you" || s.ensemble.conductor === s.me) {
     if (conductor.length) bad.push(`${conductor.join(", ")} marked conductor, but ${s.ensemble.conductor} leads`);
   } else if (!(conductor.length === 1 && conductor[0] === s.ensemble.conductor)) bad.push(`conductor ${s.ensemble.conductor} not marked`);
-  const rank = { blocked: 0, post: 1, idle: 2, error: 3 };
+  const rank = { blocked: 0, post: 1, idle: 2, error: 3, stalled: 4 };
   let last = -1;
   for (const n of s.needs_you) {
     if (!(n.type in rank)) bad.push(`need type ${n.type}`);
@@ -566,9 +575,14 @@ export function viewKey(hub, ensemble) {
 }
 
 // What a later visit compares against: two views, not the events between them.
+export function stalledTasks(snap) {
+  return (snap.needs_you ?? []).filter(n => n.type === "stalled");
+}
+
 export function viewOf(snap) {
   return {
     seq: snap.last_seq ?? 0,
+    stalled: Object.fromEntries(stalledTasks(snap).map(n => [n.task, n.since_ms])),
     tasks: Object.fromEntries((snap.tasks ?? []).map((t) => [t.id, t.state])),
     leases: (snap.leases ?? []).map((l) => `${l.player} ${l.glob}`),
     players: Object.fromEntries((snap.players ?? []).map((m) => [m.name, m.status])),
@@ -581,6 +595,8 @@ export function changesSince(seen, snap) {
   const lease = (k, verb) => { const i = k.indexOf(" "); return `${k.slice(0, i)} ${verb} ${k.slice(i + 1)}`; };
   const was = seen.players ?? {};
   return {
+    stalled: (snap.tasks ?? []).filter(k => now.stalled[k.id] != null && seen.stalled?.[k.id] !== now.stalled[k.id])
+      .map(k => `#${k.id} ${k.title}`),
     cues: Math.max(0, now.seq - (seen.seq ?? 0)),
     done: (snap.tasks ?? []).filter((t) => t.state === "done" && seen.tasks?.[t.id] !== "done").map((t) => `#${t.id} ${t.title}`),
     held: now.leases.filter((k) => !(seen.leases ?? []).includes(k)).map((k) => lease(k, "holds")),
@@ -592,7 +608,7 @@ export function changesSince(seen, snap) {
 }
 
 export function changeCount(c) {
-  return c ? c.cues + c.done.length + c.held.length + c.freed.length + c.exited.length + c.joined.length + c.left.length : 0;
+  return c ? c.cues + c.stalled.length + c.done.length + c.held.length + c.freed.length + c.exited.length + c.joined.length + c.left.length : 0;
 }
 
 // The tab that holds the full view: layout blocks and overlays are not panes, so a pane is a tab.
@@ -670,7 +686,8 @@ export function screenLines(rows) {
 }
 
 // The Tasks tab's columns. A claimed task whose owner exited or left says so, since nobody works on it.
-export function taskColumns(tasks, players) {
+export function taskColumns(tasks, players, needs = []) {
+  const stalled = new Set(stalledTasks({needs_you:needs}).map(n => n.task));
   const cols = [["open", "Open"], ["claimed", "In progress"], ["done", "Done"]].map(([key, label]) => ({ key, label, items: [] }));
   for (const task of tasks) {
     const col = cols.find((c) => c.key === task.state);
@@ -681,8 +698,9 @@ export function taskColumns(tasks, players) {
       if (!m) stale = `${task.owner} left the ensemble`;
       else if (m.status === "gone") stale = `${task.owner} exited`;
     }
-    col.items.push({ task, status: m?.status ?? null, stale });
+    col.items.push({ task, status: m?.status ?? null, stale, stalled: stalled.has(task.id) });
   }
+  cols[1].items.sort((a,b) => Number(b.stalled) - Number(a.stalled));
   return cols;
 }
 
@@ -997,8 +1015,8 @@ export function focusDetails(n, tasks, posts) {
   const phrase = {blocked: n.kind === "permission" ? "asks permission" : "needs you",
     post: "asks you", idle: "is resting", error: n.msg === "exited" ? "exited" : "stopped with an error"};
   return {
-    name, headline: name + " " + phrase[n.type],
-    task: tasks.find(k => k.owner === name && k.state === "claimed"),
+    name, headline: n.type === "stalled" ? needText(n, Date.now(), tasks) : name + " " + phrase[n.type],
+    task: tasks.find(k => n.type === "stalled" ? k.id === n.task : k.owner === name && k.state === "claimed"),
     open: tasks.filter(k => k.state === "open").sort((a,b) => a.id - b.id).slice(0,2),
     last: posts.findLast(p => p.from === name || p.to?.includes(name)),
     post: n.type === "post" ? posts.find(p => p.seq === n.seq) : null,

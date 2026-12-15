@@ -39,6 +39,9 @@ For a decision, a player can offer choices with
 `baton cue --option "Use a flag" --option "Wait" --recommend 1 -- @you Ship?`.
 Press the option number in Focus or run `baton answer 10 1` for post #10.
 
+After 30 minutes without activity, a claimed task appears in Needs you
+and `baton status`. Ask for an update or give the task to another player.
+
 Once you've saved the work, run `baton close --cleanup --stop`. It asks
 before stopping agents it started and prints any worktree cleanup commands.
 

@@ -63,6 +63,9 @@ func needLine(n ensemble.Need, now time.Time) string {
 		return strings.TrimSpace(fmt.Sprintf("! %s is waiting for you: %s %s", n.Player, n.Kind, n.Msg)) + waited(n, now, " (%s)")
 	case ensemble.NeedPost:
 		return fmt.Sprintf("@ #%d from %s%s: %s", n.Seq, n.From, waited(n, now, " (%s ago)"), n.Text)
+	case ensemble.NeedStalled:
+		n.SinceMS -= ensemble.StalledAfter.Milliseconds()
+		return fmt.Sprintf("#%d stalled (%s)", n.Task, n.Player) + waited(n, now, " · quiet %s")
 	case ensemble.NeedIdle:
 		if w := waited(n, now, " for %s"); w != "" {
 			return fmt.Sprintf("○ %s has been idle%s", n.Player, w)

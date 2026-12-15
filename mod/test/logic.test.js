@@ -428,7 +428,7 @@ test("a view remembers cues, tasks, leases and players to compare with the next 
     players: [{ name: "eng", status: "working" }, { name: "qa", status: "idle" }],
   };
   const seen = L.viewOf(snap);
-  assert.deepEqual(seen, { seq: 6, tasks: { 1: "claimed", 2: "open" }, leases: ["eng src/**"], players: { eng: "working", qa: "idle" } });
+  assert.deepEqual(seen, { stalled:{}, seq: 6, tasks: { 1: "claimed", 2: "open" }, leases: ["eng src/**"], players: { eng: "working", qa: "idle" } });
   const now = {
     last_seq: 9,
     tasks: [{ id: 1, state: "done", title: "Cart" }, { id: 2, state: "open", title: "Docs" }, { id: 3, state: "done", title: "New" }],
@@ -437,6 +437,7 @@ test("a view remembers cues, tasks, leases and players to compare with the next 
   };
   assert.deepEqual(L.changesSince(seen, now), {
     cues: 3,
+    stalled: [],
     done: ["#1 Cart", "#3 New"],
     held: ["qa holds docs/**"],
     freed: ["eng let go of src/**"],
@@ -941,4 +942,17 @@ test("choices show recommendations and mark the answer for this question", () =>
   const p = {seq:4,options:["a","b"],recommend:2};
   assert.deepEqual(L.choiceLines(p, new Map([[4,1],[5,2]])), ["✓ 1  a", "2  b · Recommended"]);
   assert.deepEqual(L.choiceLines({},new Map()), []);
+});
+
+test("stalled tasks use actual quiet time and go first only while stalled", () => {
+  const now = Date.now(), n = {type:"stalled",task:4,player:"qa",since_ms:now-12*60000};
+  const tasks = [2,4].map(id => ({id,title:"Test the cart",owner:"qa",state:"claimed",quiet_ms:now-42*60000}));
+  const snap = {tasks,players:[{name:"qa",status:"working"}],needs_you:[n]};
+  assert.equal(L.needText(n,now,tasks),"#4 Test the cart has been quiet 42m (qa)");
+  assert.equal(L.needKey(n),"stalled:4");
+  assert.equal(L.taskColumns(tasks,snap.players,[n])[1].items[0].task.id,4);
+  assert.equal(L.focusDetails(n,tasks,[]).task.id,4);
+  const changes = L.changesSince(L.viewOf({...snap,needs_you:[]}),snap);
+  assert.deepEqual(changes.stalled,["#4 Test the cart"]);
+  assert.deepEqual(L.changesSince(L.viewOf(snap),snap).stalled,[]);
 });

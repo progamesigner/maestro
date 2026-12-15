@@ -63,6 +63,10 @@ Agents started with `--spawn` get a first message that tells them how to work in
 
 `baton init --json` prints one JSON object on stdout: `{ensemble, title, conductor, players, courier}`. Warnings go to stderr, such as a courier that did not start or a terminal that could not be labeled, so read stderr as well. If a step fails after the agents are running, the JSON is still printed and the exit code is non-zero.
 
+`baton status` lists stalled tasks and their quiet time. A task stalls after
+30 minutes without a change to the task, a status update or a post from its
+owner. Blocked players and errors already appear separately.
+
 ## Exit codes
 
 | Code | Meaning |

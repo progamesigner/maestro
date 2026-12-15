@@ -78,11 +78,11 @@ func TestSnapshotNeedsYou(t *testing.T) {
 			core.Report("t2", hc.AgentStatus{State: "done"}, t0)
 			ck.t = t0.Add(6 * time.Minute)
 		}, "idle:engineer"},
-		{"idle with a claimed task is fine", func(s *Store, core *hctest.Core, c *Ensemble, ck *clock) {
+		{"idle with an old claim is stalled", func(s *Store, core *hctest.Core, c *Ensemble, ck *clock) {
 			core.Report("t2", idle, t0)
 			s.AddTask(ctx, c.ID, "pm", "cart", "engineer")
 			ck.t = t0.Add(time.Hour)
-		}, ""},
+		}, "stalled:engineer"},
 		{"idle with undelivered posts is fine", func(s *Store, core *hctest.Core, c *Ensemble, ck *clock) {
 			core.Report("t2", idle, t0)
 			s.Post(ctx, c, "pm", "@engineer the cart")
@@ -437,5 +437,64 @@ func TestSnapshotLeaseWithoutStoredStart(t *testing.T) {
 	raw, err := json.Marshal(snap.Leases[0])
 	if err != nil || !bytes.Contains(raw, []byte(`"since":"0001-01-01T00:00:00Z"`)) || !bytes.Contains(raw, []byte(expires)) {
 		t.Fatalf("legacy lease = %s, %v", raw, err)
+	}
+}
+
+func TestStalledTaskActivity(t *testing.T) {
+	s, core, c, clock := snapshotEnsemble(t)
+	ctx := t.Context()
+	if _, err := s.AddTask(ctx, c.ID, "pm", "Cart", "engineer"); err != nil {
+		t.Fatal(err)
+	}
+	s.AddTask(ctx, c.ID, "pm", "Open", "")
+	check := func(at, quiet time.Duration, stalled bool) {
+		t.Helper()
+		clock.t = t0.Add(at)
+		snap, err := s.Snapshot(ctx, core, SnapshotOptions{Ensemble: c.ID, Posts: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(snap)
+		var data struct {
+			Tasks []map[string]json.RawMessage
+			Needs []struct {
+				Type, Player string
+				Task         int
+				Since        int64 `json:"since_ms"`
+			} `json:"needs_you"`
+		}
+		if err := json.Unmarshal(raw, &data); err != nil {
+			t.Fatal(err)
+		}
+		if string(data.Tasks[0]["quiet_ms"]) != fmt.Sprint(t0.Add(quiet).UnixMilli()) || string(data.Tasks[1]["quiet_ms"]) != "null" {
+			t.Fatalf("quiet times: %s", raw)
+		}
+		found := false
+		for _, n := range data.Needs {
+			if n.Type == "stalled" {
+				found = true
+				if n.Task != 1 || n.Player != "engineer" || n.Since != t0.Add(quiet+30*time.Minute).UnixMilli() {
+					t.Fatalf("%+v", n)
+				}
+			}
+		}
+		if found != stalled {
+			t.Fatalf("at %s: %+v", at, data.Needs)
+		}
+	}
+	check(30*time.Minute-time.Millisecond, 0, false)
+	check(30*time.Minute, 0, true)
+	progress := 40
+	core.Report("t2", hc.AgentStatus{State: "working", Progress: &progress}, clock.t)
+	check(59*time.Minute, 30*time.Minute, false)
+	if _, err := s.Post(ctx, c, "engineer", "@pm progress"); err != nil {
+		t.Fatal(err)
+	}
+	s.Post(ctx, c, You, "@all checking")
+	check(60*time.Minute, 59*time.Minute, false)
+	check(89*time.Minute, 59*time.Minute, true)
+	for _, status := range []string{"done", "idle", "blocked", "error"} {
+		core.Report("t2", hc.AgentStatus{State: status}, t0.Add(90*time.Minute))
+		check(120*time.Minute, 90*time.Minute, status == "done" || status == "idle")
 	}
 }

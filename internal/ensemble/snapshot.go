@@ -15,6 +15,12 @@ import (
 
 // IdleAfter is how long a player may sit idle or done with nothing to do before it needs you.
 const IdleAfter = 5 * time.Minute
+const StalledAfter = 30 * time.Minute
+
+type TaskView struct {
+	Task
+	QuietMS *int64 `json:"quiet_ms"`
+}
 
 // NeedsLookback is how many posts back a snapshot looks for undelivered posts and posts to you.
 const NeedsLookback = 1000
@@ -33,7 +39,7 @@ type Snapshot struct {
 	NeedsYou  []Need        `json:"needs_you"`
 	Posts     []PostView    `json:"posts"`
 	LastSeq   int           `json:"last_seq"`
-	Tasks     []Task        `json:"tasks"`
+	Tasks     []TaskView    `json:"tasks"`
 	Leases    []Lease       `json:"leases"`
 }
 
@@ -93,10 +99,12 @@ const (
 	NeedPost    = "post"
 	NeedIdle    = "idle"
 	NeedError   = "error"
+	NeedStalled = "stalled"
 )
 
 // Need is one item under "Needs you". Which fields it carries depends on Type; every type carries SinceMS.
 type Need struct {
+	Task int
 	Options
 	Type    string
 	Player  string
@@ -136,6 +144,13 @@ func (n Need) MarshalJSON() ([]byte, error) {
 			Since   time.Time `json:"since"`
 			SinceMS int64     `json:"since_ms"`
 		}{n.Type, n.Player, n.Since, n.SinceMS})
+	case NeedStalled:
+		return json.Marshal(struct {
+			Type    string `json:"type"`
+			Player  string `json:"player"`
+			Task    int    `json:"task"`
+			SinceMS int64  `json:"since_ms"`
+		}{n.Type, n.Player, n.Task, n.SinceMS})
 	case NeedError:
 		return json.Marshal(struct {
 			Type    string `json:"type"`
@@ -160,7 +175,7 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 	if o.Posts <= 0 {
 		o.Posts = DefaultSnapshotPosts
 	}
-	snap := &Snapshot{V: 2, Me: You, Ensembles: []EnsembleRef{}, Players: []PlayerView{}, NeedsYou: []Need{}, Posts: []PostView{}, Tasks: []Task{}, Leases: []Lease{}}
+	snap := &Snapshot{V: 2, Me: You, Ensembles: []EnsembleRef{}, Players: []PlayerView{}, NeedsYou: []Need{}, Posts: []PostView{}, Tasks: []TaskView{}, Leases: []Lease{}}
 	c, err := s.PanelEnsemble(ctx, o.Ensemble, o.Terminal)
 	if err != nil {
 		return nil, err
@@ -200,7 +215,8 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 	if err != nil {
 		return nil, err
 	}
-	posts, err := s.snapshotPosts(ctx, c, cur.At, o.Posts)
+	activity := map[string]int64{}
+	posts, err := s.snapshotPosts(ctx, c, cur.At, o.Posts, activity)
 	if err != nil {
 		return nil, err
 	}
@@ -210,7 +226,7 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 	if live != nil {
 		snap.Leases = live
 	}
-	snap.Tasks = append(snap.Tasks, c.Tasks...)
+	running := map[string]bool{}
 
 	snap.Players = make([]PlayerView, 0, len(c.Players))
 	var blocked, idle, broken []Need
@@ -254,6 +270,8 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 		}
 		snap.Players = append(snap.Players, v)
 
+		activity[name] = max(activity[name], sinceMS)
+		running[name] = v.Status == "working" || v.Status == "idle" || v.Status == "done"
 		switch v.Status {
 		case "blocked":
 			blocked = append(blocked, Need{Type: NeedBlocked, Player: name, Kind: v.Kind, Msg: v.Msg, SinceMS: sinceMS})
@@ -305,6 +323,21 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 		snap.NeedsYou = append(snap.NeedsYou, group...)
 	}
 
+	for _, n := range broken {
+		delete(running, n.Player)
+	}
+	for _, task := range c.Tasks {
+		view := TaskView{Task: task}
+		if task.State == Claimed {
+			quiet := max(task.Updated.UnixMilli(), activity[task.Owner])
+			view.QuietMS = &quiet
+			since := quiet + StalledAfter.Milliseconds()
+			if running[task.Owner] && now.UnixMilli() >= since {
+				snap.NeedsYou = append(snap.NeedsYou, Need{Type: NeedStalled, Player: task.Owner, Task: task.ID, SinceMS: since})
+			}
+		}
+		snap.Tasks = append(snap.Tasks, view)
+	}
 	if len(posts) > 0 {
 		snap.LastSeq = posts[len(posts)-1].Seq
 	}
@@ -322,17 +355,36 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 // snapshotPosts reads the log back from the newest post, oldest first in the result, only as far as the snapshot
 // needs: the shown posts, every player's undelivered posts and the posts to you back to your last post to @all,
 // but no more than max(shown, NeedsLookback).
-func (s *Store) snapshotPosts(ctx context.Context, c *Ensemble, cur map[string]int, shown int) ([]Post, error) {
+func (s *Store) snapshotPosts(ctx context.Context, c *Ensemble, cur map[string]int, shown int, activity map[string]int64) ([]Post, error) {
+	pending := map[string]bool{}
+	var oldest time.Time
+	for _, task := range c.Tasks {
+		if task.State == Claimed {
+			pending[task.Owner] = true
+			if oldest.IsZero() || task.Updated.Before(oldest) {
+				oldest = task.Updated
+			}
+		}
+	}
 	floor := c.oldestCursor(cur)
 	limit := max(shown, NeedsLookback)
 	posts := make([]Post, 0, min(shown, SegmentMaxPosts))
 	// Only your post to @all answers every older post to you: a removed player's question has no one else
 	// to prove it answered, so short of one the snapshot reads back the whole NeedsLookback.
 	all := false
+	collecting := true
 	err := s.backward(ctx, c, 0, func(p Post) bool {
-		posts = append(posts, p)
-		all = all || (p.From == You && !p.Notice && slices.Contains(p.To, "all"))
-		return len(posts) < limit && (len(posts) < shown || (floor >= 0 && p.Seq > floor+1) || !all)
+		// Keep looking for owner activity past the visible window without retaining older posts.
+		if pending[p.From] {
+			activity[p.From] = p.At.UnixMilli()
+			delete(pending, p.From)
+		}
+		if collecting {
+			posts = append(posts, p)
+			all = all || (p.From == You && !p.Notice && slices.Contains(p.To, "all"))
+			collecting = len(posts) < limit && (len(posts) < shown || (floor >= 0 && p.Seq > floor+1) || !all)
+		}
+		return collecting || (len(pending) > 0 && p.At.After(oldest))
 	})
 	slices.Reverse(posts)
 	return posts, err

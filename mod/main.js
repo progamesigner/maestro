@@ -561,7 +561,11 @@ export default class MaestroPanel extends View {
 
   doNeed(n, cx) {
     const a = L.needAction(n, this.snap.players, this.snap.tasks);
-    if (a.act === "open") this.openTerminal(n.player);
+    if (a.act === "ask") {
+      if (this.full) this.showTab("cues");
+      this.setDraft(L.statusDraft(n));
+      this.composer.focus();
+    } else if (a.act === "open") this.openTerminal(n.player);
     else if (a.act === "reply") {
       if (this.selectedNeed()?.seq === n.seq) this.replyIn.focus();
       else this.compose(n.from, cx);
@@ -1126,7 +1130,11 @@ export default class MaestroPanel extends View {
     if (f.resolved || this.answer(f.n,key,cx)) return;
     const {name, open, task} = L.focusDetails(f.n, this.snap.tasks, this.posts);
     const idle = f.n.type === "idle", error = f.n.type === "error";
-    if (key === "enter" && !idle) {
+    if (key === "enter" && f.n.type === "stalled") {
+      f.edit = "r";
+      this.focusIn.set_value(L.statusDraft(f.n));
+      this.focusIn.focus();
+    } else if (key === "enter" && !idle) {
       if (f.n.type !== "post") return this.doNeed(f.n, cx);
     } else if (idle && (key === "enter" || key === "second")) {
       const k = open[key === "enter" ? 0 : 1];
@@ -1136,7 +1144,7 @@ export default class MaestroPanel extends View {
       if (f.edit !== key) this.focusIn.set_value(key === "r" ? `@${name} ` : "");
       f.edit = key;
       this.focusIn.focus();
-    } else if (error && (key === "x" || (key === "g" && task))) {
+    } else if ((error && key === "x") || ((error || f.n.type === "stalled") && key === "g" && task)) {
       f.edit = f.edit === key ? null : key;
     } else if (key === "remove" && error && f.edit === "x") {
       this.act([this.ensembleArgs(["remove"], ["--", name])], cx);
@@ -1175,7 +1183,11 @@ export default class MaestroPanel extends View {
       cx => this.focusAction(key,cx), {solid, h:30, color:key === "x" ? t.ansi1 : t.foreground}));
     if (f.resolved) right.child(label("Resolved · Move the pointer away to continue"));
     else {
-      if (n.type === "idle") {
+      if (n.type === "stalled") {
+        button("enter", `Ask ${name}  ⏎`, true);
+        button("g","Give to…  g");
+        if (task && f.edit === "g") right.child(this.giveChoices(t,task));
+      } else if (n.type === "idle") {
         open.forEach((k,j) => button(j ? "second" : "enter", `Give #${k.id}${j ? "" : "  ⏎"}`, !j));
         button("t","New task  t", !open.length);
       } else {
@@ -1215,6 +1227,7 @@ export default class MaestroPanel extends View {
     const count = needs.length;
     const selected = rows.findIndex(r => this.sel?.kind === "need" && r.key === this.sel.key);
     const height = r => !r.item ? 32 : 57 + (r.item.options?.length ?? 0) * 27 + (r.item.type === "blocked" ? 106 : 0)
+      + (r.item.type === "stalled" && this.giveFor === r.item.task ? 80 : 0)
       + (r.item.type === "post" && this.sel?.key === r.key ? 32 : 0);
     const limit = L.needPage(rows, selected).reduce((sum, r) => sum + height(r), 0);
     if (selected >= 0 && this.revealNeed) this.needsScroll.scroll_to_item(selected);
@@ -1242,10 +1255,10 @@ export default class MaestroPanel extends View {
     const sel = this.sel?.kind === "need" && this.sel.key === r.key;
     const m = this.player(n.player);
     const a = L.needAction(n, this.snap.players, this.snap.tasks);
-    const wait = L.needWait(n);
+    const wait = n.type === "stalled" ? "" : L.needWait(n);
     const blocked = n.type === "blocked";
     const task = L.needTask(m, this.snap.tasks);
-    const title = n.type === "idle" ? `${n.player} is resting` : L.needText(n);
+    const title = n.type === "idle" ? `${n.player} is resting` : L.needText(n,Date.now(),this.snap.tasks);
     const run = cx => {
       this.select({ kind: "need", key: r.key });
       this.handle.focus();
@@ -1262,7 +1275,9 @@ export default class MaestroPanel extends View {
       .child(h_flex().gap(5).items_center()
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.muted)
           .child(blocked ? task : a.task?.title ?? ""))
-        .child(action))
+        .child(action)
+        .when(n.type === "stalled", el => el.child(this.giveButton(t,n,"card"))))
+      .when(n.type === "stalled" && this.giveFor === n.task, el => el.child(this.stalledChoices(t,n)))
       .when(sel && n.type === "post", el => el.child(this.field(t, this.replyIn, true)));
   }
 
@@ -1419,11 +1434,13 @@ export default class MaestroPanel extends View {
   }
 
   tasksView(t) {
-    const tasks = this.snap.tasks;
+    const stalled = new Set(L.stalledTasks(this.snap).map(n => n.task));
+    const tasks = [...this.snap.tasks].sort((a,b) => Number(stalled.has(b.id))-Number(stalled.has(a.id)));
     if (!tasks.length) return div().flex_1().px(10).text_size(12).text_color(t.dim).child("No tasks. Give one from a player's row.");
     const mark = { open: "○", claimed: "◐", done: "✓" };
     return v_flex().id("tasks").flex_1().min_h(0).overflow_y_scrollbar().children(tasks.map((k) =>
       h_flex().id(`task-${k.id}`).h(ROW).px(10).gap(6).items_center()
+        .when(stalled.has(k.id), el => el.border(1).border_color(t.amber).child(div().child("quiet "+L.ago(k.quiet_ms))))
         .child(div().w(14).flex_none().text_color(k.state === "done" ? t.done : t.muted).child(mark[k.state] ?? "·"))
         .child(div().flex_none().text_size(11.5).text_color(t.dim).child(`#${k.id}`))
         .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(k.state === "done" ? t.muted : t.foreground)
@@ -1434,13 +1451,14 @@ export default class MaestroPanel extends View {
   // Open / In progress / Done, with each card's owner and the actions its state allows.
   taskBoard(t) {
     const s = this.snap;
-    const cols = L.taskColumns(s.tasks, s.players);
-    const card = ({ task: k, status, stale }) => {
+    const cols = L.taskColumns(s.tasks, s.players,s.needs_you);
+    const card = ({ task: k, status, stale, stalled }) => {
       const acts = L.taskActions(k);
       const giving = this.giveFor === k.id;
       const run = (cmd) => (cx) => { this.giveFor = null; this.act([cmd], cx); };
       return v_flex().id(`tcard-${k.id}`).flex_none().p(10).gap(4).rounded(8).bg(t.raised).border(1)
-        .border_color(stale ? t.blocked : giving ? t.accent : t.border)
+        .border_color(stalled ? t.amber : stale ? t.blocked : giving ? t.accent : t.border)
+        .when(stalled, el => el.child(div().text_size(12).text_color(t.foreground).child("quiet "+L.ago(k.quiet_ms))))
         .child(h_flex().gap(6).items_start()
           .child(div().flex_none().text_size(11.5).text_color(t.dim).child(`#${k.id}`))
           .child(div().flex_1().min_w(0).text_size(12.5).text_color(k.state === "done" ? t.muted : t.foreground).child(k.title)))
@@ -1732,7 +1750,7 @@ export default class MaestroPanel extends View {
     const n = L.needsHead(needs, this.stripHeld);
     const key = L.needKey(n);
     const a = L.needAction(n, this.snap.players, this.snap.tasks);
-    const wait = L.needWait(n);
+    const wait = n.type === "stalled" ? "" : L.needWait(n);
     const more = needs.length - 1;
     const line = h_flex().id("strip").px(10).h(30).gap(6).items_center().flex_none()
       .bg(t.raised).border_b(1).border_color(n.type === "blocked" ? t.amber : t.border)
@@ -1747,13 +1765,16 @@ export default class MaestroPanel extends View {
       .when(more > 0, (el) => el.child(this.btn(t, "strip-more", this.stripOpen ? "Hide" : `${more} more ▾`, (cx) => {
         this.stripOpen = !this.stripOpen; cx.notify();
       }, { always: true })));
+    if (n.type === "stalled") line.child(this.giveButton(t,n,"strip"));
     if (this.tab === "overview") line.child(this.btn(t, "focus-all", `Focus on all ${needs.length} ▸`, cx => this.openFocus(cx), { always: true }));
     if (this.stripOpen && more) return v_flex().flex_none().child(line).child(this.needsView(t, true));
+    if (n.type === "stalled" && this.giveFor === n.task) return v_flex().flex_none().child(line).child(this.stalledChoices(t,n));
     return n.options ? v_flex().flex_none().gap(3).child(line).child(this.options(t,n,"strip").px(10)) : line;
   }
 
   needMark(t, n) {
     const m = this.player(n.player);
+    if (n.type === "stalled") return div().w(14).text_color(t.amber).child("◷");
     return n.type === "blocked" ? this.mark({ ...t, blocked: t.amber }, "blocked")
       : n.type === "post" ? div().w(14).flex_none().font_semibold().text_color(t.accent).child("@")
       : n.type === "idle" ? this.mark(t, "idle") : this.mark(t, m?.status === "gone" ? "gone" : "error");
@@ -1802,6 +1823,18 @@ export default class MaestroPanel extends View {
       });
   }
 
+  giveButton(t,n,where) {
+    return this.btn(t,where+"-give-"+n.task,"Give to…",cx => {
+      this.giveFor = this.giveFor === n.task ? null : n.task;
+      cx.notify();
+    });
+  }
+
+  stalledChoices(t,n) {
+    return v_flex().id("stalled-"+n.task).max_h(76).overflow_y_scrollbar()
+      .child(this.giveChoices(t,this.snap.tasks.find(k => k.id === n.task)));
+  }
+
   giveChoices(t, k) {
     return h_flex().gap(4).flex_wrap().items_center()
       .child(div().text_color(t.muted).child(L.giveLabel(k.id)))
@@ -1822,6 +1855,7 @@ export default class MaestroPanel extends View {
     const lines = [];
     if (ch) {
       if (ch.cues) lines.push(["@", `${ch.cues} new cue${ch.cues > 1 ? "s" : ""}`, () => this.showTab("cues")]);
+      for (const x of ch.stalled) lines.push(["◷", x+" stalled", () => this.showTab("tasks")]);
       for (const x of ch.done) lines.push(["✓", `Done: ${x}`, () => this.showTab("tasks")]);
       for (const x of ch.joined) lines.push(["+", `${x} joined`, () => { this.showTab("players"); this.select({ kind: "player", key: x }); }]);
       for (const x of ch.exited) lines.push(["⌀", `${x} exited`, null, x]);
@@ -1851,9 +1885,11 @@ export default class MaestroPanel extends View {
       }
       changes.child(row).children(choices);
     });
+    const stalled = L.stalledTasks(s).length;
     const goal = card("Goal").child(div().text_color(t.foreground).child(s.ensemble.goal || "No goal written."))
       .child(this.bar(t, counts.map((count,i) => ({count, color:["done","working","idle"][i]}))))
       .child(div().text_color(t.muted).child(`${counts[0]} done · ${counts[1]} in progress · ${counts[2]} open`))
+      .when(stalled > 0, el => el.child(div().text_color(t.foreground).child(`${stalled} stalled`)))
       .when(stale > 0, el => el.child(div().text_color(t.ansi1).child(`${stale} claimed ${stale === 1 ? "task has nobody on it" : "tasks have nobody on them"}`)));
     const cues = card("Latest cues", `All ${s.last_seq} →`, "cues").children(this.posts.slice(-3).map(p => this.postRow(t,p)));
     const ensemble = card("Ensemble", "Stage →", "stage").child(this.miniStage(t, seats, edges));

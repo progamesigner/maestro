@@ -109,3 +109,16 @@ test("numbers answer only offered choices in Focus and on the strip", () => {
   p.onKey({key:"1"},cx);
   assert.deepEqual(p.commands,[["answer","10","1","--ensemble","abc"]]);
 });
+
+test("Focus asks for a stalled task update without sending it, and offers Give", () => {
+  const p = panel("stalled","working");
+  p.focusMode.n.task = 4;
+  p.snap.tasks = [{id:4,state:"claimed",owner:"docs"}];
+  let draft;
+  p.focusIn = {set_value: text => { draft=text; }, focus() {}};
+  p.focusAction("enter",cx);
+  assert.equal(draft,"@docs status on #4?");
+  assert.equal(p.commands,undefined);
+  p.focusAction("g",cx);
+  assert.equal(p.focusMode.edit,"g");
+});
