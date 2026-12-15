@@ -221,5 +221,37 @@ test("Overview explains why stall detection is off", () => {
     p.snap.ensemble.activity_tracking = active;
     const events = rendered(() => p.overviewView({},true));
     assert.equal(events.some(([method,text])=>method==="child" && typeof text==="string" && text.includes("courier")),!active);
+    assert.ok(!events.some(([key,v])=>key==="child" && typeof v==="string" && v.includes("Restart the courier")));
   }
+});
+
+test("sidebar Tasks toggles per ensemble and leaves typing and full view alone", t => {
+  const saved = new Map();
+  globalThis.localStorage = {getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)};
+  t.after(()=>{delete globalThis.localStorage;});
+  const p = panel("post","working");
+  p.focusMode = false;
+  p.snap.tasks = [{id:1,state:"done"},{id:2,state:"open"},{id:3,state:"claimed",owner:"docs",quiet_ms:1}];
+  p.snap.needs_you = [{type:"stalled",task:3}];
+  p.field = () => null;
+  let focused = false;
+  p.handle = {is_focused:()=>focused,focus(){}};
+  const press = () => p.onKey({key:"t"},cx);
+  press();
+  assert.equal(saved.size,0);
+  focused = true;
+  press();
+  assert.equal(saved.size,1);
+  const labels = () => rendered(()=>p.sidebarTasks({})).filter(([key])=>key==="child").map(e=>e[1]);
+  for (const label of ["Tasks 1/3 · open 1 ⌄","Give","Add task","docs · claimed"]) assert.ok(labels().includes(label), label);
+  assert.ok(labels().some(v=>typeof v==="string" && v.startsWith("quiet ")));
+  p.snap.ensemble.id = "other";
+  assert.ok(labels().includes("Tasks 1/3 · open 1 ›"));
+  p.snap.ensemble.id = "abc";
+  assert.ok(labels().includes("Give"));
+  press();
+  assert.ok(!labels().includes("Give"));
+  p.full = true;
+  press();
+  assert.ok(!labels().includes("Give"));
 });

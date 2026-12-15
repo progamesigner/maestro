@@ -18,6 +18,7 @@ One ensemble uses these documents:
 | `maestro-v2-<id>` | Goal, folder, player limit, players, conductor, tasks and leases |
 | `maestro-v2-<id>-log-0001`, `-0002`, … | Posts, at most 200 posts or 512 KB per segment |
 | `maestro-v2-<id>-att-<key>` | The full body of a long post; the key is random |
+| `maestro-v2-<id>-activity` | Courier terminal IDs and each player's last status fingerprint and change time |
 | `maestro-v2-<id>-cur` | How far delivery has got for each player, and which deliverer holds each player's claim |
 
 Splitting the log keeps each write small: a new post rewrites only the last segment.

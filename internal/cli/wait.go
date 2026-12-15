@@ -108,7 +108,7 @@ func (r *runner) courier(args []string) error {
 	}
 	fmt.Fprintf(r.Stdout, "Courier for ensemble %s (%s). It delivers posts when players are idle or done; Ctrl-C stops it.\n", c.ID, ensemble.Flat(c.Title))
 	failed := map[string]string{} // the last error logged for each player, so a gone terminal is not logged every sweep
-	err = r.st.Courier(r.ctx, r.core, c.ID, courierSweep, func(d ensemble.Delivery) {
+	err = r.st.Courier(r.ctx, r.core, c.ID, r.terminalID(), courierSweep, func(d ensemble.Delivery) {
 		switch {
 		case d.Err != nil:
 			if msg := d.Err.Error(); failed[d.Player] != msg {
@@ -171,6 +171,14 @@ func (r *runner) courierCommand(id, baton string) string {
 		shellQuote(baton), "courier --ensemble", id}, " ")
 }
 
+func (r *runner) restartCourier(id string, live []hc.Terminal) string {
+	var commands []string
+	for _, t := range live {
+		commands = append(commands, "hc kill "+t.Address)
+	}
+	return strings.Join(append(commands, r.courierCommand(id, r.Executable)), " && ")
+}
+
 // courierStatus says whether an ensemble's courier is live and, if not, how to start one.
 func (r *runner) courierStatus(id string) string {
 	live, err := ensemble.Couriers(r.ctx, r.core, id)
@@ -178,7 +186,15 @@ func (r *runner) courierStatus(id string) string {
 	case err != nil:
 		return fmt.Sprintf("Courier: unknown (%v)", err)
 	case len(live) > 0:
-		return fmt.Sprintf("Courier: live in %s", live[0].Address)
+		status := fmt.Sprintf("Courier: live in %s", live[0].Address)
+		tracking, err := r.st.ActivityTracking(r.ctx, id, live)
+		if err != nil {
+			return status + " (activity tracking unknown)"
+		}
+		if !tracking {
+			return status + ". To enable stall detection, run:\n  " + r.restartCourier(id, live)
+		}
+		return status
 	}
-	return "Courier: not running; posts reach players only when sent. Start one with:\n  " + r.courierCommand(id, r.Executable)
+	return "Courier: not running. Stall detection and queued delivery need a courier. Start one with:\n  " + r.courierCommand(id, r.Executable)
 }

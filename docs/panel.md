@@ -60,12 +60,15 @@ post or change to the owner’s status, message or progress in Unix milliseconds
 Snapshots read at most the latest 1,000 posts for owner activity.
 Other tasks have `quiet_ms: null`.
 
-When the courier starts, it enables `activity_tracking` in the cursor document.
-The snapshot exposes this flag as `ensemble.activity_tracking`. Until a current
-courier has started, baton still reports `quiet_ms` but skips stall alerts.
-Overview, `baton status` and `baton doctor` prompt you to restart the courier.
-The flag persists after shutdown. Use `baton doctor` to check whether a
-courier is running.
+Stall detection needs a live courier that tracks activity. The courier
+registers its terminal in a separate activity document so older couriers
+can still deliver messages without erasing the tracking data. The snapshot
+sets `ensemble.activity_tracking` only while a registered courier is live.
+Otherwise it still reports `quiet_ms` and skips stall alerts.
+
+If Overview says tracking is off, run `baton status` or `baton doctor`.
+Both print the exact command to start a courier. If older couriers are
+running, the command stops them first.
 
 The courier records changes to the status word, message and progress. If it
 finds a different message or progress value after a restart and the state
@@ -105,7 +108,15 @@ share of the ensemble. Symbols and counts below it identify the groups.
 Player rows show the current task, then the first lease, queue length or
 Revive action. Progress appears only while the player is working.
 
-Filter cues by All, To me, Unanswered or Tasks. Expand a group of consecutive
+Below Players, **Tasks 1/5 · open 2 ›** means one of five tasks is done
+and two are open. Click the row or press `t` with the sidebar focused to
+expand or collapse the list. The panel remembers the choice for each
+ensemble on each hub. Type a title and press Enter to add an open task.
+Choose **Give** to assign it. Claimed tasks show their owner and stalled
+tasks show how long they have been quiet.
+
+The **Tasks** filter under Cues shows task-related posts. Other filters
+include All, To me and Unanswered. Expand a group of consecutive
 `notice: true` posts to see each update. When you scroll up, **N new ↓**
 takes you back to the latest cue. Type `@name ` to set the recipient chip.
 The panel drops blank rows from terminal previews and scrolls the selected

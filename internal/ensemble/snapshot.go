@@ -220,7 +220,11 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 	if err != nil {
 		return nil, err
 	}
-	snap.Ensemble.ActivityTracking = cur.ActivityTracking
+	tracked, active, err := s.activity(ctx, terms, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	snap.Ensemble.ActivityTracking = active
 	activity := map[string]int64{}
 	now := s.now()
 	live := c.Live(now)
@@ -276,7 +280,7 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 		snap.Players = append(snap.Players, v)
 
 		activity[name] = sinceMS
-		if a := cur.Activity[name]; a.Terminal == m.Terminal {
+		if a := tracked.Activity[name]; a.Terminal == m.Terminal {
 			activity[name] = max(sinceMS, a.ChangedMS)
 		}
 		running[name] = v.Status == "working" || v.Status == "idle" || v.Status == "done"
@@ -359,7 +363,7 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 			quiet := max(task.Updated.UnixMilli(), activity[task.Owner])
 			view.QuietMS = &quiet
 			since := quiet + StalledAfter.Milliseconds()
-			if cur.ActivityTracking && running[task.Owner] && now.UnixMilli() >= since {
+			if active && running[task.Owner] && now.UnixMilli() >= since {
 				snap.NeedsYou = append(snap.NeedsYou, Need{Type: NeedStalled, Player: task.Owner, Task: task.ID, SinceMS: since})
 			}
 		}

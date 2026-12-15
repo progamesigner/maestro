@@ -87,7 +87,7 @@
         "created": { "$ref": "#/$defs/time" },
         "repo": { "type": "string" },
         "max_players": { "type": "integer", "minimum": 1 },
-        "activity_tracking": { "type": "boolean", "description": "A courier has enabled activity tracking for this ensemble." }
+        "activity_tracking": { "type": "boolean", "description": "A live courier is tracking activity for this ensemble." }
       }
     },
     "player": {

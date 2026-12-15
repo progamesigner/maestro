@@ -43,7 +43,7 @@ func healthy(t *testing.T, h *harness, id string) {
 	st := &ensemble.Store{Core: h.core, Now: time.Now}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	if err := st.Courier(ctx, h.core, id, time.Hour, func(ensemble.Delivery) { cancel() }); err != nil {
+	if err := st.Courier(ctx, h.core, id, "t50", time.Hour, func(ensemble.Delivery) { cancel() }); err != nil {
 		t.Fatal(err)
 	}
 	h.core.AddTerminal("t9", nil)
@@ -410,13 +410,34 @@ func TestMissingActivityTracker(t *testing.T) {
 		if live {
 			h.core.AddTerminal("t50", map[string]string{ensemble.LabelEnsemble: id, ensemble.LabelKind: "courier"})
 		}
-		if out := h.ok("status"); !strings.Contains(out, "restart the courier") {
-			t.Errorf("status: %s", out)
+		want := h.runner().courierCommand(id, "/opt/maestro/bin/baton")
+		if live {
+			want = "hc kill t50 && " + want
 		}
+		out := h.ok("status")
 		_, by, _ := doctor(t, h)
 		c := by["courier"]
-		if !strings.Contains(c.Detail+c.Fix, "restart the courier") || live && c.State != checkWarn {
-			t.Errorf("doctor: %+v", c)
+		if !strings.Contains(out, want) || c.Fix != want || live && c.State != checkWarn {
+			t.Errorf("status %q doctor %+v", out, c)
 		}
+		if !live && strings.Contains(strings.ToLower(out+c.Detail), "restart") {
+			t.Error("asked to restart a missing courier")
+		}
+	}
+}
+
+func TestRemoveWarnsWhenActivityCleanupFails(t *testing.T) {
+	h := doctorEnv(t)
+	id := h.ensemble()
+	healthy(t, h, id)
+	h.core.FailSet = func(name string) error {
+		if strings.HasSuffix(name, "-activity") {
+			return errors.New("cleanup unavailable")
+		}
+		return nil
+	}
+	out, warning, code := h.run("remove", "engineer")
+	if code != 0 || !strings.Contains(out, "Removed engineer") || !strings.Contains(warning, "cleanup unavailable") {
+		t.Fatalf("%d %q %q", code, out, warning)
 	}
 }

@@ -38,7 +38,7 @@ func Couriers(ctx context.Context, t hc.Terminals, id string) ([]hc.Terminal, er
 // ctx ends. It acts on events and also re-checks everyone every sweep (or every Store.Poll, if shorter) and
 // after missed events. Each attempt is passed to report, including those that delivered nothing. Couriers may
 // run side by side: Deliver moves each cursor with a versioned write, so no post goes in twice.
-func (s *Store) Courier(ctx context.Context, ev hc.Events, id string, sweep time.Duration, report func(Delivery)) error {
+func (s *Store) Courier(ctx context.Context, ev hc.Events, id, terminal string, sweep time.Duration, report func(Delivery)) error {
 	c, err := s.Load(ctx, id)
 	if err != nil {
 		return err
@@ -46,15 +46,29 @@ func (s *Store) Courier(ctx context.Context, ev hc.Events, id string, sweep time
 	if c.Closed {
 		return nil
 	}
-	_, err = update(ctx, s.Core, cursorDoc(id), func(cur *cursorState, _ bool) error {
-		if cur.ActivityTracking {
-			return errStop
+	if terminal != "" {
+		_, err = update(ctx, s.Core, activityDoc(id), func(a *activityState, _ bool) error {
+			if a.Trackers[terminal] {
+				return errStop
+			}
+			trackers := map[string]bool{terminal: true}
+			if terms, ok := s.Core.(hc.Terminals); ok && len(a.Trackers) > 0 {
+				live, err := Couriers(ctx, terms, id)
+				if err != nil {
+					return err
+				}
+				for _, t := range live {
+					if a.Trackers[t.Address] {
+						trackers[t.Address] = true
+					}
+				}
+			}
+			a.Trackers = trackers
+			return nil
+		})
+		if err != nil && !errors.Is(err, errStop) {
+			return fmt.Errorf("enable activity tracking: %w", err)
 		}
-		cur.ActivityTracking = true
-		return nil
-	})
-	if err != nil && !errors.Is(err, errStop) {
-		return fmt.Errorf("enable activity tracking: %w", err)
 	}
 	closed := false
 	reload := func() {
@@ -146,9 +160,33 @@ func (s *Store) Courier(ctx context.Context, ev hc.Events, id string, sweep time
 	}
 }
 
-func (s *Store) ActivityTracking(ctx context.Context, id string) (bool, error) {
-	cur, _, err := get[cursorState](ctx, s.Core, cursorDoc(id))
-	return cur.ActivityTracking, err
+// Legacy couriers rewrite the cursor document and drop fields they do not recognize.
+type activityState struct {
+	Trackers map[string]bool           `json:"trackers"`
+	Activity map[string]playerActivity `json:"activity,omitempty"`
+}
+
+func (a activityState) active(live []hc.Terminal) bool {
+	for _, t := range live {
+		if a.Trackers[t.Address] {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Store) ActivityTracking(ctx context.Context, id string, live []hc.Terminal) (bool, error) {
+	a, _, err := get[activityState](ctx, s.Core, activityDoc(id))
+	return a.active(live), err
+}
+
+func (s *Store) activity(ctx context.Context, terms hc.Terminals, id string) (activityState, bool, error) {
+	a, _, err := get[activityState](ctx, s.Core, activityDoc(id))
+	if err != nil || len(a.Trackers) == 0 {
+		return a, false, err
+	}
+	live, err := Couriers(ctx, terms, id)
+	return a, a.active(live), err
 }
 
 type playerActivity struct {
@@ -159,7 +197,7 @@ type playerActivity struct {
 
 func (s *Store) trackActivity(ctx context.Context, id, name string, a playerActivity) error {
 	observed := s.now().UnixMilli()
-	_, err := update(ctx, s.Core, cursorDoc(id), func(cur *cursorState, _ bool) error {
+	_, err := update(ctx, s.Core, activityDoc(id), func(cur *activityState, _ bool) error {
 		old := cur.Activity[name]
 		next := a
 		if old.Terminal == a.Terminal {

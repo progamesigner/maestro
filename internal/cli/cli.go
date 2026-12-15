@@ -206,7 +206,7 @@ func Run(ctx context.Context, e Env, args []string) int {
 	}
 	defer closeCore()
 	r.core = core
-	r.st = &ensemble.Store{Core: core, Now: e.Now}
+	r.st = &ensemble.Store{Core: core, Now: e.Now, Warn: func(err error) { fmt.Fprintln(r.Stderr, "baton: warning:", err) }}
 	return r.report(run(r, rest))
 }
 
@@ -760,9 +760,6 @@ func (r *runner) status(args []string) error {
 		fmt.Fprintln(r.Stderr, "baton: could not tell what needs you:", err)
 	} else {
 		r.printNeeds(snap.NeedsYou)
-		if snap.Ensemble != nil && !snap.Ensemble.ActivityTracking {
-			fmt.Fprintln(r.Stdout, "Stall detection is off. Please restart the courier with the latest baton.")
-		}
 	}
 	fmt.Fprintln(r.Stdout, r.courierStatus(c.ID))
 	if len(c.Players) == 0 {

@@ -249,7 +249,7 @@ func startCourier(s *Store, core *hctest.Core, id string, sweep time.Duration) *
 	ctx, cancel := context.WithCancel(context.Background())
 	k := &courier{done: make(chan error, 1), stop: cancel}
 	go func() {
-		k.done <- s.Courier(ctx, core, id, sweep, func(d Delivery) {
+		k.done <- s.Courier(ctx, core, id, "", sweep, func(d Delivery) {
 			k.mu.Lock()
 			k.log = append(k.log, d)
 			k.mu.Unlock()

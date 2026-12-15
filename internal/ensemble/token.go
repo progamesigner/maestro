@@ -34,8 +34,14 @@ func (s *Store) Token(ctx context.Context, c *Ensemble) (string, error) {
 		return "", err
 	}
 	fmt.Fprintf(h, "cursors=%v;", cur.At) // fmt sorts map keys
-	if cur.ActivityTracking {
-		fmt.Fprint(h, "tracking;")
+	if terms, ok := s.Core.(hc.Terminals); ok {
+		_, active, err := s.activity(ctx, terms, c.ID)
+		if err != nil {
+			return "", err
+		}
+		if active {
+			fmt.Fprint(h, "tracking;")
+		}
 	}
 	for n := max(c.Segments, 1); ; n++ {
 		d, err := s.Core.DocGet(ctx, segmentDoc(c.ID, n))

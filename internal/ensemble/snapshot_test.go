@@ -645,11 +645,12 @@ func TestStalledExcludesUnavailableOwners(t *testing.T) {
 }
 
 func sweepCourier(t *testing.T, s *Store, core *hctest.Core, c *Ensemble) {
+	core.AddTerminal("t90", map[string]string{LabelEnsemble: c.ID, LabelKind: "courier"})
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	count := 0
-	if err := s.Courier(ctx, core, c.ID, time.Hour, func(d Delivery) {
+	if err := s.Courier(ctx, core, c.ID, "t90", time.Hour, func(d Delivery) {
 		if d.Err != nil {
 			t.Fatal(d.Err)
 		}
@@ -723,8 +724,43 @@ func TestRemoveClearsActivity(t *testing.T) {
 	if _, err := s.Remove(ctx, c.ID, "engineer"); err != nil {
 		t.Fatal(err)
 	}
-	cur, _, err := get[cursorState](ctx, core, cursorDoc(c.ID))
+	cur, _, err := get[activityState](ctx, core, activityDoc(c.ID))
 	if err != nil || cur.Activity["engineer"].Terminal != "" || cur.Activity["pm"].Terminal != "t1" {
 		t.Fatal(cur.Activity, err)
 	}
+}
+
+func TestTrackingSurvivesLegacyDeliveryOnlyWhileCourierIsLive(t *testing.T) {
+	s, core, c, clock := snapshotEnsemble(t)
+	ctx := t.Context()
+	if _, err := s.AddTask(ctx, c.ID, "pm", "cart", "engineer"); err != nil {
+		t.Fatal(err)
+	}
+	labels := map[string]string{LabelEnsemble: c.ID, LabelKind: "courier"}
+	core.AddTerminal("t91", labels)
+	sweepCourier(t, s, core, c)
+	clock.t = t0.Add(40 * time.Minute)
+	core.Report("t2", hc.AgentStatus{State: "working", Msg: "checking"}, clock.t)
+	sweepCourier(t, s, core, c)
+	check := func(tracking bool) {
+		t.Helper()
+		snap, err := s.Snapshot(ctx, core, SnapshotOptions{Ensemble: c.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if snap.Ensemble.ActivityTracking != tracking || needs(snap) != "" || *snap.Tasks[0].QuietMS != t0.Add(40*time.Minute).UnixMilli() {
+			t.Errorf("tracking=%v needs=%q quiet=%d", snap.Ensemble.ActivityTracking, needs(snap), *snap.Tasks[0].QuietMS)
+		}
+	}
+	clock.t = t0.Add(41 * time.Minute)
+	if _, err := update(ctx, core, cursorDoc(c.ID), func(cur *cursorState, _ bool) error { *cur = cursorState{At: cur.At}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+	if err := core.Kill(ctx, "t90"); err != nil {
+		t.Fatal(err)
+	}
+	clock.t = t0.Add(80 * time.Minute)
+	core.Report("t2", hc.AgentStatus{State: "working", Msg: "still working"}, clock.t)
+	check(false)
 }

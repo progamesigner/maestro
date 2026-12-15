@@ -302,18 +302,15 @@ func (s *Store) Remove(ctx context.Context, id, name string) (*Player, error) {
 	if err != nil {
 		return gone, err
 	}
-	_, err = update(ctx, s.Core, cursorDoc(id), func(cur *cursorState, _ bool) error {
+	_, err = update(ctx, s.Core, activityDoc(id), func(cur *activityState, _ bool) error {
 		if _, ok := cur.Activity[name]; !ok {
 			return errStop
 		}
 		delete(cur.Activity, name)
 		return nil
 	})
-	if errors.Is(err, errStop) {
-		err = nil
-	}
-	if err != nil {
-		return gone, fmt.Errorf("removed %s but could not clear activity: %w", name, err)
+	if err != nil && !errors.Is(err, errStop) && s.Warn != nil {
+		s.Warn(fmt.Errorf("removed %s but could not clear activity: %w", name, err))
 	}
 	return gone, nil
 }

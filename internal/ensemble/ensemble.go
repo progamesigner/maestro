@@ -34,6 +34,7 @@ const indexDoc = "maestro-ensembles"
 
 func ensembleDoc(id string) string        { return "maestro-v2-" + id }
 func segmentDoc(id string, n int) string  { return fmt.Sprintf("maestro-v2-%s-log-%04d", id, n) }
+func activityDoc(id string) string        { return ensembleDoc(id) + "-activity" }
 func cursorDoc(id string) string          { return "maestro-v2-" + id + "-cur" }
 func attachmentDoc(id, key string) string { return "maestro-v2-" + id + "-att-" + key }
 
@@ -116,6 +117,7 @@ type IndexEntry struct {
 
 // Store reads and writes ensembles on one core.
 type Store struct {
+	Warn func(error)
 	Core hc.Core
 	Now  func() time.Time
 	// Poll makes waits and couriers also re-check this often, for a core whose events they cannot hear.

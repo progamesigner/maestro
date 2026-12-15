@@ -329,17 +329,17 @@ func (d *doctorRun) checkCourier(id string) check {
 	case err != nil:
 		c.State, c.Detail = checkFail, "cannot list terminals: "+err.Error()
 	case len(live) == 0:
-		c.State, c.Detail, c.Fix = checkFail, "no courier runs. Please restart the courier to deliver queued posts and track activity", d.courierCommand(id, d.Executable)
+		c.State, c.Detail, c.Fix = checkFail, "stall detection and queued delivery need a courier", d.courierCommand(id, d.Executable)
 	default:
 		c.State, c.Detail = checkOK, "runs in "+live[0].Address
-		tracking, err := bounded(d, func() (bool, error) { return d.st.ActivityTracking(d.ctx, id) })
+		tracking, err := bounded(d, func() (bool, error) { return d.st.ActivityTracking(d.ctx, id, live) })
 		switch {
 		case d.dead:
 			c.State, c.Detail, c.Fix = checkFail, "herdr-core stopped answering: "+err.Error(), d.restartFix()
 		case err != nil:
 			c.State, c.Detail = checkWarn, "cannot check activity tracking: "+err.Error()
 		case !tracking:
-			c.State, c.Detail, c.Fix = checkWarn, c.Detail+" without stall detection", "restart the courier with the latest baton"
+			c.State, c.Detail, c.Fix = checkWarn, c.Detail+" without stall detection", d.restartCourier(id, live)
 		}
 	}
 	return c
