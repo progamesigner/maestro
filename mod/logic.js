@@ -984,3 +984,48 @@ export function overview(s, width) {
   const edges = stageEdges(s, {cap: Infinity}).filter(e => seats[e.from] && seats[e.to]).slice(0, 6);
   return { seats, edges, counts, stale };
 }
+
+export function focusItem(items, previous = [], current, action) {
+  if (!items.length || !current) return items[0] ?? null;
+  const key = needKey(current), live = new Map(items.map(n => [needKey(n), n]));
+  if (action !== "skip" && live.has(key)) return live.get(key);
+  if (action === "hover") return current;
+  const i = previous.findIndex(n => needKey(n) === key);
+  for (const n of previous.slice(i + 1)) if (live.has(needKey(n))) return live.get(needKey(n));
+  return items[0];
+}
+
+export function focusDetails(n, tasks, posts) {
+  const name = n.from ?? n.player;
+  const phrase = {blocked: n.kind === "permission" ? "asks permission" : "needs you",
+    post: "asks you", idle: "is resting", error: n.msg === "exited" ? "exited" : "stopped with an error"};
+  return {
+    name, headline: name + " " + phrase[n.type],
+    task: tasks.find(k => k.owner === name && k.state === "claimed"),
+    open: tasks.filter(k => k.state === "open").sort((a,b) => a.id - b.id).slice(0,2),
+    last: posts.findLast(p => p.from === name || p.to?.includes(name)),
+    post: n.type === "post" ? posts.find(p => p.seq === n.seq) : null,
+  };
+}
+
+export const giveLabel = id => `Give #${id} to`;
+export const needColor = n => n.type === "blocked" ? "amber" : n.type === "error" ? "ansi1" : "dim";
+
+export function miniCurve(a, b, others) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  let best, score = Infinity;
+  for (const bend of [.16, -.16, .32, -.32, .5, -.5, 0]) {
+    const qx = a.x + dx / 2 - dy * bend, qy = a.y + dy / 2 + dx * bend;
+    let hits = 0;
+    for (let i = 1; i < 50; i++) {
+      const u = i / 50, v = 1 - u;
+      const x = v*v*a.x + 2*u*v*qx + u*u*b.x, y = v*v*a.y + 2*u*v*qy + u*u*b.y;
+      if (y < 0 || y > 210 || x < 0) hits += 10;
+      if (others.some(p => Math.abs(x-p.x) < 40 && Math.abs(y-p.y-32) < 13)) hits += 3;
+      if (others.some(p => Math.hypot(x-p.x, y-p.y) < 24)) hits++;
+    }
+    if (hits < score) { best = {qx,qy}; score = hits; }
+    if (!hits) break;
+  }
+  return best;
+}

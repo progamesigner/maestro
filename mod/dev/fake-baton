@@ -108,7 +108,7 @@ def drop_needs(s, keep):
     s["needs_you"] = [n for n in s["needs_you"] if keep(n)]
 
 
-def cue(s, text, sender=None, say=True):
+def cue(s, text, sender=None, say=True, notice=False):
     to = re.findall(r"@([\w.-]+)", text)
     if not to:
         sys.exit('baton: name someone: baton cue "@name text", or @all')
@@ -121,7 +121,9 @@ def cue(s, text, sender=None, say=True):
     for m in s["players"]:
         if m["name"] in to and m["status"] not in ("idle", "done"):
             m["undelivered"] += 1
-    if sender:
+    if notice:
+        s["posts"][-1]["notice"] = True
+    elif sender:
         if s["me"] in to:
             p = s["posts"][-1]
             s["needs_you"].append({"type": "post", "seq": seq, "from": sender, "text": text,
@@ -280,14 +282,17 @@ def main(argv):
     elif cmd == "task" and pos and pos[0] == "give":
         tid, name = int(pos[1]), pos[2]
         t = next((t for t in s["tasks"] if t["id"] == tid), None)
-        if not t or t["state"] != "open":
+        if not t or t["state"] == "done":
             print(f"baton: task {tid} is not open", file=sys.stderr)
             return 1
         player(s, name)
+        for m in s["players"]:
+            if m.get("task") == tid:
+                m["task"] = 0
         t.update(owner=name, state="claimed", updated=iso(now()))
         player(s, name)["task"] = tid
         drop_needs(s, lambda n: not (n["type"] == "idle" and n["player"] == name))
-        cue(s, f"@{name} task #{tid}: {t['title']}")
+        cue(s, f"@{name} task #{tid}: {t['title']}", notice=True)
     elif cmd == "pass":
         name = pos[0]
         if name != s["me"]:

@@ -16,6 +16,7 @@ const ROW = 26;
 const CUE_H = 46;
 const CARD_H = 130; // name, role, status, task, leases and queued cues, one line each // one Cues-tab row: a header line and one line of text
 const KEYS = [
+  ["f", "focus on Needs you"],
   ["/", "write a cue"],
   ["j / k", "move through Needs you and the players"],
   ["Enter", "open the selected item's terminal, or do its action"],
@@ -79,6 +80,7 @@ export default class MaestroPanel extends View {
 
     this.peeks = new Map();
     this.peekWant = new Set();
+    this.focusIn = this.input("Enter to send", cx => this.submitFocus(cx));
     this.replyIn = this.input("Reply", cx => this.sendReply(cx));
     this.composer = this.input("@name cue, Enter to send", (cx) => this.send(cx));
     this.composer.on("change", (_e, cx) => {
@@ -349,6 +351,7 @@ export default class MaestroPanel extends View {
     this.doc = doc;
     if (ask !== null) cx.spawn(async (cx) => this.runDoctor(cx, ask, ensemble));
     if (!err) this.apply(next);
+    if (!err && this.focusMode) this.updateFocus(cx);
     if (!err) this.launchFlights(cx);
     if (!err) this.animateStage(cx);
     if (!err && this.gap != null) this.readLog(["--since", String(this.gap), "-n", "0"], cx);
@@ -634,6 +637,10 @@ export default class MaestroPanel extends View {
   readBody(seq, cx) {
     if (this.expanded.delete(seq)) return cx.notify();
     this.expanded.add(seq);
+    this.loadBody(seq, cx);
+  }
+
+  loadBody(seq, cx) {
     const bodies = this.bodies;
     if (bodies[seq]) return cx.notify();
     bodies[seq] = "Reading…";
@@ -736,7 +743,8 @@ export default class MaestroPanel extends View {
     // Keys typed into a field reach this handler too; only Escape is ours then.
     if (!this.handle.is_focused()) {
       if (e.key === "escape") {
-        for (const s of [this.replyIn, this.composer, this.titleIn, this.goalIn, this.roleIn, this.nameIn, this.taskIn, this.batonIn]) s.blur();
+        if (this.focusMode) this.focusAction("escape", cx);
+        for (const s of [this.focusIn, this.replyIn, this.composer, this.titleIn, this.goalIn, this.roleIn, this.nameIn, this.taskIn, this.batonIn]) s.blur();
         this.handle.focus();
         cx.stop_propagation();
         cx.notify();
@@ -745,8 +753,8 @@ export default class MaestroPanel extends View {
     }
     if (e.modifiers?.control || e.modifiers?.platform || e.modifiers?.alt) return;
     const k = e.key;
-    if (k === "f" && this.snap?.needs_you.length) this.openFocus(cx);
-    else if (k === "escape" && this.focusMode) this.focusMode = false;
+    if (this.focusMode) this.focusAction(k, cx);
+    else if (k === "f" && this.snap?.needs_you.length) this.openFocus(cx);
     else if (e.key_char === "?") this.drawer = this.drawer === "help" ? null : "help";
     else if (this.full && L.tabForKey(k)) this.showTab(L.tabForKey(k));
     else if (k === "/") { if (this.full && this.tab !== "cues") this.showTab("cues"); this.composer.focus(); }
@@ -1030,13 +1038,149 @@ export default class MaestroPanel extends View {
   }
 
   openFocus(cx) {
-    this.focusMode = true;
+    this.focusMode = { items: [] };
     this.handle.focus();
+    this.updateFocus(cx);
+  }
+
+  updateFocus(cx, action) {
+    const f = this.focusMode;
+    if (!f || f.complete) return;
+    const items = this.snap.needs_you;
+    const n = L.focusItem(items, f.items, f.n, action ?? (f.hover ? "hover" : ""));
+    if (n && !items.includes(n)) {
+      f.resolved = true;
+      return cx.notify();
+    }
+    f.resolved = false;
+    f.items = items;
+    if (!n || !f.n || L.needKey(n) !== L.needKey(f.n)) {
+      if (f.edit === "r" || f.edit === "t") this.handle.focus();
+      f.edit = null;
+      this.giveFor = null;
+    }
+    f.n = n;
+    if (!n) {
+      f.complete = true;
+      cx.spawn(async cx => {
+        await cx.sleep(3000);
+        if (this.focusMode === f) { this.focusMode = false; cx.notify(); }
+      });
+    } else {
+      const p = n.type === "post" && this.posts.find(p => p.seq === n.seq);
+      if ((n.type === "post" && (!p || p.att)) && this.bodies[n.seq] == null) this.loadBody(n.seq, cx);
+    }
+    cx.notify();
+  }
+
+  submitFocus(cx) {
+    const f = this.focusMode;
+    if (!f?.n || f.resolved || this.busy) return;
+    const text = this.focusIn.value().trim(), name = f.n.from ?? f.n.player;
+    if (!text) return;
+    const args = f.edit === "r" ? L.replyArgs(this.shownEnsemble, name, text)
+      : f.edit === "t" ? L.taskAddArgs(this.shownEnsemble, name, text) : null;
+    const key = L.needKey(f.n);
+    if (args) this.act([args], cx, () => {
+      if (this.focusMode === f && f.n && L.needKey(f.n) === key) {
+        f.edit = null;
+        this.handle.focus();
+      }
+    });
+  }
+
+  focusAction(key, cx) {
+    const f = this.focusMode;
+    if (key === "escape") {
+      this.focusMode = false;
+      this.handle.focus();
+      return cx.notify();
+    }
+    if (!f.n || this.busy) return;
+    if (key === "cancel") { f.edit = null; return cx.notify(); }
+    if (key === "j") return this.updateFocus(cx, "skip");
+    if (f.resolved) return;
+    const {name, open, task} = L.focusDetails(f.n, this.snap.tasks, this.posts);
+    const idle = f.n.type === "idle", error = f.n.type === "error";
+    if (key === "enter" && !idle) {
+      if (f.n.type !== "post") this.openTerminal(name);
+    } else if (idle && (key === "enter" || key === "second")) {
+      const k = open[key === "enter" ? 0 : 1];
+      if (k) this.act([L.taskArgs(this.shownEnsemble, "give", k.id, name)], cx);
+      else if (key === "enter") return this.focusAction("t", cx);
+    } else if ((key === "r" && !idle) || (key === "t" && idle)) {
+      if (f.edit !== key) this.focusIn.set_value(key === "r" ? `@${name} ` : "");
+      f.edit = key;
+      this.focusIn.focus();
+    } else if (error && (key === "x" || (key === "g" && task))) {
+      f.edit = f.edit === key ? null : key;
+    } else if (key === "remove" && error && f.edit === "x") {
+      this.act([this.ensembleArgs(["remove"], ["--", name])], cx);
+    }
     cx.notify();
   }
 
   focusView(t) {
-    return v_flex().flex_1().child(this.needsView(t, false));
+    const f = this.focusMode, {items, n} = f;
+    const i = items.indexOf(n);
+    const view = v_flex().flex_1().min_h(0).gap(14).p(16).text_size(13).text_color(t.foreground);
+    view.child(h_flex().items_center().gap(10).flex_wrap()
+      .child(div().font_semibold().text_size(18).child("Focus"))
+      .when(!!n, el => el.child(div().text_color(t.muted).child(`${i+1} of ${items.length}, most costly first`)))
+      .child(div().flex_1())
+      .child(this.btn(t, "focus-exit", "Exit  Esc", cx => this.focusAction("escape", cx), {always:true})));
+    if (!n) return view.child(div().text_size(18).child("Nothing needs you"));
+    view.child(h_flex().gap(5).flex_wrap().children(items.map((_,j) =>
+      div().size(8).rounded(4).bg(i === j ? t.accent : t.border))));
+    const {name, headline, open, task, post, last} = L.focusDetails(n, this.snap.tasks, this.posts);
+    const m = this.player(name);
+    const label = text => div().font_semibold().text_size(12).text_color(t.muted).child(text);
+    const title = k => `#${k.id} ${k.title}`;
+    const left = v_flex().gap(8).min_w(0)
+      .child(h_flex().items_center().gap(7).child(this.needMark(t,n)).child(div().text_size(18).font_semibold().child(headline)))
+      .child(div().text_color(t[L.needColor(n)]).child(L.needWait(n)))
+      .child(n.type === "post" ? div().rounded(8).p(12).bg(t.raised).child(this.bodies[n.seq] ?? post?.text ?? n.text)
+        : n.type === "idle" ? v_flex().gap(6).rounded(8).p(12).bg(t.raised).child(label("Oldest open tasks"))
+          .children(open.length ? open.map(k => div().child(title(k))) : [div().child("No open tasks")])
+        : this.promptBox(t, m, n.msg))
+      .child(label("Task")).child(div().child(task ? title(task) : L.needTask(m,this.snap.tasks) || "None"))
+      .child(label("Last cue")).child(div().child(last ? `${last.from} → ${L.recipients(last,this.snap.me)} · ${last.text}` : "None"))
+      .child(label("Queued")).child(div().child(String(m?.undelivered ?? 0)));
+    const right = v_flex().gap(9).items_start();
+    const button = (key, text, solid = false) => right.child(this.btn(t, "focus-"+key, text,
+      cx => this.focusAction(key,cx), {solid, h:30, color:key === "x" ? t.ansi1 : t.foreground}));
+    if (f.resolved) right.child(label("Resolved · Move the pointer away to continue"));
+    else {
+      if (n.type === "idle") {
+        open.forEach((k,j) => button(j ? "second" : "enter", `Give #${k.id}${j ? "" : "  ⏎"}`, !j));
+        button("t","New task  t", !open.length);
+      } else {
+        if (n.type !== "post") button("enter","Open terminal  ⏎",true);
+        button("r",n.type === "post" ? "Write a reply  r" : "Message  r", n.type === "post");
+      }
+      if (f.edit === "r" || f.edit === "t") right.child(this.field(t,this.focusIn,true)).child(label("Enter to send"));
+      if (n.type === "error") {
+        if (task) button("g", `Give #${task.id} to another  g`);
+        if (task && f.edit === "g") right.child(this.giveChoices(t,task));
+        button("x","Remove  x");
+        if (f.edit === "x" && m) {
+          right.child(div().child(L.removeNote(m)));
+          button("remove","Confirm removal");
+          button("cancel","Cancel");
+        }
+      }
+    }
+    button("j","Skip for now  j");
+    if (items.length > 1) right.child(label("Up next"))
+      .child(div().child(L.focusDetails(items[(i+1)%items.length], this.snap.tasks, this.posts).headline));
+    const narrow = this.width < L.NARROW;
+    const body = (narrow ? v_flex() : h_flex()).id("focus-item").gap(18).items_start()
+      .on_hover((hover,cx) => {
+        f.hover = hover;
+        if (!hover && f.resolved && this.focusMode === f) this.updateFocus(cx);
+      })
+      .child(narrow ? left.w_full() : left.flex_1()).child(narrow ? right.w_full() : right.w(255));
+    return view.child(v_flex().id("focus-scroll-"+L.needKey(n)).flex_1().min_h(0).overflow_y_scrollbar().child(body));
   }
 
   needsView(t, narrow) {
@@ -1051,11 +1195,7 @@ export default class MaestroPanel extends View {
     this.revealNeed = false;
     const list = v_flex().id("needs-list").track_scroll(this.needsScroll).overflow_y_scrollbar()
       .max_h(Math.min(365, limit)).children(rows.map(r => this.needRow(t, r).h(height(r))));
-    const focus = count ? this.btn(t, "focus-needs", this.focusMode ? "Exit Esc" : "Focus ▸ F", cx => {
-      if (!this.focusMode) return this.openFocus(cx);
-      this.focusMode = false;
-      cx.notify();
-    }, { h: 20 }) : null;
+    const focus = count ? this.btn(t, "focus-needs", "Focus ▸ F", cx => this.openFocus(cx), { h: 20 }) : null;
     return v_flex().flex_none()
       .child(this.section(t, "sec-needs", count ? `NEEDS YOU (${count})` : "NEEDS YOU", focus))
       .child(count || rows.length ? list : div().px(10).pb(6).text_size(12).text_color(t.dim).child("Nothing needs you right now."));
@@ -1560,14 +1700,15 @@ export default class MaestroPanel extends View {
     const a = L.needAction(n, this.snap.players, this.snap.tasks);
     const wait = L.needWait(n);
     const more = needs.length - 1;
-    const line = h_flex().id("strip").px(10).h(30).gap(6).items_center().cursor_pointer().flex_none()
-      .bg(t.raised).border_b(1).border_color(n.type === "blocked" ? t.blocked : t.border)
+    const line = h_flex().id("strip").px(10).h(30).gap(6).items_center().flex_none()
+      .bg(t.raised).border_b(1).border_color(n.type === "blocked" ? t.amber : t.border)
       .on_hover((h, cx) => { this.stripHeld = h ? key : null; cx.notify(); })
-      .on_click((_e, cx) => { this.handle.focus(); this.doNeed(n, cx); })
       .child(div().flex_none().text_size(10.5).font_semibold().text_color(t.dim).child(`NEEDS YOU (${needs.length})`))
       .child(this.needMark(t, n))
-      .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(L.needText(n, Date.now(), this.snap.tasks)))
-      .when(!!wait, (el) => el.child(div().flex_none().text_size(11).text_color(n.type === "blocked" ? t.blocked : t.dim).child(wait)))
+      .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground)
+        .id("strip-title").cursor_pointer().on_click((_e, cx) => { this.handle.focus(); this.doNeed(n, cx); })
+        .child(L.needText(n, Date.now(), this.snap.tasks)))
+      .when(!!wait, (el) => el.child(div().flex_none().text_size(11).text_color(t[L.needColor(n)]).child(wait)))
       .child(this.btn(t, "strip-act", `${a.label} ${a.hint}`, (cx) => { this.doNeed(n, cx); }, { solid: true, always: true }))
       .when(more > 0, (el) => el.child(this.btn(t, "strip-more", this.stripOpen ? "Hide" : `${more} more ▾`, (cx) => {
         this.stripOpen = !this.stripOpen; cx.notify();
@@ -1579,7 +1720,7 @@ export default class MaestroPanel extends View {
 
   needMark(t, n) {
     const m = this.player(n.player);
-    return n.type === "blocked" ? this.mark(t, "blocked")
+    return n.type === "blocked" ? this.mark({ ...t, blocked: t.amber }, "blocked")
       : n.type === "post" ? div().w(14).flex_none().font_semibold().text_color(t.accent).child("@")
       : n.type === "idle" ? this.mark(t, "idle") : this.mark(t, m?.status === "gone" ? "gone" : "error");
   }
@@ -1598,14 +1739,13 @@ export default class MaestroPanel extends View {
     const kids = [];
     for (const e of edges) {
       const a = seats[e.from], b = seats[e.to];
-      const dx = b.x - a.x, dy = b.y - a.y;
-      const qx = a.x + dx / 2 - dy * .16, qy = a.y + dy / 2 + dx * .16;
+      const {qx,qy} = L.miniCurve(a,b,Object.values(seats).filter(p => p !== a && p !== b));
       const r = 22 / Math.hypot(qx - a.x, qy - a.y);
       if (r >= 1) continue;
       this.arrow(kids, e, t.muted, z, a.x, a.y, qx, qy, b.x + (qx - b.x) * r, b.y + (qy - b.y) * r);
     }
     for (const [name, {x, y, share, waiting, gone}] of Object.entries(seats)) {
-      if (waiting && !gone) kids.push(div().absolute().top(y - 24).left(x - 24).size(48).rounded(24).border(2).border_dashed().border_color("#e99b14"));
+      if (waiting && !gone) kids.push(div().absolute().top(y - 24).left(x - 24).size(48).rounded(24).border(2).border_dashed().border_color(t.amber));
       kids.push(div().absolute().left(x - 18).top(y - 18).size(36).rounded(18).bg(t.raised)
         .border(2).border_color(gone ? t.dim : t.border).when(gone, el => el.border_dashed())
         .flex().items_center().justify_center().text_color(gone ? t.dim : t.foreground).child(name.slice(0,2).toUpperCase()));
@@ -1629,7 +1769,9 @@ export default class MaestroPanel extends View {
   }
 
   giveChoices(t, k) {
-    return h_flex().gap(4).flex_wrap().children(this.snap.players.filter(m => m.status !== "gone" && m.name !== k.owner)
+    return h_flex().gap(4).flex_wrap().items_center()
+      .child(div().text_color(t.muted).child(L.giveLabel(k.id)))
+      .children(this.snap.players.filter(m => m.status !== "gone" && m.name !== k.owner)
       .map(m => this.btn(t, `tgo-${k.id}-${m.name}`, m.name, cx => {
         this.giveFor = null;
         this.act([L.taskArgs(this.shownEnsemble, "give", k.id, m.name)], cx);
@@ -2155,8 +2297,8 @@ export default class MaestroPanel extends View {
   }
 
   render() {
-    if (this.full) return this.fullView(theme());
     const t = { ...theme(), amber: "#e99b14" };
+    if (this.full) return this.fullView(t);
     const narrow = this.width < L.NARROW;
     const s = this.snap;
     // Only an inspector drawn in this frame may ask for a peek; anything else stops the poll.

@@ -855,3 +855,40 @@ test("Overview omits you before capping arrows and counts only fresh incoming cu
   assert.ok(edges.every(e => e.to !== "you"));
   assert.equal(L.freshToMe(posts, 1, "you"), 1);
 });
+
+test("Focus keeps the item through insertions and advances in queue order", () => {
+  const items = ["qa","pm","docs"].map(player => ({type:"blocked",player}));
+  const first = L.focusItem(items);
+  assert.equal(first, items[0]);
+  assert.equal(L.focusItem(items, items, first, "skip"), items[1]);
+  assert.equal(L.focusItem(items, items, items[2], "skip"), first);
+  assert.equal(L.focusItem(items, items.slice(1), items[1]), items[1]);
+  const rest = [first,items[2]];
+  assert.equal(L.focusItem(rest, items, items[1], "hover"), items[1]);
+  assert.equal(L.focusItem(rest, items, items[1]), items[2]);
+  assert.equal(L.focusItem([], items, first), null);
+});
+
+test("Focus finds the last related cue, attachment, two oldest tasks and possible handoff", () => {
+  const tasks = [5,3,7].map(id => ({id,state:"open"}));
+  tasks.push({id:4, state:"claimed", owner:"qa"});
+  const posts = [{seq:6,from:"qa",att:"a"}, {seq:7,to:["qa"]}, {seq:8,from:"pm"}];
+  const post = L.focusDetails({type:"post",seq:6,from:"qa"},tasks,posts);
+  assert.equal(post.last.seq,7);
+  assert.equal(post.post.att,"a");
+  assert.equal(post.headline,"qa asks you");
+  assert.deepEqual(L.focusDetails({type:"idle",player:"qa"},tasks,posts).open.map(k=>k.id),[3,5]);
+  assert.equal(L.focusDetails({type:"error",player:"qa"},tasks,posts).task.id,4);
+});
+
+test("Mini stage routes a cue clear of the label below a seat", () => {
+  const a = {x:300,y:163}, b = {x:38,y:100}, qa = {x:125,y:63};
+  const {qx,qy} = L.miniCurve(a,b,[qa]);
+  for (let i=0; i<=100; i++) {
+    const u=i/100, at = (x,c,y) => x*(1-u)**2 + 2*c*u*(1-u) + y*u*u;
+    assert.ok(Math.abs(at(a.x,qx,b.x)-qa.x)>37 || Math.abs(at(a.y,qy,b.y)-qa.y-32)>9);
+  }
+  assert.equal(L.needColor({type:"blocked"}), "amber");
+  assert.equal(L.needColor({type:"error"}), "ansi1");
+  assert.equal(L.giveLabel(2), "Give #2 to");
+});

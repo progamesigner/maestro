@@ -43,6 +43,26 @@ takes you back to the latest cue. Type `@name ` to set the recipient chip.
 The panel drops blank rows from terminal previews and scrolls the selected
 card into view with its action.
 
+## Focus
+
+Press `f` outside a text field or choose Focus in the sidebar or Overview.
+Work through Needs you in order. Each item shows its wait, task, latest cue
+and queued count. The dots mark your position. Press `j` to skip or `Esc`
+to return to the previous view.
+
+- For a blocked player or an error, check the live preview. Press Enter to
+  open the terminal or `r` to message the player.
+- For a question, Focus loads the full post with `baton read N` when it has
+  an attachment. Press `r`, type your reply and press Enter.
+- For a resting player, Enter gives them the oldest open task. You can
+  choose the second task or press `t` to write a new one.
+- On an error, `g` opens the list of players who can take over the task.
+  Press `x` to review removal before confirming.
+
+When an item resolves, Focus advances. If the pointer is over the item,
+move it away to continue. When the queue empties, the previous view returns
+after three seconds. New items wait there until you open Focus again.
+
 ## Flows, fastest path first
 
 | You want to | Path |

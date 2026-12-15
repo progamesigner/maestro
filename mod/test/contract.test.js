@@ -91,12 +91,19 @@ test("fake-baton's --json outputs follow docs/snapshot.schema.json", { skip: !py
     for (const next of [
       ["cue", "--", `@${a} hello`], ["tutti", "--", "standup"], ["say", b, "@you a question"],
       ["task", "add", "--", "open one"], ["task", "add", "--to", a, "--", "given one"], () => ["task", "give", String(run("snapshot", "--json").tasks.find((t) => t.state === "open").id), "--", b],
+      ["task", "give", "--", "1", "design"],
       ["kill", "--", a], ["revive", "--", a], ["add", "--agent", "codex", "--", "newbie"], ["pass", "--", b],
     ].map((x) => (typeof x === "function" ? x : () => x))) {
       const action = next();
       const r = spawnSync("python3", [join(here, "..", "dev", "fake-baton"), ...action], { env: { ...process.env, FAKE_BATON_STATE: state }, encoding: "utf8" });
       assert.equal(r.status, 0, `fake-baton ${action.join(" ")}: ${r.stderr}`);
       assert.deepEqual(check("#", run("snapshot", "--json")), [], `snapshot after ${action.join(" ")}`);
+      if (action[1] === "give") {
+        const snap = run("snapshot", "--json");
+        assert.equal(snap.posts.at(-1).notice, true);
+        assert.ok(snap.needs_you.some(n => n.type === "post" && n.from === b));
+        if (action.at(-1) === "design") assert.equal(snap.tasks.find(k => k.id === 1).owner, "design");
+      }
     }
     for (const mode of ["off", "core", "missing-ensemble"]) {
       spawnSync("python3", [join(here, "..", "dev", "fake-baton"), "fail", mode], { env: { ...process.env, FAKE_BATON_STATE: state } });
