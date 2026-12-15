@@ -1,0 +1,95 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+
+// Load the real panel handlers without a desktop window.
+const stubs = {
+  "gpui-kit": "export class View {} export const div = () => chain, PathBuilder = null;",
+  "gpui-base": "export const v_flex = () => chain, h_flex = v_flex, InputState=0, Input=0, ScrollHandle=0, VirtualListScrollHandle=0, v_virtual_list=0, Scrollbar=0;",
+  herdr: "export const exec=0, appHome=0, checking=0, run=0, theme=0, panes=0, terminalRows=0, props=0, nextCommand=0, window=0;",
+};
+const hooks = registerHooks({
+  resolve(name, context, next) {
+    if (!Object.hasOwn(stubs, name)) return next(name, context);
+    const source = "const chain = new Proxy({}, {get: () => () => chain});" + stubs[name];
+    return {shortCircuit:true, url:"data:text/javascript," + encodeURIComponent(source)};
+  },
+});
+const {default: Panel} = await import("../main.js");
+hooks.deregister();
+
+const cx = {notify() {}, stop_propagation() {}};
+
+function panel(type, status) {
+  const p = new Panel();
+  p.snap = {ensemble:{id:"abc"}, players:[{name:"docs",status,terminal:"t4"}], tasks:[]};
+  p.posts = [];
+  p.focusMode = {n:{type,player:"docs"}};
+  p.act = commands => { p.commands = commands; };
+  p.openTerminal = name => { p.opened = name; };
+  return p;
+}
+
+test("Focus Enter revives an exited player and opens a live error terminal", () => {
+  const gone = panel("error","gone");
+  gone.focusAction("enter", cx);
+  assert.deepEqual(gone.commands, [["revive","--ensemble","abc","--","docs"]]);
+  assert.equal(gone.opened, undefined);
+  const live = panel("error","error");
+  live.focusAction("enter", cx);
+  assert.equal(live.opened, "docs");
+});
+
+test("an empty inspector preserves the blocked card's terminal refresh", () => {
+  const p = panel("blocked","blocked");
+  p.preview = () => ["permission?"];
+  p.terminalLines(p.snap.players[0]);
+  p.inspectorView({});
+  assert.equal(p.previewing, true);
+});
+
+test("Escape cancels the Focus editor before leaving the queue", () => {
+  const p = panel("post","working"), f = p.focusMode;
+  let focused = false;
+  p.handle = {is_focused: () => focused, focus: () => { focused = true; }};
+  for (const name of ["focus","reply","title","goal","role","name","task","baton"]) p[name+"In"] = {blur() {}};
+  p.composer = {blur() {}};
+  f.edit = "r";
+  p.onKey({key:"escape"}, cx);
+  assert.equal(p.focusMode, f);
+  assert.equal(f.edit, null);
+  p.onKey({key:"escape"}, cx);
+  assert.equal(p.focusMode, false);
+});
+
+test("Focus give, remove and add keep the ensemble and option delimiter", () => {
+  const p = panel("idle","idle");
+  p.snap.tasks = [{id:7,state:"open"}];
+  p.focusAction("enter", cx);
+  assert.deepEqual(p.commands, [["task","give","--ensemble","abc","--","7","docs"]]);
+  p.focusIn = {value: () => "--urgent"};
+  p.focusMode.edit = "t";
+  p.submitFocus(cx);
+  assert.deepEqual(p.commands, [["task","add","--ensemble","abc","--to","docs","--","--urgent"]]);
+  const err = panel("error","error");
+  err.focusAction("x", cx);
+  assert.equal(err.commands, undefined);
+  err.focusAction("remove", cx);
+  assert.deepEqual(err.commands, [["remove","--ensemble","abc","--","docs"]]);
+});
+
+test("the first move outside a redrawn resolved item releases Focus", () => {
+  const p = panel("error","gone"), f = p.focusMode;
+  f.items = [f.n];
+  f.hover = true;
+  p.snap.needs_you = [];
+  p.updateFocus(cx);
+  assert.equal(f.resolved, true);
+  const bounds = {width:300, height:100};
+  p.releaseFocus({bounds, local_position:{x:10,y:10}}, cx);
+  assert.equal(f.resolved, true);
+  let timers = 0;
+  p.releaseFocus({bounds, local_position:{x:10,y:101}}, {...cx, spawn: () => timers++});
+  assert.equal(f.complete, true);
+  assert.equal(timers, 1);
+});

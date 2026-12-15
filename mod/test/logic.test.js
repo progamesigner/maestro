@@ -809,7 +809,7 @@ test("health accounts for every seat and roster chips have one priority", () => 
   const players = ["working","starting","blocked","done","idle","","gone","error"].map(status => ({status}));
   assert.deepEqual(L.health(players).map(g => g.count), [2,1,3,2]);
   assert.equal(L.health(players)[1].color, "amber");
-  const m = { name: "qa", undelivered: 3, task: 4, progress: 34 };
+  const m = { name: "qa", status: "working", undelivered: 3, task: 4, progress: 34 };
   const s = { tasks: [{ id: 4, title: "Check" }], leases: [{player:"qa", glob:"src/**"}] };
   assert.equal(L.rosterDetail(m,s).line, "#4 Check · 34%");
   assert.equal(L.rosterDetail(m,s).chip, "src/**");
@@ -911,4 +911,28 @@ test("Give excludes the current owner, exited, terminal-less and starting player
   const players = ["working","idle","done","blocked","error","gone","","starting"]
     .map(status => ({name:status || "intern", status}));
   assert.deepEqual(L.giveCandidates(players, "idle").map(m => m.name), ["working","done","blocked","error"]);
+});
+
+test("a lease without a usable start keeps its countdown but has no share", () => {
+  const expires = "2026-12-15T11:00:00Z", now = Date.parse(expires) - 3000000;
+  for (const since of [undefined, 0, "0001-01-01T00:00:00Z", "invalid", expires, "2026-12-15T12:00:00Z"]) {
+    assert.equal(L.leaseShare({since, expires}, now), null, String(since));
+  }
+  assert.match(L.leaseLeft(expires, now), /50m/);
+});
+
+test("only working players show progress, with or without a task", () => {
+  const snap = {tasks:[{id:1,title:"Cart"}], leases:[]};
+  for (const status of Object.keys(L.STATUS)) {
+    for (const task of [0,1]) {
+      const {line} = L.rosterDetail({task,status,progress:40}, snap);
+      assert.equal(line.includes("40%"), status === "working", `${status} task ${task}`);
+    }
+  }
+});
+
+test("Focus holds even the last resolved item until the pointer leaves", () => {
+  const n = {type:"error", player:"docs"};
+  assert.equal(L.focusItem([], [n], n, "hover"), n);
+  assert.equal(L.focusItem([], [n], n), null);
 });

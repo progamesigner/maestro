@@ -36,8 +36,8 @@ the oldest open task. Select a question to reply inline with Enter.
 
 The header names the conductor and hub. The bar shows each status group’s
 share of the ensemble. Symbols and counts below it identify the groups.
-Player rows show the current task and progress, then the first lease, queue
-length or Revive action.
+Player rows show the current task, then the first lease, queue length or
+Revive action. Progress appears only while the player is working.
 
 Filter cues by All, To me, Unanswered or Tasks. Expand a group of consecutive
 `notice: true` posts to see each update. When you scroll up, **N new ↓**
@@ -50,10 +50,12 @@ card into view with its action.
 Press `f` outside a text field or choose Focus in the sidebar or Overview.
 Work through Needs you in order. Each item shows its wait, task, latest cue
 and queued count. The dots mark your position. Press `j` to skip or `Esc`
-to return to the previous view.
+to return to the previous view. While editing a reply or task, the first
+`Esc` cancels the edit and keeps your place in Focus.
 
 - For a blocked player or an error, check the live preview. Press Enter to
-  open the terminal or `r` to message the player.
+  open the terminal or `r` to message the player. If the player exited,
+  Enter runs Revive.
 - For a question, Focus loads the full post with `baton read N` when it has
   an attachment. Press `r`, type your reply and press Enter.
 - For a resting player, Enter gives them the oldest open task. You can
@@ -212,4 +214,4 @@ check the same example, the fixtures and `fake-baton` against the
 - Text fields are stored as given by the core, so a document written with `hc doc set` can hold anything. baton drops control and format characters on entry, but it keeps variation selectors (U+FE00–FE0F, U+E0100–E01EF) and invisible letters such as U+3164. The panel should escape what it shows and not trust that a field is a single line.
 - Posts may carry `notice: true`, which marks a notice baton wrote for a command, such as a task change or a pass.
 
-Each lease has RFC 3339 timestamps `since` and `expires`. Taking or renewing a lease resets `since`. The remaining bar shows the time left divided by the current lease duration, clamped to 0–100%.
+Each lease has RFC 3339 timestamps `since` and `expires`. Taking or renewing a lease resets `since`. The remaining bar shows the time left divided by the current lease duration, clamped to 0–100%. If `since` is missing, zero, invalid or at least as late as `expires`, the panel shows only the countdown. Older leases serialize their unknown start as `0001-01-01T00:00:00Z`.

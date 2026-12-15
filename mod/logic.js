@@ -191,11 +191,6 @@ export function mergePosts(kept, incoming, limit = 500) {
   return all.length > limit ? all.slice(all.length - limit) : all;
 }
 
-export function filterPosts(posts, filter, me) {
-  if (filter === "me") return posts.filter((p) => (p.to ?? []).includes(me) || (p.to ?? []).includes("all"));
-  return posts;
-}
-
 export function recipients(p, me) {
   const to = p.to ?? [];
   if (!to.length) return "all";
@@ -697,12 +692,13 @@ export function taskActions(task) {
   return task.state === "done" ? ["reopen"] : [];
 }
 
-// Time left on a lease: two units, seconds padded once minutes show.
 export function leaseShare({ since, expires }, now = Date.now()) {
+  if (typeof since !== "string" || since === "0001-01-01T00:00:00Z") return null;
   const end = Date.parse(expires), duration = end - Date.parse(since);
-  return duration > 0 ? Math.max(0, Math.min(1, (end - now) / duration)) : 0;
+  return duration > 0 ? Math.max(0, Math.min(1, (end - now) / duration)) : null;
 }
 
+// Time left on a lease: two units, seconds padded once minutes show.
 export function leaseLeft(expires, now = Date.now()) {
   const s = Math.floor((Date.parse(expires) - now) / 1000);
   if (!(s > 0)) return "ending";
@@ -936,7 +932,7 @@ export function health(players) {
 export function rosterDetail(m, snap, idle) {
   const task = snap.tasks.find(k => k.id === m.task);
   const glob = snap.leases.find(l => l.player === m.name)?.glob;
-  const progress = progressText(m.progress);
+  const progress = m.status === "working" ? progressText(m.progress) : "";
   const line = task ? `#${task.id} ${task.title}` : playerLine(m, idle);
   const chip = m.status === "gone" ? "Revive" : glob || (m.undelivered ? `${m.undelivered} queued` : "");
   return { line: [line, progress].filter(Boolean).join(" · "), chip, glob };
@@ -986,10 +982,11 @@ export function overview(s, width) {
 }
 
 export function focusItem(items, previous = [], current, action) {
-  if (!items.length || !current) return items[0] ?? null;
+  if (!current) return items[0] ?? null;
   const key = needKey(current), live = new Map(items.map(n => [needKey(n), n]));
   if (action !== "skip" && live.has(key)) return live.get(key);
   if (action === "hover") return current;
+  if (!items.length) return null;
   const i = previous.findIndex(n => needKey(n) === key);
   for (const n of previous.slice(i + 1)) if (live.has(needKey(n))) return live.get(needKey(n));
   return items[0];

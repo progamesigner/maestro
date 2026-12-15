@@ -743,7 +743,7 @@ export default class MaestroPanel extends View {
     // Keys typed into a field reach this handler too; only Escape is ours then.
     if (!this.handle.is_focused()) {
       if (e.key === "escape") {
-        if (this.focusMode) this.focusAction("escape", cx);
+        if (this.focusMode) this.focusAction("cancel", cx);
         for (const s of [this.focusIn, this.replyIn, this.composer, this.titleIn, this.goalIn, this.roleIn, this.nameIn, this.taskIn, this.batonIn]) s.blur();
         this.handle.focus();
         cx.stop_propagation();
@@ -1073,6 +1073,13 @@ export default class MaestroPanel extends View {
     cx.notify();
   }
 
+  // A redraw can lose the hover exit event while the pointer stays still.
+  releaseFocus({bounds, local_position: {x, y}}, cx) {
+    if (!this.focusMode?.resolved || (x >= 0 && x < bounds.width && y >= 0 && y < bounds.height)) return;
+    this.focusMode.hover = false;
+    this.updateFocus(cx);
+  }
+
   submitFocus(cx) {
     const f = this.focusMode;
     if (!f?.n || f.resolved || this.busy) return;
@@ -1096,14 +1103,14 @@ export default class MaestroPanel extends View {
       this.handle.focus();
       return cx.notify();
     }
-    if (!f.n || this.busy) return;
     if (key === "cancel") { f.edit = null; return cx.notify(); }
+    if (!f.n || this.busy) return;
     if (key === "j") return this.updateFocus(cx, "skip");
     if (f.resolved) return;
     const {name, open, task} = L.focusDetails(f.n, this.snap.tasks, this.posts);
     const idle = f.n.type === "idle", error = f.n.type === "error";
     if (key === "enter" && !idle) {
-      if (f.n.type !== "post") this.openTerminal(name);
+      if (f.n.type !== "post") return this.doNeed(f.n, cx);
     } else if (idle && (key === "enter" || key === "second")) {
       const k = open[key === "enter" ? 0 : 1];
       if (k) this.act([L.taskArgs(this.shownEnsemble, "give", k.id, name)], cx);
@@ -1155,7 +1162,10 @@ export default class MaestroPanel extends View {
         open.forEach((k,j) => button(j ? "second" : "enter", `Give #${k.id}${j ? "" : "  ⏎"}`, !j));
         button("t","New task  t", !open.length);
       } else {
-        if (n.type !== "post") button("enter","Open terminal  ⏎",true);
+        if (n.type !== "post") {
+          const action = L.needAction(n, this.snap.players);
+          button("enter", action.act === "revive" ? "Revive  ⏎" : "Open terminal  ⏎", true);
+        }
         button("r",n.type === "post" ? "Write a reply  r" : "Message  r", n.type === "post");
       }
       if (f.edit === "r" || f.edit === "t") right.child(this.field(t,this.focusIn,true)).child(label("Enter to send"));
@@ -1175,10 +1185,8 @@ export default class MaestroPanel extends View {
       .child(div().child(L.focusDetails(items[(i+1)%items.length], this.snap.tasks, this.posts).headline));
     const narrow = this.width < L.NARROW;
     const body = (narrow ? v_flex() : h_flex()).id("focus-item").gap(18).items_start()
-      .on_hover((hover,cx) => {
-        f.hover = hover;
-        if (!hover && f.resolved && this.focusMode === f) this.updateFocus(cx);
-      })
+      .on_hover(hover => { if (!f.resolved) f.hover = hover; })
+      .when(f.resolved, el => el.on_window_mouse_move((event,cx) => this.releaseFocus(event,cx)))
       .child(narrow ? left.w_full() : left.flex_1()).child(narrow ? right.w_full() : right.w(255));
     return view.child(v_flex().id("focus-scroll-"+L.needKey(n)).flex_1().min_h(0).overflow_y_scrollbar().child(body));
   }
@@ -1490,7 +1498,6 @@ export default class MaestroPanel extends View {
   inspectorView(t) {
     const name = this.sel?.kind === "player" ? this.sel.key : this.sel?.kind === "need" ? this.selectedNeed()?.player : null;
     const m = name ? this.player(name) : null;
-    this.previewing = false;
     if (!m) {
       return v_flex().p(12).gap(6).child(div().text_size(12).text_color(t.dim)
         .child("Select a player to see its terminal, task, leases and diff."));
@@ -2219,10 +2226,11 @@ export default class MaestroPanel extends View {
 
   // Each lock with its holder and a countdown; Break asks first, and the holder's name opens its card.
   leaseMeter(t, lease) {
+    const share = L.leaseShare(lease);
     return v_flex().w(110).flex_none().gap(3)
       .child(div().text_size(12).text_color(t.muted).child(`${L.leaseLeft(lease.expires)} left`))
-      .child(div().h(4).w_full().rounded(2).bg(t.border)
-        .child(div().h_full().rounded(2).bg(t.accent).w(`${L.leaseShare(lease) * 100}%`)));
+      .when(share !== null, el => el.child(div().h(4).w_full().rounded(2).bg(t.border)
+        .child(div().h_full().rounded(2).bg(t.accent).w(`${share * 100}%`))));
   }
 
   leasesView(t) {

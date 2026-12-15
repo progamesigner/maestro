@@ -412,3 +412,30 @@ func TestSnapshotDistinguishesNoticesFromPlayerCues(t *testing.T) {
 		t.Fatalf("notice flags = %s", raw)
 	}
 }
+
+func TestSnapshotLeaseWithoutStoredStart(t *testing.T) {
+	s, core, c, clock := snapshotEnsemble(t)
+	ctx := t.Context()
+	key := ensembleDoc(c.ID)
+	doc, err := core.DocGet(ctx, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored map[string]json.RawMessage
+	if err := json.Unmarshal(doc.Value, &stored); err != nil {
+		t.Fatal(err)
+	}
+	expires := clock.t.Add(50 * time.Minute).Format(time.RFC3339)
+	stored["leases"] = json.RawMessage(fmt.Sprintf(`[{"glob":"src/**","player":"pm","expires":%q}]`, expires))
+	if _, err := core.DocSet(ctx, key, stored, doc.Version); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := s.Snapshot(ctx, core, SnapshotOptions{Ensemble: c.ID})
+	if err != nil || len(snap.Leases) != 1 {
+		t.Fatalf("snapshot = %+v, %v", snap, err)
+	}
+	raw, err := json.Marshal(snap.Leases[0])
+	if err != nil || !bytes.Contains(raw, []byte(`"since":"0001-01-01T00:00:00Z"`)) || !bytes.Contains(raw, []byte(expires)) {
+		t.Fatalf("legacy lease = %s, %v", raw, err)
+	}
+}
