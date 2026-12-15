@@ -88,8 +88,8 @@ func (r *runner) initConductor(title, goal string, o conductorOpts) (initDone, e
 	}
 	r.st.Notify(r.ctx, c, p)
 	fmt.Fprintf(r.Stdout, "Posted the goal to %s (#%d).\n", m.Name, p.Seq)
-	fmt.Fprintf(r.Stdout, "Next: baton status to watch the ensemble, baton log to read the board, hc attach %s to see %s work.\n",
-		got.Terminal, m.Name)
+	fmt.Fprintf(r.Stdout, "Next: baton status to watch the ensemble, baton log to read the board, %s attach %s to see %s work.\n",
+		r.hcCommand(), got.Terminal, m.Name)
 	return done, nil
 }
 

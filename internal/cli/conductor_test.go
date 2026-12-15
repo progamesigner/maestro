@@ -44,6 +44,16 @@ func (h *harness) ensembleDoc(id string) ensemble.Ensemble {
 	return c
 }
 
+func TestConductorAttachHintQuotesBatonHC(t *testing.T) {
+	h := newHarness(t)
+	h.getwd = h.dir
+	h.env["BATON_HC"] = "/opt/Dev  team's tools/hc"
+	out := h.ok("init", "--conductor", "claude", "--title", "Checkout", "--goal", "Ship")
+	if !strings.Contains(out, `'/opt/Dev  team'\''s tools/hc' attach `) {
+		t.Fatalf("attach hint: %s", out)
+	}
+}
+
 func TestInitConductorStartsOnlyTheConductor(t *testing.T) {
 	h := newHarness(t)
 	h.getwd = h.dir

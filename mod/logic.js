@@ -383,7 +383,7 @@ export function doctorProblems(out) {
   const rank = { fail: 0, warn: 1 };
   return j.checks
     .filter((c) => c && c.state in rank)
-    .map((c) => ({ state: c.state, name: clean(c.name), detail: clean(c.detail).replace(/\s+/g, " ").trim(), fix: clean(c.fix).replace(/\s+/g, " ").trim() }))
+    .map((c) => ({ state: c.state, name: clean(c.name), detail: clean(c.detail).replace(/\s+/g, " ").trim(), fix: clean(c.fix).replace(/[\n\t]+/g, " ").trim() }))
     .sort((a, b) => rank[a.state] - rank[b.state]);
 }
 
@@ -484,7 +484,8 @@ export function explainFailure(err, hub = null) {
   }
   if (/\bstart hc connect\b/.test(line)) return { text: "baton cannot start hc, the herdr-core client.", fix: "Install herdr-core, or put hc on the PATH herdr-app runs baton with." };
   if (/\bhc connect ended\b|connection refused|cannot (connect|reach)\b.*\bherdr-core\b|\bherdr-core\b.*\b(unreachable|not running|unavailable)\b/i.test(line)) {
-    return { text: `herdr-core is not reachable: ${line.replace(/^.*herdr-core:\s*/i, "")}`, fix: "hc server start" };
+    // Only doctor on the selected hub knows BATON_HC and can quote the server command.
+    return { text: `herdr-core is not reachable: ${line.replace(/^.*herdr-core:\s*/i, "")}`, fix: "baton doctor" };
   }
   if (err.version != null) return { text: `baton sent snapshot version ${err.version}; this panel reads version ${SNAPSHOT_VERSION}.`, fix: "Update baton and the mod together." };
   if (err.parse) return { text: "baton printed something that is not a snapshot.", fix: "baton snapshot --json" };

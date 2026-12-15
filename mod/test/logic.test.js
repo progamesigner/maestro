@@ -314,12 +314,19 @@ test("--ensemble goes before positional arguments", () => {
   assert.deepEqual(L.withEnsemble(["cue"], null, ["@pm hi"]), ["cue", "@pm hi"]);
 });
 
+test("core recovery uses the command quoted by doctor on the selected hub", () => {
+  for (const fix of ["hc server start", String.raw`'/opt/Dev  team'\''s tools/hc' server start`]) {
+    const checks = [{ name: "core", state: "fail", fix }];
+    assert.equal(L.doctorProblems(JSON.stringify({ checks }))[0].fix, fix);
+  }
+});
+
 test("failures become one line with the fix", () => {
   assert.match(L.explainFailure({ missing: true }).fix, /PATH/);
   const core = L.explainFailure({ code: 1, stderr: "baton: cannot reach herdr-core: hc connect: connection refused\n  at stack" });
-  assert.equal(core.fix, "hc server start");
+  assert.equal(core.fix, "baton doctor");
   assert.ok(!core.text.includes("stack"));
-  assert.equal(L.explainFailure({ code: 1, stderr: "baton: hc connect ended: EOF" }).fix, "hc server start");
+  assert.equal(L.explainFailure({ code: 1, stderr: "baton: hc connect ended: EOF" }).fix, "baton doctor");
   assert.match(L.explainFailure({ code: 1, stderr: 'baton: start hc connect: exec: "hc": executable file not found in $PATH' }).fix, /Install herdr-core/);
   assert.match(L.explainFailure({ version: 2 }).text, /version 2/);
 });
