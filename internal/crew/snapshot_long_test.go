@@ -41,7 +41,7 @@ func TestSnapshotReadsBackOnlyAsFarAsItNeeds(t *testing.T) {
 		unread          []int
 	}{
 		{"cursors near the head", 1000, 10, -1, 1000, []int{1, 2, 3, 4}},
-		{"one member far behind", 1000, 10, 450, 1000, []int{1, 2}},
+		{"one player far behind", 1000, 10, 450, 1000, []int{1, 2}},
 		{"you never posted", 1500, 0, -1, NeedsLookback, []int{1, 2}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

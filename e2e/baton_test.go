@@ -14,7 +14,7 @@ func crew(t *testing.T, init ...string) (c *Core, pm, eng *Agent) {
 	c = Start(t)
 	pm = c.Agent("pm", "working")
 	eng = c.Agent("eng", "idle")
-	c.Do(pm.Addr, append([]string{"init", "--title", "E2E crew", "--lead-self", "--name", "pm", "--agent", "claude"}, init...)...)
+	c.Do(pm.Addr, append([]string{"init", "--title", "E2E ensemble", "--lead-self", "--name", "pm", "--agent", "claude"}, init...)...)
 	c.Do(pm.Addr, "add", "engineer", "--agent", "codex", "--terminal", eng.Addr)
 	return c, pm, eng
 }
@@ -31,7 +31,7 @@ func mustContain(t *testing.T, what, got string, want ...string) {
 func TestInitAndAdd(t *testing.T) {
 	c, pm, eng := crew(t)
 	out := c.Do(pm.Addr, "status")
-	mustContain(t, "status", out, "E2E crew", "led by pm")
+	mustContain(t, "status", out, "E2E ensemble", "conducted by pm")
 	for name, want := range map[string][2]string{"pm": {pm.Addr, "working"}, "engineer": {eng.Addr, "idle"}} {
 		if row := statusRow(t, out, name); row["TERMINAL"] != want[0] || row["STATUS"] != want[1] {
 			t.Errorf("status row %v, want terminal %s and status %s", row, want[0], want[1])
@@ -100,7 +100,7 @@ func TestLeaseBlocksAnotherMembersCommit(t *testing.T) {
 
 func TestPassTheBaton(t *testing.T) {
 	c, pm, eng := crew(t)
-	mustContain(t, "pass", c.Do(pm.Addr, "pass", "engineer"), "engineer now leads crew")
-	c.WaitScreen(eng.Addr, "You lead this crew now")
-	mustContain(t, "status", c.Do(eng.Addr, "status"), "led by engineer")
+	mustContain(t, "pass", c.Do(pm.Addr, "pass", "engineer"), "engineer now conducts ensemble")
+	c.WaitScreen(eng.Addr, "You conduct this ensemble now")
+	mustContain(t, "status", c.Do(eng.Addr, "status"), "conducted by engineer")
 }

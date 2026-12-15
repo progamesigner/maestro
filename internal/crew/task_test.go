@@ -34,7 +34,7 @@ func TestTaskLifecycle(t *testing.T) {
 	n, _ := s.AddTask(ctx, c.ID, You, "Ship it", "")
 	c, _ = s.Load(ctx, c.ID)
 	if n.ID != 3 || c.NextTask != 3 || len(c.Tasks) != 3 {
-		t.Fatalf("third task %+v, crew next %d, %d tasks", n, c.NextTask, len(c.Tasks))
+		t.Fatalf("third task %+v, ensemble next %d, %d tasks", n, c.NextTask, len(c.Tasks))
 	}
 }
 
@@ -46,13 +46,13 @@ func TestTaskPermissions(t *testing.T) {
 		{"owner finishes", "done", "engineer", ""},
 		{"lead finishes", "done", "pm", ""},
 		{"you finish", "done", You, ""},
-		{"another member cannot finish", "done", "qa", "task #1 belongs to engineer"},
+		{"another player cannot finish", "done", "qa", "task #1 belongs to engineer"},
 		{"owner drops", "drop", "engineer", ""},
 		{"lead drops", "drop", "pm", ""},
 		{"you drop", "drop", You, ""},
-		{"another member cannot drop", "drop", "qa", "task #1 belongs to engineer"},
-		{"another member cannot claim", "claim", "qa", "engineer has claimed task #1"},
-		{"a stranger cannot claim", "claim", "ghost", "ghost is not in the crew"},
+		{"another player cannot drop", "drop", "qa", "task #1 belongs to engineer"},
+		{"another player cannot claim", "claim", "qa", "engineer has claimed task #1"},
+		{"a stranger cannot claim", "claim", "ghost", "ghost is not in the ensemble"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _, c := newCrew(t)
@@ -88,7 +88,7 @@ func TestTaskErrors(t *testing.T) {
 	if _, err := s.AddTask(ctx, c.ID, "pm", "  ", ""); err == nil {
 		t.Error("added a task without a title")
 	}
-	if _, err := s.AddTask(ctx, c.ID, "pm", "x", "ghost"); err == nil || !strings.Contains(err.Error(), "ghost is not in the crew") {
+	if _, err := s.AddTask(ctx, c.ID, "pm", "x", "ghost"); err == nil || !strings.Contains(err.Error(), "ghost is not in the ensemble") {
 		t.Errorf("--to ghost: %v", err)
 	}
 	if _, err := s.ClaimTask(ctx, c.ID, 9, "pm"); err == nil || !strings.Contains(err.Error(), "no task #9") {

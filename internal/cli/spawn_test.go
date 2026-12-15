@@ -68,9 +68,9 @@ func TestSpawnStartsTheAgent(t *testing.T) {
 	}
 	m := h.member(id, "reviewer")
 	if m == nil || m.Terminal != run.Address || m.Cwd != h.dir || m.Model != "opus-5" || m.Mode != crew.Shared {
-		t.Errorf("member = %+v", m)
+		t.Errorf("player = %+v", m)
 	}
-	if !strings.Contains(out, "reviewer joined crew "+id) || !strings.Contains(out, run.Address) {
+	if !strings.Contains(out, "reviewer joined ensemble "+id) || !strings.Contains(out, run.Address) {
 		t.Errorf("add said %q", out)
 	}
 	// It receives posts like any member.
@@ -100,10 +100,10 @@ func TestSpawnRefusesBadRequests(t *testing.T) {
 	h.fails("known agents: agy, claude, codex, pi", "add", "x", "--agent", "gemini", "--spawn")
 	h.fails("either --terminal or --spawn", "add", "x", "--agent", "claude", "--spawn", "--terminal", "t9")
 	h.fails("need --spawn", "add", "x", "--agent", "claude", "--terminal", "t9", "--model", "m")
-	h.fails("engineer is already in the crew", "add", "engineer", "--agent", "claude", "--spawn")
-	h.fails("member name", "add", "Bad_Name", "--agent", "claude", "--spawn")
+	h.fails("engineer is already in the ensemble", "add", "engineer", "--agent", "claude", "--spawn")
+	h.fails("player name", "add", "Bad_Name", "--agent", "claude", "--spawn")
 	h.fails("flag provided but not defined: -on", "add", "x", "--agent", "claude", "--spawn", "--on", "box")
-	h.fails("every member runs on the machine that holds the crew", "add", "x", "--agent", "claude", "--terminal", "box/t1")
+	h.fails("every player runs on the machine that holds the ensemble", "add", "x", "--agent", "claude", "--terminal", "box/t1")
 	if len(h.core.Runs) != 0 {
 		t.Fatalf("started %+v", h.core.Runs)
 	}
@@ -147,7 +147,7 @@ func TestSpawnWorktree(t *testing.T) {
 	root, _ := filepath.EvalSymlinks(h.dir)
 	want := filepath.Join(root, ".worktrees", "maestro-"+id+"-dev")
 	if m == nil || m.Cwd != want || len(m.Base) != 40 || h.core.Runs[0].Spec.Cwd != want {
-		t.Fatalf("member = %+v, want cwd %s", m, want)
+		t.Fatalf("player = %+v, want cwd %s", m, want)
 	}
 	if argv := h.core.Runs[0].Spec.Argv; !strings.Contains(argv[len(argv)-1], "own git worktree on branch maestro/"+id+"/dev") {
 		t.Errorf("brief = %s", argv[len(argv)-1])
@@ -202,7 +202,7 @@ func TestSharedDiffAgainstHead(t *testing.T) {
 	if d, errs, code := h.run("diff", "dev"); code != 0 || d != "" || !strings.Contains(errs, "No uncommitted changes in "+h.dir+".\n") {
 		t.Errorf("clean diff: exit %d, stdout %q, stderr %q", code, d, errs)
 	}
-	h.fails("nobody is not in the crew; members: dev, engineer, pm", "diff", "nobody")
+	h.fails("nobody is not in the ensemble; players: dev, engineer, pm", "diff", "nobody")
 }
 
 func TestKillAndRevive(t *testing.T) {
@@ -218,7 +218,7 @@ func TestKillAndRevive(t *testing.T) {
 		t.Errorf("status after kill:\n%s", st)
 	}
 	if h.member(id, "dev") == nil {
-		t.Fatal("kill dropped the member")
+		t.Fatal("kill dropped the player")
 	}
 	h.fails("dev is not running", "kill", "dev")
 	h.ok("revive", "dev")
@@ -282,7 +282,7 @@ func TestRemoveUnbindsAnAgentBatonDidNotStart(t *testing.T) {
 		t.Errorf("t2 = %s %v", got.State, got.Labels)
 	}
 	if h.member(id, "engineer") != nil {
-		t.Error("engineer is still in the crew")
+		t.Error("engineer is still in the ensemble")
 	}
 }
 
@@ -334,7 +334,7 @@ func TestRemove(t *testing.T) {
 	h.env["MAESTRO_MEMBER"] = "engineer"
 	h.ok("lease", "docs/**")
 	delete(h.env, "MAESTRO_MEMBER")
-	h.fails("pm leads the crew", "remove", "pm")
+	h.fails("pm conducts the ensemble", "remove", "pm")
 	out := h.ok("remove", "dev")
 	if !strings.Contains(out, "Removed dev") {
 		t.Errorf("remove said %q", out)
@@ -343,12 +343,12 @@ func TestRemove(t *testing.T) {
 		t.Errorf("terminal state = %s", got.State)
 	}
 	if h.member(id, "dev") != nil {
-		t.Error("dev is still in the crew")
+		t.Error("dev is still in the ensemble")
 	}
 	if doc := h.core.Doc("maestro-" + id); strings.Contains(doc, `"member":"dev"`) || !strings.Contains(doc, `"member":"engineer"`) {
 		t.Errorf("leases = %s", doc)
 	}
-	h.fails("dev is not in the crew", "remove", "dev")
+	h.fails("dev is not in the ensemble", "remove", "dev")
 }
 
 // With the courier running, as init starts it by default, spawn, kill, revive and close keep it apart from

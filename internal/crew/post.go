@@ -79,7 +79,7 @@ func (c *Crew) CheckPost(from, text string) ([]string, error) {
 		return nil, errors.New("nothing to post")
 	}
 	if from != You && c.Members[from] == nil {
-		return nil, fmt.Errorf("%s is not in the crew", from)
+		return nil, fmt.Errorf("%s is not in the ensemble", from)
 	}
 	if err := capped("the post", text, MaxPost); err != nil {
 		return nil, err
@@ -95,9 +95,9 @@ func (c *Crew) CheckPost(from, text string) ([]string, error) {
 	for _, n := range to {
 		if n != "all" && n != You && c.Members[n] == nil {
 			if near := closest(n, append(c.MemberNames(), You, "all")); near != "" {
-				return nil, fmt.Errorf("@%s is not in the crew; did you mean @%s? Members: %s", clip(n, 40), near, strings.Join(c.MemberNames(), ", "))
+				return nil, fmt.Errorf("@%s is not in the ensemble; did you mean @%s? Players: %s", clip(n, 40), near, strings.Join(c.MemberNames(), ", "))
 			}
-			return nil, fmt.Errorf("@%s is not in the crew; members: %s", clip(n, 40), strings.Join(c.MemberNames(), ", "))
+			return nil, fmt.Errorf("@%s is not in the ensemble; players: %s", clip(n, 40), strings.Join(c.MemberNames(), ", "))
 		}
 	}
 	return to, nil

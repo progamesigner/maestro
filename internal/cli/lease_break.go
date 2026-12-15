@@ -8,13 +8,18 @@ import (
 	"github.com/progamesigner/maestro/internal/crew"
 )
 
-const leaseBreakUsage = "usage: baton lease break GLOB|NAME [--member | --glob]"
+const leaseBreakUsage = "usage: baton lease break GLOB|NAME [--player | --glob]"
 
 // leaseBreak releases leases another member holds, tells each holder on the board, and says what it did.
 func (r *runner) leaseBreak(args []string) error {
 	fs, id := r.flags("lease break")
-	member := fs.Bool("member", false, "NAME is a member: break every lease it holds")
-	glob := fs.Bool("glob", false, "GLOB is a leased pattern, even if a member has the same name")
+	member := fs.Bool("player", false, "NAME is a player: break every lease it holds")
+	fs.BoolFunc("member", "old name of --player", func(string) error {
+		r.renamed("--member", "--player")
+		*member = true
+		return nil
+	})
+	glob := fs.Bool("glob", false, "GLOB is a leased pattern, even if a player has the same name")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err

@@ -88,7 +88,7 @@ func TestSnapshotNeedsYou(t *testing.T) {
 			s.Post(ctx, c, "pm", "@engineer the cart")
 			ck.t = t0.Add(time.Hour)
 		}, ""},
-		{"a finished task frees the member", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
+		{"a finished task frees the player", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
 			core.Report("t2", idle, t0)
 			s.AddTask(ctx, c.ID, "pm", "cart", "engineer")
 			s.FinishTask(ctx, c.ID, 1, "engineer", "")
@@ -100,7 +100,7 @@ func TestSnapshotNeedsYou(t *testing.T) {
 		{"terminal unknown to the core", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
 			s.Add(ctx, c.ID, Member{Name: "design", Terminal: "t9"})
 		}, "error:design"},
-		{"a member without a terminal needs nothing", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
+		{"a player without a terminal needs nothing", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
 			s.Add(ctx, c.ID, Member{Name: "design"})
 		}, ""},
 		{"answering one sender leaves the others' posts", func(s *Store, core *hctest.Core, c *Crew, ck *clock) {
@@ -176,10 +176,10 @@ func TestSnapshotWithoutCrew(t *testing.T) {
 	s.Close(context.Background(), c.ID, You)
 	snap, _ = s.Snapshot(context.Background(), core, SnapshotOptions{})
 	if snap.Crew != nil || snap.Token == before {
-		t.Errorf("after close: crew %+v, token %s", snap.Crew, snap.Token)
+		t.Errorf("after close: ensemble %+v, token %s", snap.Crew, snap.Token)
 	}
 	if snap, _ = s.Snapshot(context.Background(), core, SnapshotOptions{Crew: c.ID}); snap.Crew == nil || snap.Crew.ID != c.ID {
-		t.Errorf("--crew on a closed crew: %+v", snap.Crew)
+		t.Errorf("--ensemble on a closed ensemble: %+v", snap.Crew)
 	}
 }
 
@@ -193,7 +193,7 @@ func TestSnapshotPicksAndLimits(t *testing.T) {
 	}
 	snap, _ := s.Snapshot(ctx, core, SnapshotOptions{})
 	if snap.Crew.ID != other.ID || len(snap.Crews) != 2 || snap.Crews[0].ID != other.ID {
-		t.Fatalf("without a terminal it should show the newest crew: %+v %+v", snap.Crew, snap.Crews)
+		t.Fatalf("without a terminal it should show the newest ensemble: %+v %+v", snap.Crew, snap.Crews)
 	}
 	snap, _ = s.Snapshot(ctx, core, SnapshotOptions{Terminal: "t2", Posts: 2})
 	if snap.Crew.ID != c.ID || snap.Me != "engineer" {
@@ -206,7 +206,7 @@ func TestSnapshotPicksAndLimits(t *testing.T) {
 		t.Fatalf("engineer = %+v", m)
 	}
 	if snap, _ = s.Snapshot(ctx, core, SnapshotOptions{Terminal: "t2", Member: "qa"}); snap.Me != "qa" {
-		t.Fatalf("MAESTRO_MEMBER should win: %s", snap.Me)
+		t.Fatalf("MAESTRO_PLAYER should win: %s", snap.Me)
 	}
 }
 

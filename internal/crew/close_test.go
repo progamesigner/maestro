@@ -9,8 +9,8 @@ import (
 func TestClose(t *testing.T) {
 	s, core, c := newCrew(t)
 	ctx := context.Background()
-	if _, err := s.Close(ctx, c.ID, "engineer"); err == nil || !strings.Contains(err.Error(), "only the lead (pm) or you") {
-		t.Fatalf("a member closed the crew: %v", err)
+	if _, err := s.Close(ctx, c.ID, "engineer"); err == nil || !strings.Contains(err.Error(), "only the conductor (pm) or you") {
+		t.Fatalf("a player closed the ensemble: %v", err)
 	}
 	got, err := s.Close(ctx, c.ID, "pm")
 	if err != nil || !got.Closed {
@@ -23,7 +23,7 @@ func TestClose(t *testing.T) {
 		t.Fatalf("index = %s", core.Doc(indexDoc))
 	}
 	if c, _ := s.Load(ctx, c.ID); !c.Closed || len(c.Members) != 3 {
-		t.Fatalf("crew after close = %+v", c)
+		t.Fatalf("ensemble after close = %+v", c)
 	}
 	if _, err := s.Close(ctx, c.ID, You); err != nil {
 		t.Fatalf("closing twice: %v", err)

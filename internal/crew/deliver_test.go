@@ -142,7 +142,7 @@ func TestOlderCursorDocumentWithMembersNamedLikeFields(t *testing.T) {
 	}
 	var cur cursorState
 	if err := json.Unmarshal([]byte(`{"at": {"claims": 3}, "claims": {}}`), &cur); err != nil || cur.At["claims"] != 3 {
-		t.Errorf("the new document with a member named claims read as %+v, %v", cur, err)
+		t.Errorf("the new document with a player named claims read as %+v, %v", cur, err)
 	}
 	cur = cursorState{}
 	if err := json.Unmarshal([]byte(`{"at": null}`), &cur); err != nil || len(cur.At) != 0 {
@@ -274,7 +274,7 @@ func TestDoneMemberWhoStartsWorkingGetsNothing(t *testing.T) {
 		}
 	}
 	if d := s.Deliver(ctx, c, "qa"); d.Posts != 0 || len(core.SentTo("t3")) != 0 {
-		t.Fatalf("delivery = %+v; typed into a member that had started working", d)
+		t.Fatalf("delivery = %+v; typed into a player that had started working", d)
 	}
 	core.BeforeGet = nil
 	core.Statuses["t3"] = "done"

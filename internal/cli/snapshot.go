@@ -19,7 +19,7 @@ func (r *runner) snapshot(args []string) error {
 		return err
 	}
 	snap, err := r.st.Snapshot(r.ctx, r.core, crew.SnapshotOptions{
-		Crew: *id, Terminal: r.terminalID(), Member: r.Getenv("MAESTRO_MEMBER"), Posts: *posts,
+		Crew: *id, Terminal: r.terminalID(), Member: r.player(), Posts: *posts,
 	})
 	if err != nil {
 		return err
@@ -28,16 +28,16 @@ func (r *runner) snapshot(args []string) error {
 		return json.NewEncoder(r.Stdout).Encode(snap)
 	}
 	if snap.Crew == nil {
-		fmt.Fprintln(r.Stdout, `No crew is open; start one with: baton init --shape trio --title "T" --goal "G"`)
+		fmt.Fprintln(r.Stdout, `No ensemble is open; start one with: baton init --shape trio --title "T" --goal "G"`)
 		return nil
 	}
-	fmt.Fprintf(r.Stdout, "%s (crew %s), led by %s\n", crew.Flat(snap.Crew.Title), crew.Flat(snap.Crew.ID), crew.Flat(snap.Crew.Lead))
+	fmt.Fprintf(r.Stdout, "%s (ensemble %s), conducted by %s\n", crew.Flat(snap.Crew.Title), crew.Flat(snap.Crew.ID), crew.Flat(snap.Crew.Lead))
 	r.printNeeds(snap.NeedsYou)
 	var st []string
 	for _, m := range snap.Members {
 		st = append(st, crew.Flat(m.Name)+" "+orDash(m.Status))
 	}
-	fmt.Fprintf(r.Stdout, "Members: %s\n", strings.Join(st, ", "))
+	fmt.Fprintf(r.Stdout, "Players: %s\n", strings.Join(st, ", "))
 	open := 0
 	for _, t := range snap.Tasks {
 		if t.State != crew.Done {

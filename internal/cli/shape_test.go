@@ -28,9 +28,9 @@ func (h *harness) shapeRuns() (names []string, specs map[string]hc.RunSpec) {
 
 func crewID(t *testing.T, out string) string {
 	t.Helper()
-	m := regexp.MustCompile(`Crew ([a-z0-9]{6})`).FindStringSubmatch(out)
+	m := regexp.MustCompile(`Ensemble ([a-z0-9]{6})`).FindStringSubmatch(out)
 	if m == nil {
-		t.Fatalf("no crew id in %q", out)
+		t.Fatalf("no ensemble id in %q", out)
 	}
 	return m[1]
 }
@@ -48,14 +48,14 @@ func TestShapeTrio(t *testing.T) {
 		t.Errorf("agents = %s %s %s", specs["lead"].Argv[0], specs["impl"].Argv[0], specs["review"].Argv[0])
 	}
 	brief := func(n string) string { a := specs[n].Argv; return a[len(a)-1] }
-	if !strings.Contains(brief("lead"), "You lead the crew") || !strings.Contains(brief("impl"), "@lead leads the crew") {
+	if !strings.Contains(brief("lead"), "You conduct the ensemble") || !strings.Contains(brief("impl"), "@lead conducts the ensemble") {
 		t.Errorf("briefs:\n%s\n---\n%s", brief("lead"), brief("impl"))
 	}
 	if !strings.Contains(brief("review"), "Do not edit files here") {
 		t.Errorf("review brief:\n%s", brief("review"))
 	}
 	if c := h.crewDoc(id); c.Lead != "lead" || c.Members["review"].Mode != crew.Readonly || c.Members["impl"].Cwd != h.dir {
-		t.Errorf("crew = lead %s, members %+v", c.Lead, c.Members)
+		t.Errorf("ensemble = lead %s, players %+v", c.Lead, c.Members)
 	}
 	if !strings.Contains(out, "courier runs in") {
 		t.Errorf("init said %q", out)
@@ -65,7 +65,7 @@ func TestShapeTrio(t *testing.T) {
 	if len(posts) != 1 || posts[0].From != crew.You || !slices.Equal(posts[0].To, []string{"lead"}) {
 		t.Fatalf("posts = %+v", posts)
 	}
-	want := `@lead You lead this crew. Goal: Ship the cart. Members: impl (claude, implementer, shared), review (codex, reviewer, readonly). ` +
+	want := `@lead You lead this ensemble. Goal: Ship the cart. Players: impl (claude, implementer, shared), review (codex, reviewer, readonly). ` +
 		`Split the goal into tasks with baton task add "title" --to NAME, and ask @you for decisions.`
 	if posts[0].Text != want {
 		t.Errorf("goal post:\n%s\nwant:\n%s", posts[0].Text, want)
@@ -135,7 +135,7 @@ func TestShapeFailureEndsWhatItStarted(t *testing.T) {
 	if code == 0 {
 		t.Fatal("init succeeded")
 	}
-	for _, want := range []string{"could not start review", "no codex here", "ended lead (", "impl (", "closed crew", "stays listed as closed"} {
+	for _, want := range []string{"could not start review", "no codex here", "ended lead (", "impl (", "closed ensemble", "stays listed as closed"} {
 		if !strings.Contains(errs, want) {
 			t.Errorf("error lacks %q: %s", want, errs)
 		}
@@ -148,9 +148,9 @@ func TestShapeFailureEndsWhatItStarted(t *testing.T) {
 			t.Errorf("%s is %s", r.Address, got.State)
 		}
 	}
-	id := regexp.MustCompile(`closed crew ([a-z0-9]{6})`).FindStringSubmatch(errs)
+	id := regexp.MustCompile(`closed ensemble ([a-z0-9]{6})`).FindStringSubmatch(errs)
 	if id == nil || !h.crewDoc(id[1]).Closed || !strings.Contains(h.core.Doc("maestro-index"), `"closed":true`) {
-		t.Errorf("crew not closed: %s", h.core.Doc("maestro-index"))
+		t.Errorf("ensemble not closed: %s", h.core.Doc("maestro-index"))
 	}
 }
 
@@ -160,14 +160,14 @@ func TestShapeKickoffIsOneLineWhateverTheGoal(t *testing.T) {
 	id := crewID(t, h.ok("init", "--shape", "pair", "--title", "T", "--goal", "Fix the cart!\nThen ship it", "--no-courier"))
 	var posts []crew.Post
 	json.Unmarshal([]byte(h.ok("read", "--json", "--crew", id)), &posts)
-	if len(posts) != 1 || !strings.Contains(posts[0].Text, "Goal: Fix the cart! Then ship it. Members:") || strings.Contains(posts[0].Text, "\n") {
+	if len(posts) != 1 || !strings.Contains(posts[0].Text, "Goal: Fix the cart! Then ship it. Players:") || strings.Contains(posts[0].Text, "\n") {
 		t.Fatalf("posts = %+v", posts)
 	}
 	h2 := newHarness(t)
 	h2.getwd = h2.dir
 	id = crewID(t, h2.ok("init", "--shape", "pair", "--title", "T", "--goal", "Why is it slow?", "--no-courier"))
 	json.Unmarshal([]byte(h2.ok("read", "--json", "--crew", id)), &posts)
-	if !strings.Contains(posts[0].Text, "Goal: Why is it slow? Members:") {
+	if !strings.Contains(posts[0].Text, "Goal: Why is it slow? Players:") {
 		t.Fatalf("post = %q", posts[0].Text)
 	}
 }

@@ -254,11 +254,11 @@ func Diff(ctx context.Context, t hc.Terminals, m *Member, stat bool) (string, er
 func (s *Store) SetTerminal(ctx context.Context, id, name, old, terminal string) (*Crew, error) {
 	c, err := update(ctx, s.Core, crewDoc(id), func(c *Crew, exists bool) error {
 		if !exists {
-			return fmt.Errorf("no crew %s on this core", id)
+			return fmt.Errorf("no ensemble %s on this core", id)
 		}
 		m := c.Members[name]
 		if m == nil {
-			return fmt.Errorf("%s is not in the crew", name)
+			return fmt.Errorf("%s is not in the ensemble", name)
 		}
 		if m.Terminal != old {
 			return fmt.Errorf("%s moved to %s meanwhile", name, m.Terminal)
@@ -278,14 +278,14 @@ func (s *Store) Remove(ctx context.Context, id, name string) (*Member, error) {
 	var gone *Member
 	_, err := update(ctx, s.Core, crewDoc(id), func(c *Crew, exists bool) error {
 		if !exists {
-			return fmt.Errorf("no crew %s on this core", id)
+			return fmt.Errorf("no ensemble %s on this core", id)
 		}
 		gone = c.Members[name]
 		if gone == nil {
-			return fmt.Errorf("%s is not in the crew", name)
+			return fmt.Errorf("%s is not in the ensemble", name)
 		}
 		if c.Lead == name {
-			return fmt.Errorf("%s leads the crew; pass the baton to someone else first", name)
+			return fmt.Errorf("%s conducts the ensemble; pass the baton to someone else first", name)
 		}
 		delete(c.Members, name)
 		var keep []Lease

@@ -17,7 +17,7 @@ func TestStatusShowsTasksAndUndeliveredLikeTheSnapshot(t *testing.T) {
 	h.ok("tutti", "standup") // reaches engineer now; pm is still working
 	h.ok("task", "add", "Cart", "--to", "engineer")
 	st := h.ok("status")
-	for _, re := range []string{`(?m)^  pm .* working +- +3 undelivered  <- lead$`, `(?m)^  engineer .* idle +task #1 +-$`} {
+	for _, re := range []string{`(?m)^  pm .* working +- +3 undelivered  <- conductor$`, `(?m)^  engineer .* idle +task #1 +-$`} {
 		if !regexp.MustCompile(re).MatchString(st) {
 			t.Errorf("status lacks %s:\n%s", re, st)
 		}

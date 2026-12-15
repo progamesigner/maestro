@@ -71,7 +71,7 @@ func (c *Crew) taskRoom() error {
 		}
 	}
 	if n >= MaxOpenTasks {
-		return fmt.Errorf("the crew has %d open tasks, the most it can; finish some first", n)
+		return fmt.Errorf("the ensemble has %d open tasks, the most it can; finish some first", n)
 	}
 	return nil
 }
@@ -112,7 +112,7 @@ func (c *Crew) leaseRoom(member, glob string, now time.Time) error {
 		}
 	}
 	if n >= MaxLeases {
-		return fmt.Errorf("%s holds %d leases, the most a member can; drop some with baton unlease", member, n)
+		return fmt.Errorf("%s holds %d leases, the most a player can; drop some with baton unlease", member, n)
 	}
 	return nil
 }

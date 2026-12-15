@@ -39,8 +39,8 @@ func TestSenderIdentity(t *testing.T) {
 
 	// MAESTRO_MEMBER cannot contradict the member bound to this terminal.
 	h.env["MAESTRO_MEMBER"] = "engineer"
-	h.fails("MAESTRO_MEMBER says engineer, but this terminal (t1) is pm's", "cue", "@all hi")
-	h.fails("MAESTRO_MEMBER says engineer", "lease", "src/**")
+	h.fails("MAESTRO_PLAYER says engineer, but this terminal (t1) is pm's", "cue", "@all hi")
+	h.fails("MAESTRO_PLAYER says engineer", "lease", "src/**")
 
 	// An agent's terminal, even one of another crew, cannot post as you.
 	delete(h.env, "MAESTRO_MEMBER")
@@ -116,7 +116,7 @@ func TestOnlyTheLeadOrYouChangeMembers(t *testing.T) {
 		{"remove", "dev"},
 		{"close"},
 	} {
-		h.fails("only the lead (pm) or you can", args...)
+		h.fails("only the conductor (pm) or you can", args...)
 	}
 	h.env["HC_TERMINAL_ID"] = "t1"
 	h.ok("kill", "dev")
@@ -130,7 +130,7 @@ func TestAddRefusesATerminalThatIsNotFree(t *testing.T) {
 	h := newHarness(t)
 	id := h.crew()
 	h.core.AddTerminal("t5", map[string]string{crew.LabelCrew: "zzzzzz", crew.LabelMember: "dev"})
-	h.fails("terminal t5 belongs to crew zzzzzz", "add", "x", "--agent", "codex", "--terminal", "t5")
+	h.fails("terminal t5 belongs to ensemble zzzzzz", "add", "x", "--agent", "codex", "--terminal", "t5")
 	h.core.AddTerminal("t6", map[string]string{crew.LabelCrew: id, crew.LabelKind: "courier"})
 	h.fails("terminal t6 runs a Maestro courier", "add", "x", "--agent", "codex", "--terminal", "t6")
 	h.core.AddTerminal("t7", nil)
@@ -154,7 +154,7 @@ func TestRemoveDecidesTheKillFromTheWrite(t *testing.T) {
 			}
 		}
 	}
-	h.fails("dev leads the crew", "remove", "dev")
+	h.fails("dev conducts the ensemble", "remove", "dev")
 	h.core.BeforeSet = nil
 	if got, _ := h.core.Get(context.Background(), addr); got.State != "live" {
 		t.Fatalf("remove refused, but ended the new lead's agent: %s", got.State)
@@ -224,7 +224,7 @@ func TestShapeFromAMemberSaysWhoStartedIt(t *testing.T) {
 	if len(posts) != 1 || posts[0].From != crew.You || posts[0].Via != "t9" {
 		t.Fatalf("posts = %+v", posts)
 	}
-	if want := "@lead Started by spy of crew zzzzzz (terminal t9), not by the person: You lead this crew."; !strings.HasPrefix(posts[0].Text, want) {
+	if want := "@lead Started by spy of ensemble zzzzzz (terminal t9), not by the person: You lead this ensemble."; !strings.HasPrefix(posts[0].Text, want) {
 		t.Errorf("goal post = %q, want it to start %q", posts[0].Text, want)
 	}
 
@@ -234,7 +234,7 @@ func TestShapeFromAMemberSaysWhoStartedIt(t *testing.T) {
 	h2.env["HC_TERMINAL_ID"] = "t4"
 	id = crewID(t, h2.ok("init", "--shape", "pair", "--title", "T", "--goal", "ship"))
 	json.Unmarshal([]byte(h2.ok("read", "--json", "--crew", id)), &posts)
-	if len(posts) != 1 || posts[0].Via != "t4" || !strings.HasPrefix(posts[0].Text, "@lead You lead this crew.") {
+	if len(posts) != 1 || posts[0].Via != "t4" || !strings.HasPrefix(posts[0].Text, "@lead You lead this ensemble.") {
 		t.Fatalf("posts = %+v", posts)
 	}
 }

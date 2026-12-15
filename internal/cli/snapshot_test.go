@@ -13,16 +13,16 @@ import (
 func TestSnapshotCommand(t *testing.T) {
 	h := newHarness(t)
 	if out := h.ok("snapshot", "--json"); !strings.Contains(out, `"crew":null`) || !strings.Contains(out, `"members":[]`) {
-		t.Fatalf("no crew: %s", out)
+		t.Fatalf("no ensemble: %s", out)
 	}
-	if out := h.ok("snapshot"); !strings.Contains(out, "No crew is open") {
-		t.Fatalf("no crew, human: %s", out)
+	if out := h.ok("snapshot"); !strings.Contains(out, "No ensemble is open") {
+		t.Fatalf("no ensemble, human: %s", out)
 	}
 	h.crew()
 	h.core.SetStatus("t2", "blocked")
 	h.ok("cue", "@you ship it?")
 	out := h.ok("snapshot")
-	for _, want := range []string{"Checkout (crew ", "Needs you (2):", "! engineer is waiting for you", "@ #1 from pm: @you ship it?", "Members: engineer blocked, pm working"} {
+	for _, want := range []string{"Checkout (ensemble ", "Needs you (2):", "! engineer is waiting for you", "@ #1 from pm: @you ship it?", "Players: engineer blocked, pm working"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("summary lacks %q:\n%s", want, out)
 		}

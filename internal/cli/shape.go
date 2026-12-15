@@ -33,8 +33,8 @@ type shapeOpts struct {
 
 func shapeFlags(fs *flag.FlagSet) shapeOpts {
 	return shapeOpts{
-		name:    fs.String("shape", "", "start a crew of new agents: pair (lead, implementer) or trio (and a reviewer)"),
-		cwd:     fs.String("cwd", "", "with --shape: the folder the members work in (default: this one)"),
+		name:    fs.String("shape", "", "start an ensemble of new agents: pair (lead, implementer) or trio (and a reviewer)"),
+		cwd:     fs.String("cwd", "", "with --shape: the folder the players work in (default: this one)"),
 		noHooks: fs.Bool("no-hooks", false, "with --shape: do not install the lease hooks in the repository"),
 		agents: map[string]*string{
 			"lead":   fs.String("agent-lead", "", "with --shape: the lead's agent (default claude)"),
@@ -124,13 +124,13 @@ func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) (ini
 			return done, r.abandon(c, started, m.Name, err)
 		}
 	}
-	fmt.Fprintf(r.Stdout, "Crew %s (%s) started as a %s, led by %s.\n", c.ID, crew.Flat(c.Title), *o.name, lead)
+	fmt.Fprintf(r.Stdout, "Ensemble %s (%s) started as a %s, conducted by %s.\n", c.ID, crew.Flat(c.Title), *o.name, lead)
 	done = initDone{id: c.ID, title: c.Title, lead: lead, members: started}
 	if !noCourier {
 		done.courier = r.launchCourier(c.ID)
 	}
 	if c, err = r.st.Load(r.ctx, c.ID); err != nil {
-		return done, fmt.Errorf("crew %s runs, but reading it back for the goal post failed: %w", done.id, err)
+		return done, fmt.Errorf("ensemble %s runs, but reading it back for the goal post failed: %w", done.id, err)
 	}
 	var roster []string
 	for _, m := range started[1:] {
@@ -139,19 +139,19 @@ func (r *runner) initShape(title, goal string, o shapeOpts, noCourier bool) (ini
 	// An agent may start a crew of its own. It posts as you, since it is not a member here, but says who it is.
 	via, by := r.terminalID(), ""
 	if t, err := r.core.Get(r.ctx, via); via != "" && err == nil && t.Labels[crew.LabelMember] != "" {
-		by = fmt.Sprintf("Started by %s of crew %s (terminal %s), not by the person: ",
+		by = fmt.Sprintf("Started by %s of ensemble %s (terminal %s), not by the person: ",
 			t.Labels[crew.LabelMember], t.Labels[crew.LabelCrew], via)
 	}
-	text := fmt.Sprintf("@%s %sYou lead this crew. Goal: %s Members: %s. "+
+	text := fmt.Sprintf("@%s %sYou lead this ensemble. Goal: %s Players: %s. "+
 		"Split the goal into tasks with baton task add \"title\" --to NAME, and ask @you for decisions.",
 		lead, by, crew.Sentence(goal), strings.Join(roster, ", "))
 	p, err := r.st.PostVia(r.ctx, c, crew.You, via, text)
 	if err != nil {
-		return done, fmt.Errorf("crew %s runs, but the goal post to %s failed: %w", done.id, lead, err)
+		return done, fmt.Errorf("ensemble %s runs, but the goal post to %s failed: %w", done.id, lead, err)
 	}
 	r.st.Notify(r.ctx, c, p)
 	fmt.Fprintf(r.Stdout, "Posted the goal to %s (#%d).\n", lead, p.Seq)
-	fmt.Fprintf(r.Stdout, "Next: baton status to watch the crew, baton log to read the board, hc attach %s to see %s work.\n",
+	fmt.Fprintf(r.Stdout, "Next: baton status to watch the ensemble, baton log to read the board, hc attach %s to see %s work.\n",
 		started[0].Terminal, lead)
 	return done, nil
 }
@@ -174,7 +174,7 @@ func (r *runner) abandon(c *crew.Crew, started []crew.Member, name string, cause
 		msg += "; could not end " + strings.Join(left, ", ")
 	}
 	if _, err := r.st.Close(r.ctx, c.ID, crew.You); err != nil {
-		return fmt.Errorf("%s; could not close crew %s: %v", msg, c.ID, err)
+		return fmt.Errorf("%s; could not close ensemble %s: %v", msg, c.ID, err)
 	}
-	return fmt.Errorf("%s; closed crew %s, which stays listed as closed", msg, c.ID)
+	return fmt.Errorf("%s; closed ensemble %s, which stays listed as closed", msg, c.ID)
 }

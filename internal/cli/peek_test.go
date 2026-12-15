@@ -35,7 +35,7 @@ func TestPeekShowsTheLastLines(t *testing.T) {
 		t.Errorf("blank screen = %s", out)
 	}
 	h.fails("--lines must be at least 1", "peek", "dev", "--lines", "0")
-	h.fails("ghost is not in the crew", "peek", "ghost")
+	h.fails("ghost is not in the ensemble", "peek", "ghost")
 }
 
 func TestPeekRefusesAGoneMember(t *testing.T) {
@@ -54,7 +54,7 @@ func TestPeekChecksLabels(t *testing.T) {
 	h := newHarness(t)
 	id := h.crew()
 	h.core.Label(t.Context(), "t2", map[string]string{"maestro.member": "pm"})
-	h.fails("t2 belongs to pm of crew "+id+", not to engineer", "peek", "engineer")
+	h.fails("t2 belongs to pm of ensemble "+id+", not to engineer", "peek", "engineer")
 	h.core.Label(t.Context(), "t2", map[string]string{"maestro.member": "engineer", "maestro.crew": "zzzzzz"})
 	h.fails("not to engineer", "peek", "engineer")
 	h.core.Label(t.Context(), "t2", map[string]string{"maestro.member": "", "maestro.crew": ""})

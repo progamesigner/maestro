@@ -126,7 +126,7 @@ func (r *runner) courier(args []string) error {
 	logf := func(format string, a ...any) {
 		fmt.Fprintf(r.Stdout, r.now().Local().Format("15:04:05")+"  "+format+"\n", a...)
 	}
-	fmt.Fprintf(r.Stdout, "Courier for crew %s (%s). It delivers posts when members are idle or done; Ctrl-C stops it.\n", c.ID, crew.Flat(c.Title))
+	fmt.Fprintf(r.Stdout, "Courier for ensemble %s (%s). It delivers posts when players are idle or done; Ctrl-C stops it.\n", c.ID, crew.Flat(c.Title))
 	failed := map[string]string{} // the last error logged for each member, so a gone terminal is not logged every sweep
 	err = r.st.Courier(r.ctx, r.core, c.ID, courierSweep, func(d crew.Delivery) {
 		switch {
@@ -146,7 +146,7 @@ func (r *runner) courier(args []string) error {
 		return err
 	}
 	if r.ctx.Err() == nil {
-		fmt.Fprintf(r.Stdout, "Crew %s is closed; the courier is done.\n", c.ID)
+		fmt.Fprintf(r.Stdout, "Ensemble %s is closed; the courier is done.\n", c.ID)
 	}
 	return nil
 }
@@ -161,7 +161,7 @@ func orName(member string) string {
 // startCourier runs `baton courier` for a crew in its own herdr terminal, which outlives the one that started it.
 func (r *runner) startCourier(id, baton string) (hc.Terminal, error) {
 	spec := hc.RunSpec{
-		Argv:          []string{baton, "courier", "--crew", id},
+		Argv:          []string{baton, "courier", "--ensemble", id},
 		Labels:        map[string]string{crew.LabelCrew: id, crew.LabelKind: "courier"},
 		Name:          crew.CourierName(id),
 		OutliveParent: true,
@@ -188,7 +188,7 @@ func (r *runner) launchCourier(id string) string {
 func (r *runner) courierCommand(id, baton string) string {
 	return strings.Join([]string{"hc run --bg --outlive-parent --name", crew.CourierName(id),
 		"--label", crew.LabelCrew + "=" + id, "--label", crew.LabelKind + "=courier",
-		shellQuote(baton), "courier --crew", id}, " ")
+		shellQuote(baton), "courier --ensemble", id}, " ")
 }
 
 // courierStatus says whether a crew's courier is live and, if not, how to start one.
@@ -200,5 +200,5 @@ func (r *runner) courierStatus(id string) string {
 	case len(live) > 0:
 		return fmt.Sprintf("Courier: live in %s", live[0].Address)
 	}
-	return "Courier: not running; posts reach members only when sent. Start one with:\n  " + r.courierCommand(id, r.Executable)
+	return "Courier: not running; posts reach players only when sent. Start one with:\n  " + r.courierCommand(id, r.Executable)
 }

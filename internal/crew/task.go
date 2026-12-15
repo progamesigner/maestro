@@ -61,13 +61,13 @@ func (s *Store) AddTask(ctx context.Context, id, by, title, to string) (Task, er
 	var t Task
 	_, err := update(ctx, s.Core, crewDoc(id), func(c *Crew, exists bool) error {
 		if !exists {
-			return fmt.Errorf("no crew %s on this core", id)
+			return fmt.Errorf("no ensemble %s on this core", id)
 		}
 		if !c.isMember(by) {
-			return fmt.Errorf("%s is not in the crew", by)
+			return fmt.Errorf("%s is not in the ensemble", by)
 		}
 		if to != "" && !c.isMember(to) {
-			return fmt.Errorf("%s is not in the crew; members: %s", to, strings.Join(c.MemberNames(), ", "))
+			return fmt.Errorf("%s is not in the ensemble; players: %s", to, strings.Join(c.MemberNames(), ", "))
 		}
 		if err := c.taskRoom(); err != nil {
 			return err
@@ -90,7 +90,7 @@ func (s *Store) changeTask(ctx context.Context, id string, n int, fn func(c *Cre
 	var out Task
 	c, err := update(ctx, s.Core, crewDoc(id), func(c *Crew, exists bool) error {
 		if !exists {
-			return fmt.Errorf("no crew %s on this core", id)
+			return fmt.Errorf("no ensemble %s on this core", id)
 		}
 		t := c.Task(n)
 		if t == nil {
@@ -114,7 +114,7 @@ func (s *Store) changeTask(ctx context.Context, id string, n int, fn func(c *Cre
 // mayRelease reports whether who may finish or drop a task someone has claimed.
 func mayRelease(c *Crew, t *Task, who string) error {
 	if t.State == Claimed && who != t.Owner && who != c.Lead && who != You {
-		return fmt.Errorf("task #%d belongs to %s; only %s, the lead (%s) or you can change it", t.ID, t.Owner, t.Owner, c.Lead)
+		return fmt.Errorf("task #%d belongs to %s; only %s, the conductor (%s) or you can change it", t.ID, t.Owner, t.Owner, c.Lead)
 	}
 	return nil
 }
@@ -123,7 +123,7 @@ func mayRelease(c *Crew, t *Task, who string) error {
 func (s *Store) ClaimTask(ctx context.Context, id string, n int, who string) (Task, error) {
 	t, _, err := s.changeTask(ctx, id, n, func(c *Crew, t *Task) error {
 		if !c.isMember(who) {
-			return fmt.Errorf("%s is not in the crew", who)
+			return fmt.Errorf("%s is not in the ensemble", who)
 		}
 		switch {
 		case t.State == Done:

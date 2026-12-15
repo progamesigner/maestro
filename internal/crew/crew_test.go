@@ -57,8 +57,8 @@ func TestPostRejectsUnknownRecipientsAndSenders(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct{ from, text, want string }{
 		{"pm", "no recipient here", "start the message with @name"},
-		{"pm", "@ghost hello", "@ghost is not in the crew"},
-		{"ghost", "@pm hello", "ghost is not in the crew"},
+		{"pm", "@ghost hello", "@ghost is not in the ensemble"},
+		{"ghost", "@pm hello", "ghost is not in the ensemble"},
 		{"pm", "   ", "nothing to post"},
 	} {
 		if _, err := s.Post(ctx, c, tc.from, tc.text); err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -194,7 +194,7 @@ func TestFailedSendIsRetried(t *testing.T) {
 	core.BeforeSend = func(string, string) { core.SetStatus("t2", "working") }
 	d := s.Deliver(ctx, c, "engineer")
 	if kind := hcKind(d.Err); kind != "status_mismatch" || d.Posts != 0 || d.Cursor != 0 {
-		t.Fatalf("send into a member that started working = %+v (kind %q)", d, kind)
+		t.Fatalf("send into a player that started working = %+v (kind %q)", d, kind)
 	}
 	core.BeforeSend = nil
 	core.SetStatus("t2", "idle")
@@ -237,14 +237,14 @@ func TestResolve(t *testing.T) {
 	ctx := context.Background()
 	got, err := s.Resolve(ctx, "", "")
 	if err != nil || got.ID != c.ID {
-		t.Fatalf("only crew = %v, %v", got, err)
+		t.Fatalf("only ensemble = %v, %v", got, err)
 	}
 	other, _ := s.Init(ctx, "Other", "", You, nil)
 	if _, err := s.Resolve(ctx, "", ""); err == nil {
-		t.Fatal("two crews resolved without a hint")
+		t.Fatal("two ensembles resolved without a hint")
 	}
 	if got, _ := s.Resolve(ctx, "", "t2"); got.ID != c.ID {
-		t.Fatal("terminal did not pick its crew")
+		t.Fatal("terminal did not pick its ensemble")
 	}
 	if got, _ := s.Resolve(ctx, other.ID, "t2"); got.ID != other.ID {
 		t.Fatal("explicit id lost to the terminal")
@@ -316,11 +316,11 @@ func TestLeasesAndCheck(t *testing.T) {
 	}
 	c.Members["pm"].Mode = Readonly
 	if got := c.Check("pm", paths, t0); len(got) != 1 {
-		t.Fatal("a readonly member, which works in the shared checkout, was not checked")
+		t.Fatal("a readonly player, which works in the shared checkout, was not checked")
 	}
 	c.Members["pm"].Mode = Worktree
 	if got := c.Check("pm", paths, t0); len(got) != 0 {
-		t.Fatal("a worktree member was blocked")
+		t.Fatal("a worktree player was blocked")
 	}
 	if n, err := s.Unlease(ctx, c.ID, "engineer", ""); err != nil || n != 1 {
 		t.Fatalf("unlease = %d, %v", n, err)

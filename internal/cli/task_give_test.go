@@ -34,7 +34,7 @@ func TestTaskGiveAndReopen(t *testing.T) {
 	}
 	// A plain member cannot give.
 	h.env["HC_TERMINAL_ID"] = "t2"
-	if _, errs, code := h.run("task", "give", "1", "engineer"); code != 1 || !strings.Contains(errs, "only the lead (pm) or you can give a task") {
+	if _, errs, code := h.run("task", "give", "1", "engineer"); code != 1 || !strings.Contains(errs, "only the conductor (pm) or you can give a task") {
 		t.Fatalf("engineer gave: %d %s", code, errs)
 	}
 

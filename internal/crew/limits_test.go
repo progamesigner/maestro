@@ -53,10 +53,10 @@ func TestCapsRefuseOversizedFields(t *testing.T) {
 		}
 	}
 	if _, err := s.Add(ctx, c.ID, Member{Name: "extra"}); err == nil || !strings.Contains(err.Error(), "the most it can") {
-		t.Errorf("member %d: err = %v", MaxMembers+1, err)
+		t.Errorf("player %d: err = %v", MaxMembers+1, err)
 	}
 	if doc := len(s.Core.(interface{ Doc(string) string }).Doc(crewDoc(c.ID))); doc > 64<<10 {
-		t.Errorf("the crew document grew to %d bytes", doc)
+		t.Errorf("the ensemble document grew to %d bytes", doc)
 	}
 }
 
@@ -96,7 +96,7 @@ func TestOpenTasksAreCappedAndDoneTasksPruned(t *testing.T) {
 	small := func(what string) {
 		t.Helper()
 		if n := len(core.Doc(crewDoc(c.ID))); n > TaskBudget+4<<10 {
-			t.Fatalf("%s: the crew document grew to %d bytes", what, n)
+			t.Fatalf("%s: the ensemble document grew to %d bytes", what, n)
 		}
 	}
 	var ids []int
@@ -150,7 +150,7 @@ func TestMemberFieldsAreCapped(t *testing.T) {
 		{Name: "e", Terminal: long(65)},
 	} {
 		if _, err := s.Add(ctx, c.ID, m); err == nil || !strings.Contains(err.Error(), "the limit is") {
-			t.Errorf("member %s: err = %v", m.Name, err)
+			t.Errorf("player %s: err = %v", m.Name, err)
 		}
 	}
 	if _, err := s.Add(ctx, c.ID, Member{Name: "g", Agent: long(64), Model: long(64), Role: long(100), Cwd: "/" + long(4095)}); err != nil {
@@ -196,7 +196,7 @@ func TestEscapedNotesNeverLockTheCrew(t *testing.T) {
 		t.Fatalf("pass after: %v", err)
 	}
 	if n := len(core.Doc(crewDoc(c.ID))); n > TaskBudget+16<<10 {
-		t.Errorf("the crew document is %d bytes", n)
+		t.Errorf("the ensemble document is %d bytes", n)
 	}
 	c, _ = s.Load(ctx, c.ID)
 	for _, task := range c.Tasks {

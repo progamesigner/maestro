@@ -102,7 +102,7 @@ func (h *harness) git(args ...string) {
 	}
 }
 
-// crew starts a crew led by pm at t1, with engineer at t2, and no courier.
+// crew starts a crew conducted by pm at t1, with engineer at t2, and no courier.
 func (h *harness) crew() string { return h.crewWith("--no-courier") }
 
 // crewWith starts the crew of h.crew with more init flags.
@@ -110,7 +110,7 @@ func (h *harness) crewWith(flags ...string) string {
 	h.env["HC_TERMINAL_ID"] = "t1"
 	h.core.AddTerminal("t1", nil)
 	out := h.ok(append([]string{"init", "--title", "Checkout", "--lead-self", "--name", "pm", "--agent", "claude"}, flags...)...)
-	id := regexp.MustCompile(`Crew ([a-z0-9]{6})`).FindStringSubmatch(out)
+	id := regexp.MustCompile(`Ensemble ([a-z0-9]{6})`).FindStringSubmatch(out)
 	if id == nil {
 		h.t.Fatalf("init said %q", out)
 	}
@@ -139,7 +139,7 @@ func TestCueReadAndStatus(t *testing.T) {
 		t.Fatalf("read = %q", list)
 	}
 	st := h.ok("status")
-	for _, want := range []string{"Checkout (crew ", "led by pm", "NAME      AGENT", "engineer  codex", "idle", "undelivered  <- lead", "Next: baton log"} {
+	for _, want := range []string{"Checkout (ensemble ", "conducted by pm", "NAME      AGENT", "engineer  codex", "idle", "undelivered  <- conductor", "Next: baton log"} {
 		if !strings.Contains(st, want) {
 			t.Errorf("status lacks %q:\n%s", want, st)
 		}
@@ -195,14 +195,14 @@ func TestPassNotifiesTheNewLead(t *testing.T) {
 	h := newHarness(t)
 	h.crew()
 	h.env["HC_TERMINAL_ID"] = "t2"
-	if _, errs, code := h.run("pass", "engineer"); code == 0 || !strings.Contains(errs, "only the lead") {
+	if _, errs, code := h.run("pass", "engineer"); code == 0 || !strings.Contains(errs, "only the conductor") {
 		t.Fatalf("engineer took the baton: %d %s", code, errs)
 	}
 	h.env["HC_TERMINAL_ID"] = "t1"
-	if out := h.ok("pass", "engineer"); out != "engineer now leads crew "+strings.Fields(h.ok("status"))[2][:6]+". Told engineer in #1.\n" {
+	if out := h.ok("pass", "engineer"); out != "engineer now conducts ensemble "+strings.Fields(h.ok("status"))[2][:6]+". Told engineer in #1.\n" {
 		t.Fatalf("pass said %q", out)
 	}
-	if sent := h.core.SentTo("t2"); len(sent) != 1 || !strings.Contains(sent[0], "You lead this crew now") {
+	if sent := h.core.SentTo("t2"); len(sent) != 1 || !strings.Contains(sent[0], "You conduct this ensemble now") {
 		t.Fatalf("new lead got %q", sent)
 	}
 	if sent := h.core.SentTo("t1"); len(sent) != 0 {
@@ -220,14 +220,14 @@ func TestPassByThePersonTellsTheOldLead(t *testing.T) {
 	if !strings.Contains(out, "Told engineer in #1. Told pm in #2.") {
 		t.Fatalf("pass said %q", out)
 	}
-	if sent := h.core.SentTo("t1"); len(sent) != 1 || !strings.Contains(sent[0], "@pm You no longer lead this crew; @engineer does.") {
+	if sent := h.core.SentTo("t1"); len(sent) != 1 || !strings.Contains(sent[0], "@pm You no longer conduct this ensemble; @engineer does.") {
 		t.Fatalf("old lead got %q", sent)
 	}
 	h.env["HC_TERMINAL_ID"] = "t9"
-	if out := h.ok("pass", "you"); out != "You lead crew "+strings.Fields(h.ok("status"))[2][:6]+" now. Told engineer in #3.\n" {
+	if out := h.ok("pass", "you"); out != "You conduct ensemble "+strings.Fields(h.ok("status"))[2][:6]+" now. Told engineer in #3.\n" {
 		t.Fatalf("pass to you said %q", out)
 	}
-	if sent := h.core.SentTo("t2"); len(sent) != 2 || !strings.Contains(sent[1], "@engineer You no longer lead this crew; @you does.") {
+	if sent := h.core.SentTo("t2"); len(sent) != 2 || !strings.Contains(sent[1], "@engineer You no longer conduct this ensemble; @you does.") {
 		t.Fatalf("engineer got %q", sent)
 	}
 }
@@ -254,7 +254,7 @@ func TestLeaseBlocksStagedCommit(t *testing.T) {
 	// A terminal outside the crew, or no herdr at all, is never blocked.
 	h.env["HC_TERMINAL_ID"] = "t9"
 	if _, _, code := h.run("lease", "check", "--staged"); code != 0 {
-		t.Fatal("blocked a terminal outside the crew")
+		t.Fatal("blocked a terminal outside the ensemble")
 	}
 	delete(h.env, "HC_TERMINAL_ID")
 	if _, _, code := h.run("lease", "check", "--staged"); code != 0 {
@@ -348,8 +348,8 @@ func TestUnknownCommandAndHelp(t *testing.T) {
 	if out := h.ok("help"); !strings.Contains(out, "baton cue") {
 		t.Fatal("help lacks commands")
 	}
-	if _, errs, code := h.run("status"); code != 1 || !strings.Contains(errs, "no crew is open") {
-		t.Fatalf("status without a crew: %d %s", code, errs)
+	if _, errs, code := h.run("status"); code != 1 || !strings.Contains(errs, "no ensemble is open") {
+		t.Fatalf("status without an ensemble: %d %s", code, errs)
 	}
 }
 
@@ -362,4 +362,52 @@ func (h *harness) started() []hctest.Started {
 		}
 	}
 	return out
+}
+
+func TestEnsembleFlagAndEnvironment(t *testing.T) {
+	h := newHarness(t)
+	id := h.crew()
+	h.env["HC_TERMINAL_ID"] = "t9"
+	h.core.AddTerminal("t9", nil)
+	out, errs, code := h.run("status", "--ensemble", id)
+	if code != 0 || !strings.Contains(out, id) || errs != "" {
+		t.Fatalf("--ensemble: %d %q %q", code, out, errs)
+	}
+	out, errs, code = h.run("status", "--crew", id)
+	if code != 0 || !strings.Contains(out, id) || errs != "baton: --crew is now --ensemble\n" {
+		t.Fatalf("--ensemble: %d %q %q", code, out, errs)
+	}
+	h.env["MAESTRO_CREW"] = id
+	if out, errs, _ = h.run("status"); !strings.Contains(out, id) || errs != "baton: MAESTRO_CREW is now MAESTRO_ENSEMBLE\n" {
+		t.Fatalf("MAESTRO_ENSEMBLE: %q %q", out, errs)
+	}
+	h.env["MAESTRO_ENSEMBLE"] = "nosuch"
+	if _, errs, code = h.run("status"); code == 0 || strings.Contains(errs, "MAESTRO_CREW is now") {
+		t.Fatalf("MAESTRO_ENSEMBLE did not win: %d %q", code, errs)
+	}
+}
+
+func TestPlayerEnvironment(t *testing.T) {
+	h := newHarness(t)
+	h.crew()
+	delete(h.env, "HC_TERMINAL_ID")
+	h.env["MAESTRO_PLAYER"] = "engineer"
+	if out := h.ok("cue", "@pm", "hi"); !strings.Contains(out, "Posted #1") {
+		t.Fatalf("cue said %q", out)
+	}
+	if got := h.ok("read", "1"); !strings.Contains(got, "from engineer") {
+		t.Fatalf("read 1 = %q", got)
+	}
+	delete(h.env, "MAESTRO_PLAYER")
+	h.env["MAESTRO_MEMBER"] = "engineer"
+	if _, errs, code := h.run("cue", "@pm", "again"); code != 0 || errs != "baton: MAESTRO_MEMBER is now MAESTRO_PLAYER\n" {
+		t.Fatalf("MAESTRO_PLAYER: %d %q", code, errs)
+	}
+	h.env["MAESTRO_PLAYER"] = "pm"
+	if _, errs, _ := h.run("cue", "@engineer", "from pm"); strings.Contains(errs, "is now") {
+		t.Fatalf("MAESTRO_PLAYER did not win: %q", errs)
+	}
+	if got := h.ok("read", "3"); !strings.Contains(got, "from pm") {
+		t.Fatalf("read 3 = %q", got)
+	}
 }

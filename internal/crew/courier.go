@@ -48,7 +48,7 @@ func (s *Store) Courier(ctx context.Context, ev hc.Events, id string, sweep time
 		got, ok, err := get[Crew](ctx, s.Core, crewDoc(id))
 		switch {
 		case err != nil:
-			report(Delivery{Err: fmt.Errorf("read crew %s: %w", id, err)}) // keep the crew we had
+			report(Delivery{Err: fmt.Errorf("read ensemble %s: %w", id, err)}) // keep the crew we had
 		case !ok || got.Closed:
 			closed = true
 		default:

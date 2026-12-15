@@ -10,10 +10,10 @@ import (
 // mayGive reports whether who may give task t to to.
 func mayGive(c *Crew, t *Task, who, to string) error {
 	if who != c.Lead && who != You {
-		return fmt.Errorf("only the lead (%s) or you can give a task", c.Lead)
+		return fmt.Errorf("only the conductor (%s) or you can give a task", c.Lead)
 	}
 	if !c.isMember(to) {
-		return fmt.Errorf("%s is not in the crew; members: %s", to, strings.Join(c.MemberNames(), ", "))
+		return fmt.Errorf("%s is not in the ensemble; players: %s", to, strings.Join(c.MemberNames(), ", "))
 	}
 	if t.State == Done {
 		return fmt.Errorf("task #%d is done; reopen it first", t.ID)
@@ -27,7 +27,7 @@ func mayReopen(c *Crew, t *Task, who string) error {
 		return fmt.Errorf("task #%d is %s, not done", t.ID, t.State)
 	}
 	if m := c.Members[who]; who != t.Owner && who != c.Lead && who != You && (m == nil || m.Mode != Readonly) {
-		return fmt.Errorf("task #%d is %s's; only %s, the lead (%s), you or a readonly member can reopen it", t.ID, t.Owner, t.Owner, c.Lead)
+		return fmt.Errorf("task #%d is %s's; only %s, the conductor (%s), you or a readonly player can reopen it", t.ID, t.Owner, t.Owner, c.Lead)
 	}
 	return c.taskRoom() // a reopened task is open again, so it counts against the cap
 }

@@ -73,15 +73,15 @@ func TestSpawnSharedInstallsHooks(t *testing.T) {
 	h.crew()
 	h.ok("add", "review", "--agent", "codex", "--spawn", "--mode", "readonly")
 	if git, claude := h.hooksIn(); git || claude {
-		t.Fatalf("a readonly member installed git %v, claude %v", git, claude)
+		t.Fatalf("a readonly player installed git %v, claude %v", git, claude)
 	}
 	h.ok("add", "impl", "--agent", "codex", "--spawn")
 	if git, claude := h.hooksIn(); !git || claude {
-		t.Fatalf("a shared codex member: git %v, claude %v (want git only)", git, claude)
+		t.Fatalf("a shared codex player: git %v, claude %v (want git only)", git, claude)
 	}
 	out := h.ok("add", "impl2", "--agent", "claude", "--spawn")
 	if git, claude := h.hooksIn(); !git || !claude {
-		t.Fatalf("a shared claude member: git %v, claude %v", git, claude)
+		t.Fatalf("a shared claude player: git %v, claude %v", git, claude)
 	}
 	if !strings.Contains(out, "Claude Code now checks leases") {
 		t.Errorf("add should say it installed the Claude Code hook:\n%s", out)

@@ -103,7 +103,7 @@ func TestSoak(t *testing.T) {
 
 	s := setupSoak(t, out)
 	defer s.log.Close()
-	s.logf("seed %d duration %s crew %s", seed, dur, s.id)
+	s.logf("seed %d duration %s ensemble %s", seed, dur, s.id)
 
 	ctx, cancel := context.WithTimeout(context.Background(), dur)
 	defer cancel()
@@ -132,7 +132,7 @@ func setupSoak(t *testing.T, out string) *soak {
 
 	pm := hub.Agent("pm", "idle")
 	o := hub.Do(pm.Addr, "init", "--title", "Soak", "--lead-self", "--name", "pm", "--agent", "claude")
-	m := regexp.MustCompile(`Crew ([a-z0-9]{6})`).FindStringSubmatch(o)
+	m := regexp.MustCompile(`Ensemble ([a-z0-9]{6})`).FindStringSubmatch(o)
 	if m == nil {
 		t.Fatalf("init said %q", o)
 	}
@@ -705,7 +705,7 @@ func (s *soak) check() {
 			if strings.HasPrefix(op.token, "t") {
 				kind = "task-count"
 			}
-			add(kind, "%s by %s at %.1fs (err %q): %d in the crew, want %d", op.token, op.who, op.at.Seconds(), op.err, n, want)
+			add(kind, "%s by %s at %.1fs (err %q): %d in the ensemble, want %d", op.token, op.who, op.at.Seconds(), op.err, n, want)
 		}
 		if strings.HasPrefix(op.token, "p") && n > 0 && byToken[op.token][0].From != op.who {
 			add("post-sender", "%s is from %s, want %s", op.token, byToken[op.token][0].From, op.who)

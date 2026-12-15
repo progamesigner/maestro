@@ -111,7 +111,7 @@ func TestSpawnStartsEachAgent(t *testing.T) {
 		if members[name] == "agy" {
 			args += "-i " // agy takes its first message only after -i
 		}
-		mustContain(t, name+"'s screen", s, `member "`+name+`"`, args+"You are "+name+", the helper", "E2E crew")
+		mustContain(t, name+"'s screen", s, `player "`+name+`"`, args+"You are "+name+", the helper", "E2E ensemble")
 		if st := statusOf(t, c.Do(pm.Addr, "status"), name); st != "idle" {
 			t.Errorf("%s status %s, want idle", name, st)
 		}
@@ -127,7 +127,7 @@ func TestKillAndRevive(t *testing.T) {
 	mustContain(t, "kill", c.Do(pm.Addr, "kill", "qa"), "Ended qa ("+old+")", "baton revive qa")
 	c.WaitState(old, "finished")
 	if _, err := c.Try(pm.Addr, "kill", "qa"); err == nil || !strings.Contains(err.Error(), "qa is not running") {
-		t.Errorf("killing a killed member: %v", err)
+		t.Errorf("killing a killed player: %v", err)
 	}
 	var snap struct {
 		Members []struct{ Name, Status string } `json:"members"`
@@ -151,7 +151,7 @@ func TestKillAndRevive(t *testing.T) {
 	qa.Started("pi", "idle")
 	mustContain(t, "qa's screen", c.Screen(qa.Addr), "Your terminal was restarted")
 	if _, err := c.Try(pm.Addr, "revive", "qa"); err == nil || !strings.Contains(err.Error(), "still running") {
-		t.Errorf("reviving a running member: %v", err)
+		t.Errorf("reviving a running player: %v", err)
 	}
 	if st := statusOf(t, c.Do(pm.Addr, "status"), "qa"); st != "idle" {
 		t.Errorf("revived qa is %s, want idle", st)
@@ -186,7 +186,7 @@ func memberStatus(t *testing.T, members []struct{ Name, Status string }, name st
 			return m.Status
 		}
 	}
-	t.Fatalf("snapshot has no member %s", name)
+	t.Fatalf("snapshot has no player %s", name)
 	return ""
 }
 
@@ -224,11 +224,11 @@ func TestSnapshotShapeAndNeedsYou(t *testing.T) {
 		t.Errorf("snapshot keys %v, want %v", g, w)
 	}
 	if g, w := keys(t, got.Crew), keys(t, want.Crew); !slices.Equal(g, w) {
-		t.Errorf("crew keys %v, want %v", g, w)
+		t.Errorf("ensemble keys %v, want %v", g, w)
 	}
 	for _, m := range got.Members {
 		if g, w := keys(t, m), keys(t, want.Members[0]); !slices.Equal(g, w) {
-			t.Errorf("member keys %v, want %v", g, w)
+			t.Errorf("player keys %v, want %v", g, w)
 		}
 	}
 	var blocked []map[string]any
@@ -278,7 +278,7 @@ func TestSnapshotShapeAndNeedsYou(t *testing.T) {
 		}
 	}
 	if !seen["engineer"] || !seen["pm"] {
-		t.Errorf("snapshot members %v, want engineer and pm", seen)
+		t.Errorf("snapshot players %v, want engineer and pm", seen)
 	}
 	mustContain(t, "snapshot", c.Do("", "snapshot"), "! engineer is waiting for you: permission run npm test")
 }

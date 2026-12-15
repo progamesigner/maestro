@@ -17,7 +17,7 @@ func TestHelpListsEveryCommandAndStartsWithAnExample(t *testing.T) {
 		}
 	}
 	if _, errs, code := h.run("status"); code != 1 || !strings.Contains(errs, `baton init --shape trio --title "T" --goal "G"`) {
-		t.Fatalf("status with no crew: exit %d, %s", code, errs)
+		t.Fatalf("status with no ensemble: exit %d, %s", code, errs)
 	}
 }
 
@@ -26,7 +26,7 @@ func TestPostAndTaskMessagesSayWhatHappensNext(t *testing.T) {
 	id := h.crew()               // pm at t1 (working), engineer at t2 (idle)
 	h.env["HC_TERMINAL_ID"] = "" // the person
 	if out := h.ok("cue", "@pm the plan?"); out != "Posted #1. Queued until idle: pm (working). No courier runs, so send it again once they are idle, or start one: baton courier.\n" {
-		t.Fatalf("cue to a working member without a courier said %q", out)
+		t.Fatalf("cue to a working player without a courier said %q", out)
 	}
 	h.core.AddTerminal("t9", map[string]string{"maestro.crew": id, "maestro.kind": "courier"})
 	if out := h.ok("cue", "@pm and now?"); !strings.HasSuffix(out, "Queued until idle: pm (working). The courier delivers it once they are idle.\n") {
@@ -65,10 +65,10 @@ func TestLogFiltersARemovedMembersPosts(t *testing.T) {
 	h.ok("tutti", "standup at ten")
 	h.ok("remove", "engineer")
 	from, errs, _ := h.run("log", "--from", "engineer")
-	if !strings.Contains(from, "done with the cart") || strings.Count(from, "\n") != 1 || !strings.Contains(errs, "engineer is not in the crew now") {
-		t.Fatalf("log --from a removed member: %q %q", from, errs)
+	if !strings.Contains(from, "done with the cart") || strings.Count(from, "\n") != 1 || !strings.Contains(errs, "engineer is not in the ensemble now") {
+		t.Fatalf("log --from a removed player: %q %q", from, errs)
 	}
 	if to, _, _ := h.run("log", "--to", "engineer"); !strings.Contains(to, "thanks") || strings.Contains(to, "standup") {
-		t.Fatalf("log --to a removed member: %q", to)
+		t.Fatalf("log --to a removed player: %q", to)
 	}
 }

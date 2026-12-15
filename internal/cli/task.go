@@ -21,8 +21,8 @@ func (r *runner) task(args []string) error {
 	}
 	sub, args := args[0], args[1:]
 	fs, id := r.flags("task " + sub)
-	to := fs.String("to", "", "with add: claim the task for this member and tell it")
-	note := fs.String("note", "", "with done: what came of it, for the lead; with reopen: what is still wrong")
+	to := fs.String("to", "", "with add: claim the task for this player and tell it")
+	note := fs.String("note", "", "with done: what came of it, for the conductor; with reopen: what is still wrong")
 	asJSON := fs.Bool("json", false, "with list: print JSON")
 	pos, err := parse(fs, args)
 	if err != nil {

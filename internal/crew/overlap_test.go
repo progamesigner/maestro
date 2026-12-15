@@ -143,6 +143,6 @@ func TestLeaseRefusesOverlap(t *testing.T) {
 		t.Errorf("a disjoint lease: %v", err)
 	}
 	if _, err := s.Lease(ctx, c.ID, "engineer", "src/cart/**", time.Hour); err != nil {
-		t.Errorf("one member may hold overlapping leases of its own: %v", err)
+		t.Errorf("one player may hold overlapping leases of its own: %v", err)
 	}
 }

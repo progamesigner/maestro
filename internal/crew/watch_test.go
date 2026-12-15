@@ -282,12 +282,12 @@ func TestCourierDeliversWhenAMemberTurnsIdle(t *testing.T) {
 	s.Post(ctx, c, "pm", "@qa test it when you can")
 	time.Sleep(20 * time.Millisecond)
 	if len(core.SentTo("t3")) != 0 {
-		t.Fatal("typed into a working member")
+		t.Fatal("typed into a working player")
 	}
 	core.SetStatus("t3", "blocked")
 	time.Sleep(20 * time.Millisecond)
 	if len(core.SentTo("t3")) != 0 {
-		t.Fatal("typed into a blocked member")
+		t.Fatal("typed into a blocked player")
 	}
 	core.SetStatus("t3", "done")
 	eventually(t, "qa gets the post once done", func() bool { return len(core.SentTo("t3")) == 1 })
@@ -405,10 +405,10 @@ func TestCourierStopsWhenTheCrewCloses(t *testing.T) {
 			t.Fatal(err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("courier kept running after the crew closed")
+		t.Fatal("courier kept running after the ensemble closed")
 	}
 	if err := startCourier(s, core, c.ID, time.Hour); <-err.done != nil {
-		t.Fatal("a courier for a closed crew did not end at once")
+		t.Fatal("a courier for a closed ensemble did not end at once")
 	}
 }
 
@@ -467,7 +467,7 @@ func TestCourierIgnoresStatusOfNonMembers(t *testing.T) {
 	})
 	core.SetStatus("t9", "idle")
 	core.SetStatus("t2", "done") // a member's event after it, so the courier has seen t9's
-	eventually(t, "the member's round", func() bool {
+	eventually(t, "the player's round", func() bool {
 		k.mu.Lock()
 		defer k.mu.Unlock()
 		return len(k.log) >= 4

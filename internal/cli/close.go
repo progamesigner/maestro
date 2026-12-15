@@ -14,15 +14,15 @@ func init() { commands["close"] = (*runner).close }
 
 func (r *runner) close(args []string) error {
 	fs, id := r.flags("close")
-	cleanup := fs.Bool("cleanup", false, "also stop the crew's courier and list worktrees to remove")
-	stop := fs.Bool("stop", false, "also end every member terminal baton started, and the courier; asks first")
+	cleanup := fs.Bool("cleanup", false, "also stop the ensemble's courier and list worktrees to remove")
+	stop := fs.Bool("stop", false, "also end every player terminal baton started, and the courier; asks first")
 	yes := fs.Bool("yes", false, "with --stop: do not ask")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 0 {
-		return errors.New("usage: baton close [--crew ID] [--cleanup] [--stop [--yes]]")
+		return errors.New("usage: baton close [--ensemble ID] [--cleanup] [--stop [--yes]]")
 	}
 	if *yes && !*stop {
 		return errors.New("--yes goes with --stop")
@@ -34,7 +34,7 @@ func (r *runner) close(args []string) error {
 		c, here, err = r.st.LastClosed(r.ctx, r.terminalID())
 		if err == nil && !here && *stop {
 			// --stop ends agents, so it does not act on a guess; --cleanup alone only stops couriers.
-			return fmt.Errorf("no crew is open, and none closed here; the last crew closed on this core is %s (%s); add --crew %[1]s", c.ID, c.Title)
+			return fmt.Errorf("no ensemble is open, and none closed here; the last ensemble closed on this core is %s (%s); add --ensemble %[1]s", c.ID, c.Title)
 		}
 	}
 	if err != nil {
@@ -45,7 +45,7 @@ func (r *runner) close(args []string) error {
 		return err
 	}
 	if me != c.Lead && me != crew.You {
-		return fmt.Errorf("only the lead (%s) or you can close the crew", crew.Flat(c.Lead))
+		return fmt.Errorf("only the conductor (%s) or you can close the ensemble", crew.Flat(c.Lead))
 	}
 
 	members := map[string]bool{}
@@ -63,7 +63,7 @@ func (r *runner) close(args []string) error {
 		ours, owner := crew.Ours(r.ctx, r.core, c.ID, m)
 		switch {
 		case owner != "":
-			moved = append(moved, crew.Flat(fmt.Sprintf("%s (%s, now in crew %s)", m.Name, m.Terminal, owner)))
+			moved = append(moved, crew.Flat(fmt.Sprintf("%s (%s, now in ensemble %s)", m.Name, m.Terminal, owner)))
 		case *stop && ours:
 			started = append(started, m)
 		default:
@@ -74,7 +74,7 @@ func (r *runner) close(args []string) error {
 	here := r.terminalID()
 	slices.SortStableFunc(started, func(a, b *crew.Member) int { return cmpBool(a.Terminal == here, b.Terminal == here) })
 	if len(started) > 0 && !*yes {
-		question := fmt.Sprintf("Stop %s in crew %s (%s)? Their folders and uncommitted work stay.", listMembers(started), c.ID, crew.Flat(c.Title))
+		question := fmt.Sprintf("Stop %s in ensemble %s (%s)? Their folders and uncommitted work stay.", listMembers(started), c.ID, crew.Flat(c.Title))
 		ok, err := false, errNoPrompt
 		if me == crew.You {
 			ok, err = r.confirm(question) // members are agents: a prompt could hang one, so they must say --yes
@@ -99,9 +99,9 @@ func (r *runner) close(args []string) error {
 		return err
 	}
 	if wasClosed {
-		fmt.Fprintf(r.Stdout, "Crew %s (%s) was already closed.\n", c.ID, crew.Flat(c.Title))
+		fmt.Fprintf(r.Stdout, "Ensemble %s (%s) was already closed.\n", c.ID, crew.Flat(c.Title))
 	} else {
-		fmt.Fprintf(r.Stdout, "Crew %s (%s) is closed.\n", c.ID, crew.Flat(c.Title))
+		fmt.Fprintf(r.Stdout, "Ensemble %s (%s) is closed.\n", c.ID, crew.Flat(c.Title))
 	}
 	if *cleanup || *stop {
 		var worktrees []string
@@ -119,14 +119,14 @@ func (r *runner) close(args []string) error {
 			fmt.Fprintf(r.Stdout, "Stopped courier %s.\n", t.Address)
 		}
 		if len(worktrees) > 0 {
-			fmt.Fprintln(r.Stdout, "Worktrees members used; remove each once its work is merged or saved:")
+			fmt.Fprintln(r.Stdout, "Worktrees players used; remove each once its work is merged or saved:")
 			for _, cmd := range worktrees {
 				fmt.Fprintln(r.Stdout, "  "+crew.Flat(cmd))
 			}
 		}
 	}
 	if len(moved) > 0 {
-		fmt.Fprintf(r.Stdout, "Left running, because they are in another crew now: %s.\n", strings.Join(moved, ", "))
+		fmt.Fprintf(r.Stdout, "Left running, because they are in another ensemble now: %s.\n", strings.Join(moved, ", "))
 	}
 	if len(others) > 0 {
 		what, who := "Left running", "them"

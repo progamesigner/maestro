@@ -142,7 +142,7 @@ func (c *Crew) heldByOther(member, glob string, now time.Time) error {
 func (c *Crew) MayLease(member string) error {
 	m := c.Members[member]
 	if member != You && m == nil {
-		return fmt.Errorf("%s is not in the crew", member)
+		return fmt.Errorf("%s is not in the ensemble", member)
 	}
 	if m != nil && m.Mode == Readonly {
 		return fmt.Errorf("%s works in readonly mode and does not edit files, so it cannot take a lease", member)
@@ -170,7 +170,7 @@ func (s *Store) Lease(ctx context.Context, id, member, glob string, ttl time.Dur
 	l := Lease{Glob: cleanPath(glob), Member: member, Expires: now.Add(ttl)}
 	_, err := update(ctx, s.Core, crewDoc(id), func(c *Crew, exists bool) error {
 		if !exists {
-			return fmt.Errorf("no crew %s on this core", id)
+			return fmt.Errorf("no ensemble %s on this core", id)
 		}
 		if err := c.canLease(member, l.Glob, now); err != nil {
 			return err
@@ -198,7 +198,7 @@ func (s *Store) Unlease(ctx context.Context, id, member, glob string) (int, erro
 	now := s.now()
 	_, err := update(ctx, s.Core, crewDoc(id), func(c *Crew, exists bool) error {
 		if !exists {
-			return fmt.Errorf("no crew %s on this core", id)
+			return fmt.Errorf("no ensemble %s on this core", id)
 		}
 		dropped = 0
 		var keep []Lease
@@ -229,17 +229,17 @@ func (s *Store) BreakLease(ctx context.Context, id, by, target, kind string) ([]
 	now := s.now()
 	_, err := update(ctx, s.Core, crewDoc(id), func(c *Crew, exists bool) error {
 		if !exists {
-			return fmt.Errorf("no crew %s on this core", id)
+			return fmt.Errorf("no ensemble %s on this core", id)
 		}
 		if by != c.Lead && by != You {
-			return fmt.Errorf("only the lead (%s) or you can break a lease", c.Lead)
+			return fmt.Errorf("only the conductor (%s) or you can break a lease", c.Lead)
 		}
 		live := c.Live(now)
 		glob := cleanPath(target)
 		byGlob := kind != BreakMember && slices.ContainsFunc(live, func(l Lease) bool { return l.Glob == glob })
 		byName := kind != BreakGlob && (c.Members[target] != nil || target == You)
 		if byGlob && byName {
-			return fmt.Errorf("%s is both a member and a leased pattern; add --member or --glob", target)
+			return fmt.Errorf("%s is both a player and a leased pattern; add --player or --glob", target)
 		}
 		broken = nil
 		var keep []Lease

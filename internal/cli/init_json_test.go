@@ -35,7 +35,7 @@ func (h *harness) initJSON(args ...string) (initJSON, string) {
 		h.t.Fatalf("decode %q: %v", out, err)
 	}
 	if got.Courier == nil || got.Members == nil {
-		h.t.Fatalf("courier or members missing: %s", out)
+		h.t.Fatalf("courier or players missing: %s", out)
 	}
 	return got, out
 }
@@ -48,7 +48,7 @@ func TestInitJSONShape(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 	if len(got.Members) != 3 || got.Members[0].Name != "lead" || got.Members[1].Name != "impl" || got.Members[2].Name != "review" {
-		t.Fatalf("members = %+v", got.Members)
+		t.Fatalf("players = %+v", got.Members)
 	}
 	addr := map[string]string{}
 	courier := ""
@@ -105,9 +105,9 @@ func TestInitJSONFailures(t *testing.T) {
 		members int // -1: stdout must be empty
 		stderr  []string
 	}{
-		{"plain courier fails", []string{"--title", "T"}, courier, false, 0, 0, []string{"could not start the courier", "no room for a courier", "courier --crew"}},
+		{"plain courier fails", []string{"--title", "T"}, courier, false, 0, 0, []string{"could not start the courier", "no room for a courier", "courier --ensemble"}},
 		{"shape courier fails", trio, courier, false, 0, 3, []string{"could not start the courier"}},
-		{"rollback", trio, review, false, 1, -1, []string{"could not start review", "closed crew"}},
+		{"rollback", trio, review, false, 1, -1, []string{"could not start review", "closed ensemble"}},
 		{"goal post fails", trio, nil, true, 1, 3, []string{"runs, but the goal post to lead failed"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -144,8 +144,8 @@ func TestInitJSONFailures(t *testing.T) {
 			if len(got.Members) != tc.members || got.Crew == "" || got.Courier == nil {
 				t.Fatalf("json = %s", out)
 			}
-			if tc.failLog && !strings.Contains(errs, "crew "+got.Crew+" runs") {
-				t.Errorf("stderr does not name crew %s: %s", got.Crew, errs)
+			if tc.failLog && !strings.Contains(errs, "ensemble "+got.Crew+" runs") {
+				t.Errorf("stderr does not name ensemble %s: %s", got.Crew, errs)
 			}
 			if tc.failRun != nil && *got.Courier != "" {
 				t.Errorf("courier = %q", *got.Courier)

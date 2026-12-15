@@ -33,7 +33,7 @@ func TestTokenFollowsStatusDetailsAndTheIndex(t *testing.T) {
 		{"progress value", func() { core.Report("t1", hc.AgentStatus{State: "working", Msg: "reading", Progress: &forty}, t0) }},
 		{"kind only", func() { core.Report("t3", hc.AgentStatus{State: "blocked", Kind: "permission"}, t0) }},
 		{"blocked on something else", func() { core.Report("t3", hc.AgentStatus{State: "blocked", Kind: "question"}, t0) }},
-		{"another crew starts", func() { s.Init(ctx, "Second", "", You, nil) }},
+		{"another ensemble starts", func() { s.Init(ctx, "Second", "", You, nil) }},
 		{"a terminal ends", func() { core.Kill(ctx, "t2") }},
 	} {
 		step.change()

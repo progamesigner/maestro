@@ -11,13 +11,13 @@ func TestLeaseBreak(t *testing.T) {
 	h.env["HC_TERMINAL_ID"] = "t2"
 	h.ok("lease", "src/**")
 	h.ok("lease", "docs/**")
-	h.fails("only the lead (pm) or you can break a lease", "lease", "break", "src/**")
+	h.fails("only the conductor (pm) or you can break a lease", "lease", "break", "src/**")
 
 	h.env["HC_TERMINAL_ID"] = "t1"
 	h.fails("no live lease on lib/**", "lease", "break", "lib/**")
 	h.fails("pm holds no lease", "lease", "break", "pm")
 	h.fails(leaseBreakUsage, "lease", "break")
-	h.fails(leaseBreakUsage, "lease", "break", "x", "--member", "--glob")
+	h.fails(leaseBreakUsage, "lease", "break", "x", "--player", "--glob")
 	if out := h.ok("lease", "break", "src/**"); out != "Broke engineer's lease on src/**. Told engineer in #1.\n" {
 		t.Fatalf("break by glob said %q", out)
 	}
@@ -40,11 +40,17 @@ func TestLeaseBreak(t *testing.T) {
 		t.Fatalf("leases survived:\n%s", st)
 	}
 
-	// A pattern spelled like a member's name needs --member or --glob.
+	// A pattern spelled like a player's name needs --player or --glob.
 	h.env["HC_TERMINAL_ID"] = "t2"
 	h.ok("lease", "engineer")
 	h.env["HC_TERMINAL_ID"] = ""
-	h.fails("engineer is both a member and a leased pattern; add --member or --glob", "lease", "break", "engineer")
+	h.fails("engineer is both a player and a leased pattern; add --player or --glob", "lease", "break", "engineer")
+	if _, errs, code := h.run("lease", "break", "engineer", "--member"); code != 0 || !strings.HasPrefix(errs, "baton: --member is now --player\n") {
+		t.Fatalf("break --member: %d %q", code, errs)
+	}
+	h.env["HC_TERMINAL_ID"] = "t2"
+	h.ok("lease", "engineer")
+	h.env["HC_TERMINAL_ID"] = ""
 	if out := h.ok("lease", "break", "engineer", "--glob"); !strings.HasPrefix(out, "Broke engineer's lease on engineer.") {
 		t.Fatalf("break --glob said %q", out)
 	}
@@ -53,8 +59,8 @@ func TestLeaseBreak(t *testing.T) {
 func TestCueSuggestsTheNearestName(t *testing.T) {
 	h := newHarness(t)
 	h.crew()
-	h.fails("@egnineer is not in the crew; did you mean @engineer? Members: engineer, pm", "cue", "@egnineer hi")
-	h.fails("@Engneer is not in the crew; did you mean @engineer?", "cue", "@Engneer hi")
+	h.fails("@egnineer is not in the ensemble; did you mean @engineer? Players: engineer, pm", "cue", "@egnineer hi")
+	h.fails("@Engneer is not in the ensemble; did you mean @engineer?", "cue", "@Engneer hi")
 	if _, errs, _ := h.run("cue", "@zed hi"); strings.Contains(errs, "did you mean") {
 		t.Fatalf("suggested a far name: %s", errs)
 	}

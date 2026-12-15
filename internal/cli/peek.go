@@ -50,7 +50,7 @@ func (r *runner) peek(args []string) error {
 		if t.Labels[crew.LabelCrew] == "" && t.Labels[crew.LabelMember] == "" {
 			return fmt.Errorf("%s at %s carries no maestro labels (labeling it may have failed when it joined); not showing it", m.Name, addr)
 		}
-		return fmt.Errorf("%s belongs to %s of crew %s, not to %s; not showing it", addr, t.Labels[crew.LabelMember], t.Labels[crew.LabelCrew], m.Name)
+		return fmt.Errorf("%s belongs to %s of ensemble %s, not to %s; not showing it", addr, t.Labels[crew.LabelMember], t.Labels[crew.LabelCrew], m.Name)
 	}
 	text, err := r.core.Read(r.ctx, call, *n)
 	if err != nil {

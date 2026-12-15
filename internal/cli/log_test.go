@@ -82,7 +82,7 @@ func TestLogPrintsTheBoardCompactly(t *testing.T) {
 	// A name not in the crew gets a note but still filters, without matching @all posts by --to.
 	for _, args := range [][]string{{"--to", "egnineer"}, {"--from", "nobody"}, {"--from", "all"}} {
 		out, errs, code := h.run(append([]string{"log"}, args...)...)
-		if code != 0 || out != "" || !strings.Contains(errs, "is not in the crew now; members: engineer, pm") {
+		if code != 0 || out != "" || !strings.Contains(errs, "is not in the ensemble now; players: engineer, pm") {
 			t.Errorf("log %v: exit %d, %q, %s", args, code, out, errs)
 		}
 	}

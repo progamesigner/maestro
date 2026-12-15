@@ -72,64 +72,91 @@ func System(getenv func(string) string, stdout, stderr io.Writer, executable str
 	}
 }
 
-const usage = `baton leads a Maestro crew of coding agents in herdr.
+const usage = `baton conducts a Maestro ensemble of coding agents in herdr.
 
 Start here:
   baton init --shape trio --title "Checkout revamp" --goal "Ship the cart behind a flag"
-  baton status                 then watch the crew; baton log shows the board
+  baton status                 then watch the ensemble; baton log shows the board
 
-Start a crew and its members:
+Start an ensemble and its players:
   baton init --title T [--goal G] [--lead-self --name N --agent A] [--no-courier] [--json]
   baton init --shape pair|trio --title T --goal G [--agent-lead A] [--agent-impl A] [--agent-review A] [--cwd DIR] [--no-hooks] [--json]
   baton add NAME --agent A [--role R] [--mode shared|worktree|readonly] [--terminal T]
   baton add NAME --agent A --spawn [--cwd DIR] [--model M] [--no-hooks]   start a new agent
-  baton pass NAME              hand the lead to NAME (or you)
+  baton pass NAME              hand the baton to NAME (or you)
 
 Talk and read:
-  baton cue "@name text"       post to members; @all or @you work too
+  baton cue "@name text"       post to players; @all or @you work too
   baton tutti "text"           post to everyone
   baton log [--from NAME] [--to NAME] [--since N] [--grep TEXT] [-n 50] [--json]   the board, one line a post
   baton read [N] [--me] [--since N] [--json]   one post in full, or every post
   baton wait [--since N] [--me] [--timeout 10m]   block until new posts arrive; exit 3 on timeout
 
-Watch and steer members:
-  baton status                 members, their status, task and undelivered posts; the lead, leases and what needs you
-  baton diff NAME [--stat]     what a member changed in its folder
-  baton peek NAME [--lines 40] [--json]   a member's recent screen (at most 2000 lines)
-  baton kill NAME [--force]    end a member's terminal; it stays in the crew
-  baton revive NAME            start a killed member again
-  baton remove NAME            drop a member; end its terminal if baton started it
+Watch and steer players:
+  baton status                 players, their status, task and undelivered posts; the conductor, leases and what needs you
+  baton diff NAME [--stat]     what a player changed in its folder
+  baton peek NAME [--lines 40] [--json]   a player's recent screen (at most 2000 lines)
+  baton kill NAME [--force]    end a player's terminal; it stays in the ensemble
+  baton revive NAME            start a killed player again
+  baton remove NAME            drop a player; end its terminal if baton started it
 
 Work:
   baton task add "title" [--to NAME] | claim N | done N [--note T] | drop N | list [--json]
   baton task give N NAME | reopen N [--note T]   hand a task to NAME; send a done task back
   baton lease GLOB [--ttl 1h]  reserve paths in a shared checkout
   baton unlease [GLOB]         drop one lease, or all of yours
-  baton lease break GLOB|NAME  release another member's lease and tell it (the lead or you)
+  baton lease break GLOB|NAME  release another player's lease and tell it (the conductor or you)
   baton hook install|uninstall [--claude]   git hooks, or with --claude the Claude Code hook
-  baton close [--cleanup] [--stop [--yes]]   close the crew; --cleanup stops its courier,
+  baton close [--cleanup] [--stop [--yes]]   close the ensemble; --cleanup stops its courier,
                                --stop also ends the agents baton started (it asks first)
 
 Used by the panel and hooks:
   baton snapshot [--json] [--posts 100]   what the panel shows
   baton wait --changed TOKEN [--timeout 25s]      block until the snapshot token moves
   baton lease check --staged|--push|--tool   used by the git and Claude Code hooks
-  baton courier                delivers posts as members become idle; baton init starts one
+  baton courier                delivers posts as players become idle; baton init starts one
   baton mod install [--dir D] [--link] [--from MOD]  install the herdr-app mod
   baton mod uninstall [--dir D]
   baton version
-  baton doctor [--json]        check hc, the core, the mod, the courier, members and hooks
+  baton doctor [--json]        check hc, the core, the mod, the courier, players and hooks
 
-Every command takes --crew ID; otherwise MAESTRO_CREW, then the crew this terminal belongs to,
-then the only open crew.
+Every command takes --ensemble ID; otherwise MAESTRO_ENSEMBLE, then the ensemble this terminal belongs to,
+then the only open ensemble.
 `
 
 type runner struct {
 	Env
-	ctx  context.Context
-	core hc.Full
-	st   *crew.Store
+	ctx   context.Context
+	core  hc.Full
+	st    *crew.Store
+	noted map[string]bool // old names already reported once in this run
 }
+
+// renamed reports an old name on stderr, once per run.
+func (r *runner) renamed(old, now string) {
+	if r.noted == nil {
+		r.noted = map[string]bool{}
+	}
+	if !r.noted[old] {
+		r.noted[old] = true
+		fmt.Fprintf(r.Stderr, "baton: %s is now %s\n", old, now)
+	}
+}
+
+// getenv reads the variable now, else its old name, which it reports.
+func (r *runner) getenv(now, old string) string {
+	if v := r.Getenv(now); v != "" {
+		return v
+	}
+	v := r.Getenv(old)
+	if v != "" {
+		r.renamed(old, now)
+	}
+	return v
+}
+
+// player is MAESTRO_PLAYER, or the old MAESTRO_MEMBER.
+func (r *runner) player() string { return r.getenv("MAESTRO_PLAYER", "MAESTRO_MEMBER") }
 
 // commands maps each command that needs a core to its implementation. Files add theirs in init.
 var commands = map[string]func(r *runner, args []string) error{
@@ -212,7 +239,13 @@ func parse(fs *flag.FlagSet, args []string) ([]string, error) {
 func (r *runner) flags(name string) (*flag.FlagSet, *string) {
 	fs := flag.NewFlagSet("baton "+name, flag.ContinueOnError)
 	fs.SetOutput(r.Stderr)
-	id := fs.String("crew", r.Getenv("MAESTRO_CREW"), "crew id")
+	id := new(string)
+	fs.StringVar(id, "ensemble", r.getenv("MAESTRO_ENSEMBLE", "MAESTRO_CREW"), "ensemble id")
+	fs.Func("crew", "old name of --ensemble", func(v string) error {
+		r.renamed("--crew", "--ensemble")
+		*id = v
+		return nil
+	})
 	return fs, id
 }
 
@@ -225,7 +258,7 @@ func (r *runner) terminalID() string { return r.Getenv("HC_TERMINAL_ID") }
 
 // me is the member running baton: MAESTRO_MEMBER, else the member at this terminal, else you.
 func (r *runner) me(c *crew.Crew) string {
-	if m := r.Getenv("MAESTRO_MEMBER"); m != "" {
+	if m := r.player(); m != "" {
 		return m
 	}
 	if m := c.MemberAt(r.terminalID()); m != nil {
@@ -241,7 +274,7 @@ func (r *runner) admin(c *crew.Crew, what string) error {
 		return err
 	}
 	if me != c.Lead && me != crew.You {
-		return fmt.Errorf("only the lead (%s) or you can %s", c.Lead, what)
+		return fmt.Errorf("only the conductor (%s) or you can %s", c.Lead, what)
 	}
 	return nil
 }
@@ -250,15 +283,15 @@ func (r *runner) admin(c *crew.Crew, what string) error {
 // cheap forgeries: a MAESTRO_MEMBER that this terminal's member contradicts, and you from an agent's terminal.
 func (r *runner) sender(c *crew.Crew) (string, error) {
 	term := r.terminalID()
-	if name := r.Getenv("MAESTRO_MEMBER"); name != "" {
+	if name := r.player(); name != "" {
 		if m := c.MemberAt(term); m != nil && m.Name != name {
-			return "", fmt.Errorf("MAESTRO_MEMBER says %s, but this terminal (%s) is %s's", name, term, m.Name)
+			return "", fmt.Errorf("MAESTRO_PLAYER says %s, but this terminal (%s) is %s's", name, term, m.Name)
 		}
 	}
 	me := r.me(c)
 	if me == crew.You && term != "" {
 		if t, err := r.core.Get(r.ctx, term); err == nil && t.Labels[crew.LabelMember] != "" {
-			return "", fmt.Errorf("this terminal (%s) is member %s's; only the person can act as you", term, t.Labels[crew.LabelMember])
+			return "", fmt.Errorf("this terminal (%s) is player %s's; only the person can act as you", term, t.Labels[crew.LabelMember])
 		}
 	}
 	return me, nil
@@ -267,14 +300,14 @@ func (r *runner) sender(c *crew.Crew) (string, error) {
 func (r *runner) init(args []string) error {
 	fs := flag.NewFlagSet("baton init", flag.ContinueOnError)
 	fs.SetOutput(r.Stderr)
-	title := fs.String("title", "", "what the crew is for")
-	goal := fs.String("goal", "", "the outcome that ends the crew")
-	self := fs.Bool("lead-self", false, "join as the lead, at this terminal")
-	name := fs.String("name", "lead", "your member name with --lead-self")
+	title := fs.String("title", "", "what the ensemble is for")
+	goal := fs.String("goal", "", "the outcome that ends the ensemble")
+	self := fs.Bool("lead-self", false, "join as the conductor, at this terminal")
+	name := fs.String("name", "lead", "your player name with --lead-self")
 	agent := fs.String("agent", "", "your agent with --lead-self (claude, codex, agy, pi…)")
 	role := fs.String("role", "lead", "your role with --lead-self")
 	noCourier := fs.Bool("no-courier", false, "do not start a courier terminal")
-	asJSON := fs.Bool("json", false, "print only one JSON object describing the new crew")
+	asJSON := fs.Bool("json", false, "print only one JSON object describing the new ensemble")
 	sh := shapeFlags(fs)
 	if _, err := parse(fs, args); err != nil {
 		return err
@@ -329,7 +362,7 @@ func (r *runner) init(args []string) error {
 			fmt.Fprintln(r.Stderr, "baton: could not label your terminal:", err)
 		}
 	}
-	fmt.Fprintf(r.Stdout, "Crew %s (%s) started, led by %s.\n", c.ID, crew.Flat(c.Title), crew.Flat(c.Lead))
+	fmt.Fprintf(r.Stdout, "Ensemble %s (%s) started, conducted by %s.\n", c.ID, crew.Flat(c.Title), crew.Flat(c.Lead))
 	done := initDone{id: c.ID, title: c.Title, lead: c.Lead}
 	if first != nil {
 		done.members = []crew.Member{*c.Members[first.Name]}
@@ -337,7 +370,7 @@ func (r *runner) init(args []string) error {
 	if !*noCourier {
 		done.courier = r.launchCourier(c.ID)
 	}
-	fmt.Fprintf(r.Stdout, "Add members with: baton add NAME --agent claude --terminal t7\n")
+	fmt.Fprintf(r.Stdout, "Add players with: baton add NAME --agent claude --terminal t7\n")
 	if *asJSON {
 		return printInit(out, done)
 	}
@@ -376,13 +409,13 @@ func printInit(w io.Writer, d initDone) error {
 func (r *runner) add(args []string) error {
 	fs, id := r.flags("add")
 	agent := fs.String("agent", "", "claude, codex, agy, pi…")
-	role := fs.String("role", "", "what this member does")
+	role := fs.String("role", "", "what this player does")
 	mode := fs.String("mode", crew.Shared, "shared, worktree or readonly")
-	terminal := fs.String("terminal", "", "the herdr terminal the member runs in, on this machine (t7)")
+	terminal := fs.String("terminal", "", "the herdr terminal the player runs in, on this machine (t7)")
 	spawn := fs.Bool("spawn", false, "start the agent in a new terminal")
 	cwd := fs.String("cwd", "", "with --spawn: the folder to work in (default: this one)")
 	model := fs.String("model", "", "with --spawn: the agent's model")
-	noHooks := fs.Bool("no-hooks", false, "with --spawn: do not install the lease hooks for a shared member")
+	noHooks := fs.Bool("no-hooks", false, "with --spawn: do not install the lease hooks for a shared player")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -394,7 +427,7 @@ func (r *runner) add(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := r.admin(c, "add members"); err != nil {
+	if err := r.admin(c, "add players"); err != nil {
 		return err
 	}
 	if *spawn {
@@ -410,13 +443,13 @@ func (r *runner) add(args []string) error {
 	addr := *terminal
 	if strings.Contains(addr, "/") {
 		// A member there could not run baton: the crew lives only on this machine's core.
-		return fmt.Errorf("terminal %s is on another machine; every member runs on the machine that holds the crew", addr)
+		return fmt.Errorf("terminal %s is on another machine; every player runs on the machine that holds the ensemble", addr)
 	}
 	if addr != "" {
 		// Binding a terminal routes posts into it and lets kill end it, so never take one that is not free.
 		if t, err := r.core.Get(r.ctx, addr); err == nil {
 			if other := t.Labels[crew.LabelCrew]; other != "" && other != c.ID {
-				return fmt.Errorf("terminal %s belongs to crew %s", *terminal, other)
+				return fmt.Errorf("terminal %s belongs to ensemble %s", *terminal, other)
 			}
 			if kind := t.Labels[crew.LabelKind]; kind != "" {
 				return fmt.Errorf("terminal %s runs a Maestro %s, not an agent", *terminal, kind)
@@ -434,7 +467,7 @@ func (r *runner) add(args []string) error {
 		}
 		return fmt.Errorf("label %s: %w", *terminal, err)
 	}
-	fmt.Fprintf(r.Stdout, "%s joined crew %s.\n", pos[0], c.ID)
+	fmt.Fprintf(r.Stdout, "%s joined ensemble %s.\n", pos[0], c.ID)
 	return nil
 }
 
@@ -591,7 +624,7 @@ func (r *runner) status(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(r.Stdout, "%s (crew %s), led by %s\n", crew.Flat(c.Title), crew.Flat(c.ID), crew.Flat(c.Lead))
+	fmt.Fprintf(r.Stdout, "%s (ensemble %s), conducted by %s\n", crew.Flat(c.Title), crew.Flat(c.ID), crew.Flat(c.Lead))
 	if c.Goal != "" {
 		fmt.Fprintf(r.Stdout, "Goal: %s\n", crew.Flat(c.Goal))
 	}
@@ -607,7 +640,7 @@ func (r *runner) status(args []string) error {
 		m := c.Members[n]
 		lead := ""
 		if n == c.Lead {
-			lead = "\t<- lead"
+			lead = "\t<- conductor"
 		}
 		st := "-"
 		if m.Terminal != "" {
@@ -642,7 +675,7 @@ func (r *runner) status(args []string) error {
 	}
 	fmt.Fprintln(r.Stdout, r.courierStatus(c.ID))
 	if len(c.Members) == 0 {
-		fmt.Fprintln(r.Stdout, `Next: add a member with baton add NAME --agent claude --spawn`)
+		fmt.Fprintln(r.Stdout, `Next: add a player with baton add NAME --agent claude --spawn`)
 	} else {
 		fmt.Fprintln(r.Stdout, `Next: baton log to read the board, baton cue "@name text" to post.`)
 	}
@@ -693,9 +726,9 @@ func (r *runner) pass(args []string) error {
 		}
 	}
 	if c.Lead == crew.You {
-		fmt.Fprintf(r.Stdout, "You lead crew %s now.", c.ID)
+		fmt.Fprintf(r.Stdout, "You conduct ensemble %s now.", c.ID)
 	} else {
-		fmt.Fprintf(r.Stdout, "%s now leads crew %s.", crew.Flat(c.Lead), c.ID)
+		fmt.Fprintf(r.Stdout, "%s now conducts ensemble %s.", crew.Flat(c.Lead), c.ID)
 		tell(c.Lead, crew.PassNotice(c.Lead))
 	}
 	if was != me && was != c.Lead && was != crew.You && c.Members[was] != nil {
@@ -703,7 +736,7 @@ func (r *runner) pass(args []string) error {
 	}
 	fmt.Fprintln(r.Stdout)
 	if m := c.Members[c.Lead]; m != nil && m.Mode == crew.Readonly {
-		fmt.Fprintf(r.Stdout, "%s is read-only: it was told not to edit files, so as lead it steers and reviews; give the edits to others.\n", crew.Flat(m.Name))
+		fmt.Fprintf(r.Stdout, "%s is read-only: it was told not to edit files, so as conductor it steers and reviews; give the edits to others.\n", crew.Flat(m.Name))
 	}
 	return nil
 }

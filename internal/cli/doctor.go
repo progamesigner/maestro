@@ -307,13 +307,13 @@ func (d *doctorRun) checkCrew(id string) []check {
 	cr, err := bounded(d, func() (*crew.Crew, error) { return d.crew(id) })
 	switch {
 	case errors.Is(err, crew.ErrNoCrew):
-		return []check{{Name: "crew", State: checkOK, Detail: "no crew is open"}}
+		return []check{{Name: "ensemble", State: checkOK, Detail: "no ensemble is open"}}
 	case d.dead:
-		return []check{{Name: "crew", State: checkFail, Detail: "herdr-core stopped answering: " + err.Error(), Fix: d.restartFix()}}
+		return []check{{Name: "ensemble", State: checkFail, Detail: "herdr-core stopped answering: " + err.Error(), Fix: d.restartFix()}}
 	case err != nil:
-		return []check{{Name: "crew", State: checkWarn, Detail: err.Error(), Fix: "baton doctor --crew ID"}}
+		return []check{{Name: "ensemble", State: checkWarn, Detail: err.Error(), Fix: "baton doctor --ensemble ID"}}
 	}
-	out := []check{{Name: "crew", State: checkOK, Detail: fmt.Sprintf("%s (%s), %d members, led by %s", cr.Title, cr.ID, len(cr.Members), cr.Lead)}}
+	out := []check{{Name: "ensemble", State: checkOK, Detail: fmt.Sprintf("%s (%s), %d players, conducted by %s", cr.Title, cr.ID, len(cr.Members), cr.Lead)}}
 	out = append(out, d.checkCourier(cr.ID))
 	names := cr.MemberNames()
 	for _, n := range names {
@@ -331,7 +331,7 @@ func (d *doctorRun) checkCourier(id string) check {
 	case err != nil:
 		c.State, c.Detail = checkFail, "cannot list terminals: "+err.Error()
 	case len(live) == 0:
-		c.State, c.Detail, c.Fix = checkFail, "no courier runs, so posts to busy members are not delivered when they become idle", d.courierCommand(id, d.Executable)
+		c.State, c.Detail, c.Fix = checkFail, "no courier runs, so posts to busy players are not delivered when they become idle", d.courierCommand(id, d.Executable)
 	default:
 		c.State, c.Detail = checkOK, "runs in "+live[0].Address
 	}
@@ -339,7 +339,7 @@ func (d *doctorRun) checkCourier(id string) check {
 }
 
 func (d *doctorRun) checkMember(m *crew.Member) check {
-	c := check{Name: "member " + m.Name, Fix: "baton revive " + m.Name}
+	c := check{Name: "player " + m.Name, Fix: "baton revive " + m.Name}
 	if m.Cwd == "" {
 		agent := ""
 		if m.Agent != "" {
@@ -398,9 +398,9 @@ func (d *doctorRun) checkHooks(cr *crew.Crew) []check {
 	for _, dir := range dirs {
 		common, err := d.git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
 		if err != nil {
-			c := check{Name: "hooks", State: checkWarn, Detail: "a member works in shared mode, but this is not a git repository", Fix: "run baton doctor in the shared checkout"}
+			c := check{Name: "hooks", State: checkWarn, Detail: "a player works in shared mode, but this is not a git repository", Fix: "run baton doctor in the shared checkout"}
 			if dir != "" {
-				c.Name, c.Detail, c.Fix = "hooks "+dir, "a shared member works in "+dir+", which is not a git repository", ""
+				c.Name, c.Detail, c.Fix = "hooks "+dir, "a shared player works in "+dir+", which is not a git repository", ""
 			}
 			out = append(out, c)
 			continue

@@ -101,7 +101,7 @@ func TestWaitChangedWithNoCrewWakesOnInit(t *testing.T) {
 	h := newHarness(t)
 	tok := strings.TrimSpace(h.ok("wait", "--changed", "stale"))
 	if _, _, code := h.run("wait", "--changed", tok, "--timeout", "20ms"); code != 3 {
-		t.Fatalf("no crew, same token: exit %d", code)
+		t.Fatalf("no ensemble, same token: exit %d", code)
 	}
 	w := h.start("wait", "--changed", tok)
 	h.listening(1)
@@ -122,7 +122,7 @@ func TestWaitChangedPicksTheNewestOfSeveralCrews(t *testing.T) {
 	delete(h.env, "HC_TERMINAL_ID")
 	want, _ := st.CrewToken(c.ID)(context.Background())
 	if out := h.ok("wait", "--changed", "stale"); out != want+"\n" {
-		t.Fatalf("token %q, want the newest crew's %q", out, want)
+		t.Fatalf("token %q, want the newest ensemble's %q", out, want)
 	}
 }
 
@@ -160,19 +160,19 @@ func TestInitStartsACourier(t *testing.T) {
 	}
 	run := h.core.Runs[0]
 	spec := run.Spec
-	if strings.Join(spec.Argv, " ") != "/opt/maestro/bin/baton courier --crew "+id || spec.Name != "maestro-"+id+"-courier" ||
+	if strings.Join(spec.Argv, " ") != "/opt/maestro/bin/baton courier --ensemble "+id || spec.Name != "maestro-"+id+"-courier" ||
 		!spec.OutliveParent || spec.Labels["maestro.crew"] != id || spec.Labels["maestro.kind"] != "courier" {
 		t.Fatalf("courier spec = %+v", spec)
 	}
 	if doc := h.core.Doc("maestro-" + id); strings.Contains(doc, run.Address) {
-		t.Fatalf("the crew doc records the courier: %s", doc)
+		t.Fatalf("the ensemble doc records the courier: %s", doc)
 	}
 	if st := h.ok("status"); !strings.Contains(st, "Courier: live in "+run.Address) {
 		t.Fatalf("status:\n%s", st)
 	}
 	h.core.Kill(context.Background(), run.Address)
 	st := h.ok("status")
-	if !strings.Contains(st, "Courier: not running") || !strings.Contains(st, "--label maestro.kind=courier '/opt/maestro/bin/baton' courier --crew "+id) {
+	if !strings.Contains(st, "Courier: not running") || !strings.Contains(st, "--label maestro.kind=courier '/opt/maestro/bin/baton' courier --ensemble "+id) {
 		t.Fatalf("status:\n%s", st)
 	}
 
@@ -188,7 +188,7 @@ func TestCourierCommandDeliversAndEndsWithTheCrew(t *testing.T) {
 	h.core.SetStatus("t2", "working")
 	h.ok("cue", "@engineer queued while you work")
 	if len(h.core.SentTo("t2")) != 0 {
-		t.Fatal("delivered to a working member")
+		t.Fatal("delivered to a working player")
 	}
 	k := h.start("courier", "--crew", id)
 	h.listening(1)
@@ -218,7 +218,7 @@ func TestCourierCommandDeliversAndEndsWithTheCrew(t *testing.T) {
 			t.Fatalf("exit %d: %q %q", code, k.out.String(), k.errs.String())
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("courier kept running after the crew closed")
+		t.Fatal("courier kept running after the ensemble closed")
 	}
 
 	// Ctrl-C ends a courier cleanly too.

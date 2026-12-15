@@ -32,7 +32,7 @@ func (r *runner) spawnMember(c *crew.Crew, m *crew.Member, cwd string, hooks boo
 		return err
 	}
 	if c.Members[m.Name] != nil {
-		return fmt.Errorf("%s is already in the crew", m.Name)
+		return fmt.Errorf("%s is already in the ensemble", m.Name)
 	}
 	abs, err := r.abs(cwd)
 	if err != nil {
@@ -60,7 +60,7 @@ func (r *runner) spawnMember(c *crew.Crew, m *crew.Member, cwd string, hooks boo
 		}
 		return err
 	}
-	fmt.Fprintf(r.Stdout, "%s joined crew %s: %s runs in %s, %s mode in %s.\n", m.Name, c.ID, crew.Flat(m.Agent), m.Terminal, m.Mode, crew.Flat(m.Cwd))
+	fmt.Fprintf(r.Stdout, "%s joined ensemble %s: %s runs in %s, %s mode in %s.\n", m.Name, c.ID, crew.Flat(m.Agent), m.Terminal, m.Mode, crew.Flat(m.Cwd))
 	return nil
 }
 
@@ -95,7 +95,7 @@ func (r *runner) member(fs *flag.FlagSet, id *string, args []string) (*crew.Crew
 	}
 	m := c.Members[pos[0]]
 	if m == nil {
-		return nil, nil, fmt.Errorf("%s is not in the crew; members: %s", pos[0], strings.Join(c.MemberNames(), ", "))
+		return nil, nil, fmt.Errorf("%s is not in the ensemble; players: %s", pos[0], strings.Join(c.MemberNames(), ", "))
 	}
 	return c, m, nil
 }
@@ -107,7 +107,7 @@ func (r *runner) kill(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := r.admin(c, "end members"); err != nil {
+	if err := r.admin(c, "end players"); err != nil {
 		return err
 	}
 	if !crew.Running(r.ctx, r.core, m) {
@@ -120,10 +120,10 @@ func (r *runner) kill(args []string) error {
 		return err
 	}
 	if m.Cwd == "" {
-		fmt.Fprintf(r.Stdout, "Ended %s (%s). It stays in the crew; restart its agent yourself.\n", m.Name, crew.Flat(m.Terminal))
+		fmt.Fprintf(r.Stdout, "Ended %s (%s). It stays in the ensemble; restart its agent yourself.\n", m.Name, crew.Flat(m.Terminal))
 		return nil
 	}
-	fmt.Fprintf(r.Stdout, "Ended %s (%s). It stays in the crew; start it again with baton revive %s.\n", m.Name, crew.Flat(m.Terminal), m.Name)
+	fmt.Fprintf(r.Stdout, "Ended %s (%s). It stays in the ensemble; start it again with baton revive %s.\n", m.Name, crew.Flat(m.Terminal), m.Name)
 	return nil
 }
 
@@ -133,7 +133,7 @@ func (r *runner) revive(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := r.admin(c, "revive members"); err != nil {
+	if err := r.admin(c, "revive players"); err != nil {
 		return err
 	}
 	if crew.Running(r.ctx, r.core, m) {
@@ -166,24 +166,24 @@ func (r *runner) remove(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := r.admin(c, "remove members"); err != nil {
+	if err := r.admin(c, "remove players"); err != nil {
 		return err
 	}
 	// Remove first, then act on the member as the write found it, so a concurrent pass or revive is seen.
 	if m, err = r.st.Remove(r.ctx, c.ID, m.Name); err != nil {
 		return err
 	}
-	fmt.Fprintf(r.Stdout, "Removed %s from crew %s and released its leases.\n", crew.Flat(m.Name), c.ID)
+	fmt.Fprintf(r.Stdout, "Removed %s from ensemble %s and released its leases.\n", crew.Flat(m.Name), c.ID)
 	// An agent baton did not start is the person's own: it is unbound and keeps running.
 	running := crew.Running(r.ctx, r.core, m)
 	ours, owner := crew.Ours(r.ctx, r.core, c.ID, m)
 	if ours {
 		if err := r.core.Kill(r.ctx, m.Terminal); err != nil {
-			return fmt.Errorf("%s is out of the crew, but its terminal %s still runs: %w", m.Name, m.Terminal, err)
+			return fmt.Errorf("%s is out of the ensemble, but its terminal %s still runs: %w", m.Name, m.Terminal, err)
 		}
 	}
 	if running && owner != "" {
-		fmt.Fprintf(r.Stdout, "Its terminal %s keeps running: it is in crew %s now.\n", crew.Flat(m.Terminal), crew.Flat(owner))
+		fmt.Fprintf(r.Stdout, "Its terminal %s keeps running: it is in ensemble %s now.\n", crew.Flat(m.Terminal), crew.Flat(owner))
 	} else if running && !ours {
 		if err := r.core.Label(r.ctx, m.Terminal, map[string]string{crew.LabelCrew: "", crew.LabelMember: "", crew.LabelRole: ""}); err != nil {
 			fmt.Fprintf(r.Stderr, "baton: could not unlabel %s: %s\n", crew.Flat(m.Terminal), crew.Flat(err.Error()))

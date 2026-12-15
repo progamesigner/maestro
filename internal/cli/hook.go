@@ -157,7 +157,7 @@ func (r *runner) leaseCheck(args []string) int {
 		fmt.Fprintln(r.Stderr, "baton: usage: baton lease check --staged|--push|--tool")
 		return 2
 	}
-	if *id == "" && r.Getenv("MAESTRO_MEMBER") == "" && r.terminalID() == "" {
+	if *id == "" && r.player() == "" && r.terminalID() == "" {
 		return 0
 	}
 	var paths []string
@@ -208,7 +208,7 @@ func (r *runner) leaseCheck(args []string) int {
 	case *tool:
 		verb = "edit"
 	}
-	fmt.Fprintf(r.Stderr, "maestro: %s cannot %s files that other members hold:\n", res.me, verb)
+	fmt.Fprintf(r.Stderr, "maestro: %s cannot %s files that other players hold:\n", res.me, verb)
 	holders := map[string]bool{}
 	var at []string
 	for _, cf := range res.conflicts {

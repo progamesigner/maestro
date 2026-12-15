@@ -85,7 +85,7 @@ func buildAll(dir string) error {
 }
 
 // sweep ends the processes and removes the temp dirs of earlier runs whose test binary is gone, such as
-// a run killed by Ctrl-C or by go test -timeout, where t.Cleanup never ran.
+// a run kilconducted by Ctrl-C or by go test -timeout, where t.Cleanup never ran.
 func sweep() {
 	stale := regexp.MustCompile(`^` + prefix + `(\d+)-`)
 	dead := func(name string) bool {

@@ -25,8 +25,8 @@ func TestGiveTask(t *testing.T) {
 		t.Errorf("notice = %q", n)
 	}
 	for _, tc := range []struct{ by, to, want string }{
-		{"engineer", "engineer", "only the lead (pm) or you can give a task"},
-		{"pm", "ghost", "ghost is not in the crew"},
+		{"engineer", "engineer", "only the conductor (pm) or you can give a task"},
+		{"pm", "ghost", "ghost is not in the ensemble"},
 	} {
 		if _, _, _, err := s.GiveTask(ctx, c.ID, 1, tc.by, tc.to); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("give by %s to %s: %v, want %q", tc.by, tc.to, err, tc.want)
@@ -60,7 +60,7 @@ func TestReopenTask(t *testing.T) {
 	// A shared member that neither owns nor leads may not reopen someone else's task.
 	s.AddTask(ctx, c.ID, "pm", "Test the cart", "qa")
 	s.FinishTask(ctx, c.ID, 2, "qa", "")
-	if _, _, err := s.ReopenTask(ctx, c.ID, 2, "engineer", ""); err == nil || !strings.Contains(err.Error(), "only qa, the lead (pm), you or a readonly member") {
+	if _, _, err := s.ReopenTask(ctx, c.ID, 2, "engineer", ""); err == nil || !strings.Contains(err.Error(), "only qa, the conductor (pm), you or a readonly player") {
 		t.Errorf("reopen by engineer: %v", err)
 	}
 	// The reopen note replaces the done note, so a reopen without one leaves none.

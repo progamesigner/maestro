@@ -19,8 +19,8 @@ const logWidth = 100
 // like every read.
 func (r *runner) log(args []string) error {
 	fs, id := r.flags("log")
-	from := fs.String("from", "", "only posts from this member (or you)")
-	to := fs.String("to", "", "only posts addressed to this member (or you), @all included; all gives only @all posts")
+	from := fs.String("from", "", "only posts from this player (or you)")
+	to := fs.String("to", "", "only posts addressed to this player (or you), @all included; all gives only @all posts")
 	since := fs.Int("since", 0, "only posts after this number")
 	grep := fs.String("grep", "", "only posts whose text contains this, ignoring case; long posts match on their summary")
 	n := fs.Int("n", 50, "show the newest N matching posts; 0 shows all")
@@ -44,7 +44,7 @@ func (r *runner) log(args []string) error {
 	for _, f := range []struct{ flag, name string }{{"--from", *from}, {"--to", *to}} {
 		known := f.name == "" || f.name == crew.You || c.Members[f.name] != nil || (f.flag == "--to" && f.name == "all")
 		if !known {
-			fmt.Fprintf(r.Stderr, "%s %s: %[2]s is not in the crew now; members: %s\n", f.flag, f.name, strings.Join(c.MemberNames(), ", "))
+			fmt.Fprintf(r.Stderr, "%s %s: %[2]s is not in the ensemble now; players: %s\n", f.flag, f.name, strings.Join(c.MemberNames(), ", "))
 			formerTo = formerTo || f.flag == "--to"
 		}
 	}

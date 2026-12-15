@@ -79,7 +79,7 @@ func TestDoctorHealthy(t *testing.T) {
 			t.Errorf("%s: %s %q, fix %q", c.Name, c.State, c.Detail, c.Fix)
 		}
 	}
-	want := "hc,core,mod baton,mod,crew,courier,member engineer,member pm,member tester,hook pre-commit,hook pre-push"
+	want := "hc,core,mod baton,mod,ensemble,courier,player engineer,player pm,player tester,hook pre-commit,hook pre-push"
 	if strings.Join(names, ",") != want {
 		t.Fatalf("checks %s\nwant   %s", strings.Join(names, ","), want)
 	}
@@ -112,8 +112,8 @@ func TestDoctorFailures(t *testing.T) {
 	for name, want := range map[string]check{
 		"hc":              {State: checkFail, Fix: "install herdr-core and put hc on PATH, or set BATON_HC"},
 		"courier":         {State: checkFail, Fix: h.runner().courierCommand(id, "/opt/maestro/bin/baton")},
-		"member engineer": {State: checkFail, Fix: "start engineer's agent, then baton remove engineer and baton add engineer --agent codex --terminal T"},
-		"member tester":   {State: checkOK},
+		"player engineer": {State: checkFail, Fix: "start engineer's agent, then baton remove engineer and baton add engineer --agent codex --terminal T"},
+		"player tester":   {State: checkOK},
 		"hook pre-commit": {State: checkOK},
 		"hook pre-push":   {State: checkWarn, Fix: "baton hook install"},
 	} {
@@ -122,8 +122,8 @@ func TestDoctorFailures(t *testing.T) {
 			t.Errorf("%s: %s %q, fix %q; want %s, fix %q", name, got.State, got.Detail, got.Fix, want.State, want.Fix)
 		}
 	}
-	if !strings.Contains(by["member engineer"].Detail, "t2 is finished") {
-		t.Errorf("member engineer: %q", by["member engineer"].Detail)
+	if !strings.Contains(by["player engineer"].Detail, "t2 is finished") {
+		t.Errorf("player engineer: %q", by["player engineer"].Detail)
 	}
 
 }
@@ -144,7 +144,7 @@ func TestDoctorWithoutCore(t *testing.T) {
 		t.Fatalf("exit %d, core %+v", code, by["core"])
 	}
 	if last := checks[len(checks)-1].Name; last != "mod" {
-		t.Fatalf("crew checks ran without a core; last check %s", last)
+		t.Fatalf("ensemble checks ran without a core; last check %s", last)
 	}
 }
 
@@ -214,18 +214,18 @@ func TestDoctorCallsThatHang(t *testing.T) {
 	healthy(t, h, id)
 	// The first terminal.get hangs: every later core call fails at once instead of waiting, and each says so.
 	by, _ := hangDoctor(t, h, hangingCore{get: true})
-	if c := by["member engineer"]; c.State != checkFail || !strings.Contains(c.Detail, "no answer within 300ms") || c.Fix != "hc server restart" {
-		t.Errorf("member engineer: %+v", c)
+	if c := by["player engineer"]; c.State != checkFail || !strings.Contains(c.Detail, "no answer within 300ms") || c.Fix != "hc server restart" {
+		t.Errorf("player engineer: %+v", c)
 	}
-	for _, n := range []string{"member pm", "member tester"} {
+	for _, n := range []string{"player pm", "player tester"} {
 		if c := by[n]; c.State != checkFail || !strings.Contains(c.Detail, "stopped answering") {
 			t.Errorf("%s: %+v", n, c)
 		}
 	}
 	// The failed member checks alone make the run fail.
 	by, code := hangDoctor(t, h, hangingCore{get: true})
-	if code != 1 || by["member pm"].Fix != "hc server restart" {
-		t.Errorf("exit %d, member pm %+v", code, by["member pm"])
+	if code != 1 || by["player pm"].Fix != "hc server restart" {
+		t.Errorf("exit %d, player pm %+v", code, by["player pm"])
 	}
 	// The courier check fails the same way when terminal.list is the call that hangs.
 	by, code = hangDoctor(t, h, hangingCore{list: true})
@@ -268,8 +268,8 @@ func TestDoctorMemberNits(t *testing.T) {
 	st := &crew.Store{Core: h.core, Now: time.Now}
 	st.Add(context.Background(), id, crew.Member{Name: "anon", Terminal: "t9"})
 	_, by, _ := doctor(t, h)
-	if c := by["member anon"]; c.State != checkFail || strings.Contains(c.Fix, "--agent") {
-		t.Errorf("member anon: %+v", c)
+	if c := by["player anon"]; c.State != checkFail || strings.Contains(c.Fix, "--agent") {
+		t.Errorf("player anon: %+v", c)
 	}
 }
 
@@ -308,8 +308,8 @@ func TestDoctorMod(t *testing.T) {
 	if by["mod baton"].State != checkWarn || by["mod baton"].Fix != "baton mod install" || code != 0 {
 		t.Errorf("an older panel baton: %+v, exit %d", by["mod baton"], code)
 	}
-	if by["crew"].State != checkOK || by["crew"].Detail != "no crew is open" {
-		t.Errorf("crew: %+v", by["crew"])
+	if by["ensemble"].State != checkOK || by["ensemble"].Detail != "no ensemble is open" {
+		t.Errorf("ensemble: %+v", by["ensemble"])
 	}
 
 	os.Remove(filepath.Join(mod, "bin", "baton"))
@@ -374,10 +374,10 @@ func TestDoctorSkipsHooksWithoutSharedMembers(t *testing.T) {
 	h.core.AddTerminal("t3", nil)
 	h.ok("add", "reviewer", "--agent", "claude", "--mode", "readonly", "--terminal", "t3")
 	_, by, _ := doctor(t, h)
-	if by["member reviewer"].State != checkOK {
-		t.Errorf("member reviewer: %+v", by["member reviewer"])
+	if by["player reviewer"].State != checkOK {
+		t.Errorf("player reviewer: %+v", by["player reviewer"])
 	}
 	if _, ok := by["hook pre-commit"]; ok {
-		t.Errorf("checked hooks for a crew without shared members: %+v", by)
+		t.Errorf("checked hooks for an ensemble without shared players: %+v", by)
 	}
 }

@@ -12,10 +12,10 @@ import (
 func (s *Store) Close(ctx context.Context, id, by string) (*Crew, error) {
 	c, err := update(ctx, s.Core, crewDoc(id), func(c *Crew, exists bool) error {
 		if !exists {
-			return fmt.Errorf("no crew %s on this core", id)
+			return fmt.Errorf("no ensemble %s on this core", id)
 		}
 		if by != c.Lead && by != You {
-			return fmt.Errorf("only the lead (%s) or you can close the crew", c.Lead)
+			return fmt.Errorf("only the conductor (%s) or you can close the ensemble", c.Lead)
 		}
 		if c.Closed {
 			return errStop

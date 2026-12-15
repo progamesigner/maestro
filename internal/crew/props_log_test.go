@@ -148,7 +148,7 @@ func TestConcurrentAppendsRollOverByCount(t *testing.T) {
 	})
 	checkLog(t, s, c, sent)
 	if c, _ = s.Load(context.Background(), c.ID); c.Segments != 2 {
-		t.Fatalf("crew points at segment %d, want 2", c.Segments)
+		t.Fatalf("ensemble points at segment %d, want 2", c.Segments)
 	}
 }
 

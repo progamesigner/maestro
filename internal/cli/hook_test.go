@@ -194,7 +194,7 @@ func TestLeaseBlocksPush(t *testing.T) {
 	// Outside the crew, nothing is checked.
 	h.env["HC_TERMINAL_ID"] = "t9"
 	if _, _, code := h.runIn(update, "lease", "check", "--push"); code != 0 {
-		t.Fatal("blocked a terminal outside the crew")
+		t.Fatal("blocked a terminal outside the ensemble")
 	}
 }
 
@@ -221,7 +221,7 @@ func TestLeaseBlocksClaudeEdit(t *testing.T) {
 
 	h.env["HC_TERMINAL_ID"] = "t1"
 	_, errs, code := h.runIn(toolInput("Edit", "file_path", cart, h.dir), "lease", "check", "--tool")
-	if code != 2 || !strings.Contains(errs, "pm cannot edit files that other members hold") || !strings.Contains(errs, "src/ui/cart.tsx  (engineer holds src/ui/**") {
+	if code != 2 || !strings.Contains(errs, "pm cannot edit files that other players hold") || !strings.Contains(errs, "src/ui/cart.tsx  (engineer holds src/ui/**") {
 		t.Fatalf("pm edit: %d %s", code, errs)
 	}
 	link := filepath.Join(t.TempDir(), "link")

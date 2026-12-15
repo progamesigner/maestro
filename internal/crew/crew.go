@@ -183,7 +183,7 @@ var randomHex = func(n int) string {
 func (s *Store) Init(ctx context.Context, title, goal, lead string, first *Member) (*Crew, error) {
 	title, goal = strings.TrimSpace(Flat(title)), strings.TrimSpace(Clean(goal))
 	if title == "" {
-		return nil, errors.New("a crew needs a title")
+		return nil, errors.New("an ensemble needs a title")
 	}
 	if err := capped("the title", title, MaxTitle); err != nil {
 		return nil, err
@@ -200,7 +200,7 @@ func (s *Store) Init(ctx context.Context, title, goal, lead string, first *Membe
 		}
 	}
 	if lead != You && (first == nil || first.Name != lead) {
-		return nil, fmt.Errorf("lead %q is not a member", lead)
+		return nil, fmt.Errorf("conductor %q is not a player", lead)
 	}
 	now := s.now()
 	for range 8 {
@@ -225,20 +225,20 @@ func (s *Store) Init(ctx context.Context, title, goal, lead string, first *Membe
 		})
 		return c, err
 	}
-	return nil, errors.New("could not find a free crew id")
+	return nil, errors.New("could not find a free ensemble id")
 }
 
 // Load reads a crew.
 func (s *Store) Load(ctx context.Context, id string) (*Crew, error) {
 	if !idPattern.MatchString(id) {
-		return nil, fmt.Errorf("%q is not a crew id", id)
+		return nil, fmt.Errorf("%q is not an ensemble id", id)
 	}
 	c, ok, err := get[Crew](ctx, s.Core, crewDoc(id))
 	if err != nil {
 		return nil, err
 	}
 	if !ok {
-		return nil, fmt.Errorf("no crew %s on this core", id)
+		return nil, fmt.Errorf("no ensemble %s on this core", id)
 	}
 	return &c, nil
 }
@@ -295,15 +295,15 @@ func (s *Store) Resolve(ctx context.Context, id, terminal string) (*Crew, error)
 			return only, nil
 		}
 	}
-	return nil, fmt.Errorf("%d crews are open; pick one with --crew or MAESTRO_CREW", len(ids))
+	return nil, fmt.Errorf("%d ensembles are open; pick one with --ensemble or MAESTRO_ENSEMBLE", len(ids))
 }
 
 // ErrNoCrew means no crew is open on this core.
-var ErrNoCrew = errors.New(`no crew is open; start one with: baton init --shape trio --title "T" --goal "G"`)
+var ErrNoCrew = errors.New(`no ensemble is open; start one with: baton init --shape trio --title "T" --goal "G"`)
 
 func checkMember(m *Member) error {
 	if !namePattern.MatchString(m.Name) || m.Name == You || m.Name == "all" {
-		return fmt.Errorf("member name %q: use 1 to 12 lowercase letters, digits or -, starting with a letter; not you or all", m.Name)
+		return fmt.Errorf("player name %q: use 1 to 12 lowercase letters, digits or -, starting with a letter; not you or all", m.Name)
 	}
 	if m.Mode == "" {
 		m.Mode = Shared
@@ -325,13 +325,13 @@ func (s *Store) Add(ctx context.Context, id string, m Member) (*Crew, error) {
 	m.Joined = s.now()
 	c, err := update(ctx, s.Core, crewDoc(id), func(c *Crew, exists bool) error {
 		if !exists {
-			return fmt.Errorf("no crew %s on this core", id)
+			return fmt.Errorf("no ensemble %s on this core", id)
 		}
 		if c.Members[m.Name] != nil {
-			return fmt.Errorf("%s is already in the crew", m.Name)
+			return fmt.Errorf("%s is already in the ensemble", m.Name)
 		}
 		if len(c.Members) >= MaxMembers {
-			return fmt.Errorf("the crew has %d members, the most it can", len(c.Members))
+			return fmt.Errorf("the ensemble has %d players, the most it can", len(c.Members))
 		}
 		if other := c.MemberAt(m.Terminal); other != nil {
 			return fmt.Errorf("terminal %s already belongs to %s", m.Terminal, other.Name)
@@ -346,13 +346,13 @@ func (s *Store) Add(ctx context.Context, id string, m Member) (*Crew, error) {
 func (s *Store) Pass(ctx context.Context, id, from, to string) (*Crew, error) {
 	c, err := update(ctx, s.Core, crewDoc(id), func(c *Crew, exists bool) error {
 		if !exists {
-			return fmt.Errorf("no crew %s on this core", id)
+			return fmt.Errorf("no ensemble %s on this core", id)
 		}
 		if from != c.Lead && from != You {
-			return fmt.Errorf("only the lead (%s) or you can pass the baton", c.Lead)
+			return fmt.Errorf("only the conductor (%s) or you can pass the baton", c.Lead)
 		}
 		if to != You && c.Members[to] == nil {
-			return fmt.Errorf("%s is not in the crew", to)
+			return fmt.Errorf("%s is not in the ensemble", to)
 		}
 		c.Lead = to
 		return nil
