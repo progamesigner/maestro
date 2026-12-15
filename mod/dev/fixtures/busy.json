@@ -181,7 +181,7 @@
     {
       "type": "error",
       "member": "ops",
-      "msg": "terminal ended",
+      "msg": "exited",
       "since_ms": 1797159480000
     }
   ],

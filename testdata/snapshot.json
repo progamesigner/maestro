@@ -107,7 +107,7 @@
     {
       "type": "error",
       "member": "engineer",
-      "msg": "terminal ended",
+      "msg": "exited",
       "since_ms": 0
     }
   ],

@@ -258,7 +258,7 @@
     {
       "type": "error",
       "member": "docs",
-      "msg": "terminal ended",
+      "msg": "exited",
       "since_ms": 1797159060000
     }
   ],

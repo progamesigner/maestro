@@ -259,7 +259,7 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 				idle = append(idle, Need{Type: NeedIdle, Member: name, Since: since, SinceMS: sinceMS})
 			}
 		case "gone":
-			msg := "terminal ended"
+			msg := "exited"
 			if m.Starting != nil {
 				msg = "its start was interrupted"
 			}
