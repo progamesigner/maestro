@@ -34,6 +34,8 @@ type Post struct {
 	Via  string    `json:"via,omitempty"` // the terminal the sender posted from, for auditing a self-declared sender
 	// Notice marks a post baton wrote for a command, such as a task notice, so it never answers a question.
 	Notice bool `json:"notice,omitempty"`
+	// Refused names the recipient's lease patterns that stopped the sender's commit, push or edit.
+	Refused []string `json:"refused,omitempty"`
 }
 
 type segment struct {
@@ -118,13 +120,18 @@ func (s *Store) Notice(ctx context.Context, c *Crew, from, via, text string) (Po
 	return s.post(ctx, c, from, via, text, true)
 }
 
-func (s *Store) post(ctx context.Context, c *Crew, from, via, text string, notice bool) (Post, error) {
+// RefusalNotice posts r as a notice from the player whose change r's lease stopped.
+func (s *Store) RefusalNotice(ctx context.Context, c *Crew, from, via string, r Refusal) (Post, error) {
+	return s.post(ctx, c, from, via, r.Text, true, r.Globs...)
+}
+
+func (s *Store) post(ctx context.Context, c *Crew, from, via, text string, notice bool, refused ...string) (Post, error) {
 	text = strings.TrimSpace(Clean(text))
 	to, err := c.CheckPost(from, text)
 	if err != nil {
 		return Post{}, err
 	}
-	p := Post{From: from, To: to, Text: text, At: s.now(), Via: via, Notice: notice}
+	p := Post{From: from, To: to, Text: text, At: s.now(), Via: via, Notice: notice, Refused: refused}
 	if len(text) > InlineLimit {
 		// The body is written first, under a fresh key, so a reader never sees a post whose body is missing.
 		key := randomHex(8)

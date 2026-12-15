@@ -255,7 +255,8 @@
         "at": { "$ref": "#/$defs/time" },
         "op": { "type": "string", "description": "Internal; the panel ignores it." },
         "via": { "$ref": "#/$defs/via" },
-        "notice": { "const": true, "description": "A post baton wrote for a command, such as a task notice; left out otherwise." }
+        "notice": { "const": true, "description": "A post baton wrote for a command, such as a task notice; left out otherwise." },
+        "refused": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "On a refusal notice: the recipient's lease patterns that stopped the sender; left out otherwise." }
       }
     },
     "log": {

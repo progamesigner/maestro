@@ -16,8 +16,9 @@ func TestRefusalNoticesTellEachHolderOnce(t *testing.T) {
 		"@design I could not commit src/ui/a.tsx, src/ui/b.tsx: your lease on src/ui/** holds them. Run baton unlease src/ui/** once you are done with them.",
 		"@api I could not commit api/x.go: your lease on api/*.go holds it. Run baton unlease api/*.go once you are done with it.",
 	}
-	if strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("got\n%s", strings.Join(got, "\n"))
+	if len(got) != 2 || got[0].Text != want[0] || got[1].Text != want[1] ||
+		strings.Join(got[0].Globs, ",") != "src/ui/**" || strings.Join(got[1].Globs, ",") != "api/*.go" {
+		t.Fatalf("got %+v", got)
 	}
 }
 
@@ -33,7 +34,7 @@ func TestRefusalNoticesNameAFewPathsAndEveryLease(t *testing.T) {
 	}
 	got := RefusalNotices("edit", cs)
 	want := "@qa I could not edit a/1, a/2, b/3 and 2 more: your leases on a/**, b/** hold them. Run baton unlease once you are done with them."
-	if len(got) != 1 || got[0] != want {
+	if len(got) != 1 || got[0].Text != want || strings.Join(got[0].Globs, ",") != "a/**,b/**" {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -52,5 +53,22 @@ func TestToldLooksOnlyAtRecentNoticesFromTheSender(t *testing.T) {
 	posts = append(posts, Post{From: "pm", Text: text, Notice: true, At: at.Add(-time.Minute)})
 	if !Told(posts, "pm", text, at.Add(-10*time.Minute)) {
 		t.Fatal("missed the notice from a minute ago")
+	}
+}
+
+func TestRefusedNeeds(t *testing.T) {
+	at := time.UnixMilli(1000).UTC()
+	posts := []Post{
+		{Seq: 1, From: "api", To: []string{"ui"}, At: at, Refused: []string{"src/ui/**"}},
+		{Seq: 2, From: "api", To: []string{"ui"}, At: at.Add(time.Second), Refused: []string{"a/**", "b/**"}},
+		{Seq: 3, From: "web", To: []string{"ui"}, At: at, Refused: []string{"gone/**"}},
+		{Seq: 4, From: "ops", To: []string{"ui"}, At: at, Refused: []string{"src/ui/**"}},
+		{Seq: 5, From: "db", To: []string{"ui"}, At: at, Text: "no refusal"},
+	}
+	live := []Lease{{Member: "ui", Glob: "b/**"}, {Member: "ui", Glob: "src/ui/**"}, {Member: "web", Glob: "gone/**"}}
+	got := refusedNeeds(posts, live, map[string]bool{"ops": true})
+	// The newest refusal of api counts, only for the leases ui still holds; web's lease moved; ops has an error need.
+	if len(got) != 1 || got[0].Member != "api" || got[0].Msg != "blocked by ui's lease on b/**" || got[0].SinceMS != 2000 {
+		t.Fatalf("got %+v", got)
 	}
 }

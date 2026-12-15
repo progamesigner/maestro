@@ -261,11 +261,11 @@ func (r *runner) tellHolders(id string, res leaseResult, verb string) string {
 		return ""
 	}
 	var told []string
-	for _, text := range crew.RefusalNotices(verb, res.conflicts) {
-		if crew.Told(recent, res.me, text, r.now().Add(-refusalQuiet)) {
+	for _, rf := range crew.RefusalNotices(verb, res.conflicts) {
+		if crew.Told(recent, res.me, rf.Text, r.now().Add(-refusalQuiet)) {
 			continue
 		}
-		if p, err := st.Notice(ctx, c, res.me, r.terminalID(), text); err == nil {
+		if p, err := st.RefusalNotice(ctx, c, res.me, r.terminalID(), rf); err == nil {
 			told = append(told, fmt.Sprintf("%s in #%d", crew.Flat(p.To[0]), p.Seq))
 		}
 	}

@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -432,5 +433,22 @@ func TestRefusedLeaseTellsTheHolderOnce(t *testing.T) {
 	log := h.ok("log", "-n", "0")
 	if strings.Count(log, "I could not commit src/ui/cart.tsx: your lease on src/ui/** holds it.") != 1 {
 		t.Fatalf("log:\n%s", log)
+	}
+	// You see who is stuck until the lease that stopped it is gone.
+	needs := func() string {
+		var snap struct {
+			Needs []map[string]any `json:"needs_you"`
+		}
+		json.Unmarshal([]byte(h.ok("snapshot", "--json")), &snap)
+		b, _ := json.Marshal(snap.Needs)
+		return string(b)
+	}
+	if got := needs(); !strings.Contains(got, `{"member":"pm","msg":"blocked by engineer's lease on src/ui/**","since_ms":`) || !strings.Contains(got, `"type":"error"`) {
+		t.Fatalf("needs_you after the refusal: %s", got)
+	}
+	h.env["HC_TERMINAL_ID"] = "t2"
+	h.ok("unlease")
+	if got := needs(); strings.Contains(got, "blocked by") {
+		t.Fatalf("needs_you after unlease: %s", got)
 	}
 }

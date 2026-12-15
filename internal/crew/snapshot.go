@@ -293,6 +293,11 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 			toYou = append(toYou, Need{Type: NeedPost, Seq: p.Seq, From: p.From, Text: p.Text, SinceMS: p.At.UnixMilli()})
 		}
 	}
+	errored := map[string]bool{}
+	for _, n := range broken {
+		errored[n.Member] = true
+	}
+	broken = append(broken, refusedNeeds(needs, live, errored)...)
 	for _, group := range [][]Need{blocked, toYou, idle, broken} {
 		snap.NeedsYou = append(snap.NeedsYou, group...)
 	}
