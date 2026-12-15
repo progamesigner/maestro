@@ -79,9 +79,9 @@ Start here:
   baton status                 then watch the ensemble; baton log shows the board
 
 Start an ensemble and its players:
-  baton init --conductor A --title T --goal G [--model M] [--name N] [--cwd DIR] [--no-hooks] [--no-courier] [--json]
+  baton init --conductor A --title T --goal G [--model M] [--name N] [--cwd DIR] [--max-players N] [--no-hooks] [--no-courier] [--json]
                                start agent A to conduct; it adds the other players
-  baton init --title T [--goal G] [--cwd DIR] [--lead-self --name N --agent A] [--no-courier] [--json]
+  baton init --title T [--goal G] [--cwd DIR] [--max-players N] [--lead-self --name N --agent A] [--no-courier] [--json]
                                you conduct, or with --lead-self the agent at this terminal
   baton add NAME --agent A [--role R] [--mode shared|worktree|readonly] [--terminal T]
   baton add NAME --agent A --spawn [--cwd DIR] [--model M] [--no-hooks]   start a new agent, in the ensemble's folder
@@ -314,6 +314,7 @@ func (r *runner) init(args []string) error {
 	agent := fs.String("agent", "", "your agent with --lead-self (claude, codex, agy, pi…)")
 	role := fs.String("role", "conductor", "the conductor's role, with --conductor or --lead-self")
 	noCourier := fs.Bool("no-courier", false, "do not start a courier terminal")
+	maxPlayers := fs.Int("max-players", 0, "how many players the ensemble may hold, the conductor included (default 4)")
 	asJSON := fs.Bool("json", false, "print only one JSON object describing the new ensemble")
 	if _, err := parse(fs, args); err != nil {
 		return err
@@ -333,7 +334,7 @@ func (r *runner) init(args []string) error {
 			return errors.New("--agent goes with --lead-self; --conductor names the agent to start")
 		}
 		done, err := r.initConductor(*title, *goal, conductorOpts{agent: *conductor, model: *model, name: *name, role: *role,
-			cwd: *cwd, noHooks: *noHooks, noCourier: *noCourier, notes: notes})
+			cwd: *cwd, noHooks: *noHooks, noCourier: *noCourier, notes: notes, maxPlayers: *maxPlayers})
 		if *asJSON && done.id != "" {
 			// An agent runs, so stdout names the ensemble even when a later step failed.
 			if perr := printInit(out, done); err == nil {
@@ -369,7 +370,8 @@ func (r *runner) init(args []string) error {
 		first = &crew.Member{Name: *name, Agent: *agent, Role: *role, Terminal: t}
 		lead = *name
 	}
-	c, err := r.st.InitWith(r.ctx, crew.InitOptions{Title: *title, Goal: *goal, Lead: lead, Repo: repo, First: first})
+	c, err := r.st.InitWith(r.ctx, crew.InitOptions{Title: *title, Goal: *goal, Lead: lead, Repo: repo, First: first,
+		MaxPlayers: *maxPlayers})
 	if err != nil {
 		return err
 	}

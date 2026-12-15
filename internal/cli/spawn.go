@@ -171,6 +171,9 @@ func (r *runner) revive(args []string) error {
 	if err := r.admin(c, "revive players"); err != nil {
 		return err
 	}
+	if m.Starting != nil {
+		return fmt.Errorf("%s is still starting; wait for its start to end, or remove it once it is interrupted", m.Name)
+	}
 	if crew.Running(r.ctx, r.core, m) {
 		return fmt.Errorf("%s is still running in %s", m.Name, m.Terminal)
 	}

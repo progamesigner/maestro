@@ -99,6 +99,10 @@ func TestInitConductorOptionsAndTheRepoPlayersUse(t *testing.T) {
 	if c := h2.crewDoc(crewID(t, h2.ok("init", "--title", "T", "--no-courier"))); c.Repo != h2.dir || c.Lead != crew.You || len(c.Members) != 0 {
 		t.Errorf("plain init = %+v", c)
 	}
+	if c := h2.crewDoc(crewID(t, h2.ok("init", "--title", "Big", "--max-players", "8", "--no-courier"))); c.Limit() != 8 {
+		t.Errorf("--max-players 8 gave a limit of %d", c.Limit())
+	}
+	h2.fails("a player limit must be 1 to 32", "init", "--title", "Huge", "--max-players", "40")
 }
 
 func TestInitConductorRefusesBeforeStartingAnything(t *testing.T) {

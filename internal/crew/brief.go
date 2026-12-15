@@ -2,6 +2,7 @@ package crew
 
 import (
 	"fmt"
+	"os/exec"
 	"strings"
 	"unicode/utf8"
 )
@@ -33,6 +34,18 @@ func Brief(c *Crew, m *Member) string {
 	switch lead {
 	case m.Name:
 		line("You conduct the ensemble: split the goal into tasks, give each to a player, and keep the goal moving.")
+		add := "Add players as the work needs: baton add NAME --agent AGENT --role ROLE --spawn, " +
+			"with --mode readonly for a reviewer or --mode worktree for a branch of its own."
+		if c.Repo != "" {
+			add += " They start in " + c.Repo + "."
+		}
+		line("%s", add)
+		review := "For review, prefer an agent from another vendor than the one that wrote the code."
+		if a := Installed(); len(a) > 0 {
+			review += " Agents on this machine: " + strings.Join(a, ", ") + "."
+		}
+		line("%s", review)
+		line("The ensemble holds at most %d players, you included; to go over, ask @you to run baton limit N.", c.Limit())
 	default:
 		line("@%s conducts the ensemble.", lead)
 	}
@@ -70,6 +83,17 @@ func Brief(c *Crew, m *Member) string {
 	}
 	line("Start now: run baton read --me.")
 	return strings.TrimSuffix(b.String(), "\n")
+}
+
+// Installed lists the agents baton can start that are on this machine's PATH; tests replace it.
+var Installed = func() []string {
+	var out []string
+	for _, a := range Agents() {
+		if _, err := exec.LookPath(a); err == nil {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // sender names who sends in the brief's example post: the lead, or another member when m leads.

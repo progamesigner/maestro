@@ -13,6 +13,7 @@ import (
 type conductorOpts struct {
 	agent, model, name, role, cwd string
 	noHooks, noCourier            bool
+	maxPlayers                    int
 	notes                         io.Writer // where to say which hooks it installed
 }
 
@@ -48,7 +49,7 @@ func (r *runner) initConductor(title, goal string, o conductorOpts) (initDone, e
 	if !o.noHooks {
 		r.ensureHooks(cwd, m.Agent == "claude", o.notes)
 	}
-	c, err := r.st.InitWith(r.ctx, crew.InitOptions{Title: title, Goal: goal, Lead: crew.You, Repo: cwd})
+	c, err := r.st.InitWith(r.ctx, crew.InitOptions{Title: title, Goal: goal, Lead: crew.You, Repo: cwd, MaxPlayers: o.maxPlayers})
 	if err != nil {
 		return done, err
 	}

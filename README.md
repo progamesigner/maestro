@@ -53,7 +53,7 @@ baton close --cleanup --stop
 5. `peek conductor` shows the conductor's recent screen; `baton diff NAME --stat` shows what a player changed.
 6. `close --cleanup --stop` closes the ensemble, stops its courier and ends the terminals baton started, after asking you. "Cleaning up" lists what else to remove.
 
-An ensemble holds at most 4 players, the conductor included. Only you can raise that, with `baton limit N`; a player that tries to add one more is told to ask you.
+An ensemble holds at most 4 players, the conductor included. `init --max-players N` sets another limit, and later only you can change it, with `baton limit N`; a player that tries to add one more is told to ask you.
 
 You can also build an ensemble by hand:
 
@@ -147,8 +147,8 @@ An ensemble lives on the herdr-core of the machine where it was created, and eve
 `baton help` lists every command; `baton CMD -h` lists all of its flags.
 
 ```text
-baton init --conductor A --title T --goal G [--model M] [--name N] [--cwd DIR] [--no-hooks] [--no-courier] [--json]
-baton init --title T [--goal G] [--cwd DIR] [--lead-self --name N --agent A] [--no-courier] [--json]
+baton init --conductor A --title T --goal G [--model M] [--name N] [--cwd DIR] [--max-players N] [--no-hooks] [--no-courier] [--json]
+baton init --title T [--goal G] [--cwd DIR] [--max-players N] [--lead-self --name N --agent A] [--no-courier] [--json]
 baton add NAME --agent A [--role R] [--mode shared|worktree|readonly] [--terminal T]
 baton add NAME --agent A --spawn [--cwd DIR] [--model M] [--no-hooks]
 baton cue "@a @b text"        baton tutti "text"

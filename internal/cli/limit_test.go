@@ -3,6 +3,8 @@ package cli
 import (
 	"strings"
 	"testing"
+
+	"github.com/progamesigner/maestro/internal/crew"
 )
 
 func TestLimitIsThePersonsCall(t *testing.T) {
@@ -60,4 +62,14 @@ func TestASpawnedAgentGetsTheNewNames(t *testing.T) {
 	if env["MAESTRO_ENSEMBLE"] != id || env["MAESTRO_PLAYER"] != "dev" || env["MAESTRO_CREW"] != "" || env["MAESTRO_MEMBER"] != "" {
 		t.Fatalf("env = %v", env)
 	}
+}
+
+func TestAStartingPlayerCannotBeRevived(t *testing.T) {
+	h := newHarness(t)
+	id := h.crew()
+	if _, err := (&crew.Store{Core: h.core}).Reserve(t.Context(), id, crew.Member{Name: "dev", Agent: "codex"}); err != nil {
+		t.Fatal(err)
+	}
+	h.env["HC_TERMINAL_ID"] = ""
+	h.fails("dev is still starting; wait for its start to end, or remove it once it is interrupted", "revive", "dev")
 }
