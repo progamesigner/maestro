@@ -544,3 +544,43 @@ test("a terminal screen with no text counts as unread, so the panel peeks instea
   assert.equal(L.screenLines([row("  "), row("")]), null);
   assert.equal(L.screenLines([]), null);
 });
+
+test("tasks fall into Open, In progress and Done, and a claimed task whose owner is gone stands out", () => {
+  const members = [{ name: "api", status: "working" }, { name: "qa", status: "gone" }];
+  const tasks = [
+    { id: 1, title: "a", state: "claimed", owner: "api" },
+    { id: 2, title: "b", state: "open" },
+    { id: 3, title: "c", state: "claimed", owner: "qa" },
+    { id: 4, title: "d", state: "done", owner: "api" },
+    { id: 5, title: "e", state: "claimed", owner: "old" },
+    { id: 6, title: "f", state: "claimed", owner: "you" },
+  ];
+  const cols = L.taskColumns(tasks, members);
+  assert.deepEqual(cols.map((c) => [c.key, c.label, c.items.map((i) => i.task.id)]),
+    [["open", "Open", [2]], ["claimed", "In progress", [1, 3, 5, 6]], ["done", "Done", [4]]]);
+  const by = Object.fromEntries(cols[1].items.map((i) => [i.task.id, [i.status, i.stale]]));
+  assert.deepEqual(by, { 1: ["working", null], 3: ["gone", "qa exited"], 5: [null, "old left the ensemble"], 6: [null, null] });
+});
+
+test("each task state offers its own actions", () => {
+  assert.deepEqual(L.taskActions({ state: "open" }), ["give"]);
+  assert.deepEqual(L.taskActions({ state: "claimed" }), ["give", "drop"]);
+  assert.deepEqual(L.taskActions({ state: "done" }), ["reopen"]);
+});
+
+test("task and lease commands name the ensemble and end flags before their arguments", () => {
+  assert.deepEqual(L.taskAddArgs("c1", "", "Empty states"), ["task", "add", "--ensemble", "c1", "--", "Empty states"]);
+  assert.deepEqual(L.taskAddArgs("c1", "qa", "Tests"), ["task", "add", "--ensemble", "c1", "--to", "qa", "--", "Tests"]);
+  assert.deepEqual(L.taskArgs("c1", "give", 3, "api"), ["task", "give", "--ensemble", "c1", "--", "3", "api"]);
+  assert.deepEqual(L.taskArgs("c1", "drop", 3), ["task", "drop", "--ensemble", "c1", "--", "3"]);
+  assert.deepEqual(L.leaseBreakArgs("c1", "-x/**"), ["lease", "break", "--ensemble", "c1", "--glob", "--", "-x/**"]);
+});
+
+test("a lease counts down to its end", () => {
+  const now = Date.parse("2026-12-15T10:00:00Z");
+  assert.equal(L.leaseLeft("2026-12-15T13:12:30Z", now), "3h 12m");
+  assert.equal(L.leaseLeft("2026-12-15T10:04:05Z", now), "4m 05s");
+  assert.equal(L.leaseLeft("2026-12-15T10:00:09Z", now), "9s");
+  assert.equal(L.leaseLeft("2026-12-15T09:59:00Z", now), "ending");
+  assert.equal(L.leaseLeft("2026-12-17T11:00:00Z", now), "2d 1h");
+});

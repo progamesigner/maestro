@@ -419,7 +419,14 @@ export function cueArgs(crew, text) {
   return withCrew(["cue"], crew, ["--", text]);
 }
 export function taskAddArgs(crew, to, title) {
-  return withCrew(["task", "add"], crew, ["--to", to, "--", title]);
+  return withCrew(["task", "add"], crew, [...(to ? ["--to", to] : []), "--", title]);
+}
+// give N NAME, drop N, reopen N.
+export function taskArgs(crew, verb, n, ...rest) {
+  return withCrew(["task", verb], crew, ["--", String(n), ...rest]);
+}
+export function leaseBreakArgs(crew, glob) {
+  return withCrew(["lease", "break"], crew, ["--glob", "--", glob]);
 }
 export function addArgs(crew, name, { agent, role, mode }) {
   return withCrew(["add"], crew, ["--agent", agent, "--role", role, "--mode", mode, "--spawn", "--", name]);
@@ -649,4 +656,38 @@ export function screenLines(rows) {
   const lines = rows.map((row) => clean(row.cells.map((c) => c.text || " ").join("")).replace(/\n/g, " ").trimEnd());
   while (lines.length && !lines[lines.length - 1]) lines.pop();
   return lines.length ? lines : null;
+}
+
+// The Tasks tab's columns. A claimed task whose owner exited or left says so, since nobody works on it.
+export function taskColumns(tasks, members) {
+  const cols = [["open", "Open"], ["claimed", "In progress"], ["done", "Done"]].map(([key, label]) => ({ key, label, items: [] }));
+  for (const task of tasks) {
+    const col = cols.find((c) => c.key === task.state);
+    if (!col) continue;
+    const m = task.owner && task.owner !== "you" ? members.find((x) => x.name === task.owner) : null;
+    let stale = null;
+    if (task.state === "claimed" && task.owner && task.owner !== "you") {
+      if (!m) stale = `${task.owner} left the ensemble`;
+      else if (m.status === "gone") stale = `${task.owner} exited`;
+    }
+    col.items.push({ task, status: m?.status ?? null, stale });
+  }
+  return cols;
+}
+
+export function taskActions(task) {
+  if (task.state === "open") return ["give"];
+  if (task.state === "claimed") return ["give", "drop"];
+  return task.state === "done" ? ["reopen"] : [];
+}
+
+// Time left on a lease: two units, seconds padded once minutes show.
+export function leaseLeft(expires, now = Date.now()) {
+  const s = Math.floor((Date.parse(expires) - now) / 1000);
+  if (!(s > 0)) return "ending";
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  if (d) return `${d}d ${h}h`;
+  if (h) return `${h}h ${m}m`;
+  if (m) return `${m}m ${String(sec).padStart(2, "0")}s`;
+  return `${sec}s`;
 }

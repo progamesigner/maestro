@@ -83,6 +83,9 @@ export default class MaestroPanel extends View {
     this.roleIn.on("change", (_e, cx) => cx.notify());
     this.nameIn = this.input("Name (suggested from the role)", (cx) => this.addMember(cx));
     this.taskIn = this.input("Task title", (cx) => this.assignTask(cx));
+    this.newTaskIn = this.input("New task title, Enter to add", (cx) => this.addTask(cx));
+    this.giveFor = null; // the task whose Give to… chips are open
+    this.confirmBreak = null; // the lease glob a Break waits to confirm
     this.batonIn = this.input("Path to baton", (cx) => this.saveSettings(cx));
 
     this.announced = {}; // crew id → highest post-to-you seq already announced
@@ -156,7 +159,7 @@ export default class MaestroPanel extends View {
       if (this.hubChoice == null) this.useHub(L.pickHub(null, herdr.spaces?.()), cx);
       this.refreshPeek(cx);
       const thaw = ["needs", "crew"].some((k) => this.order[k] && !this.frozen(k));
-      const tick = Date.now() - (this.lastTick ?? 0) > (this.previewing ? 3000 : 30000);
+      const tick = Date.now() - (this.lastTick ?? 0) > (this.ticking ? 1000 : this.previewing ? 3000 : 30000);
       if (thaw || tick) {
         this.lastTick = Date.now();
         cx.notify();
@@ -632,6 +635,12 @@ export default class MaestroPanel extends View {
       this.assignFor = null;
       this.handle.focus();
     });
+  }
+
+  addTask(cx) {
+    const title = this.newTaskIn.value().trim();
+    if (!title) return;
+    this.act([L.taskAddArgs(this.shownCrew, "", title)], cx, () => this.newTaskIn.set_value(""));
   }
 
   saveSettings(cx) {
@@ -1122,6 +1131,44 @@ export default class MaestroPanel extends View {
         .child(div().flex_none().text_size(11.5).text_color(t.muted).child(k.owner ? `${k.owner} · ${k.state}` : k.state))));
   }
 
+  // Open / In progress / Done, with each card's owner and the actions its state allows.
+  taskBoard(t) {
+    const s = this.snap;
+    const cols = L.taskColumns(s.tasks, s.members);
+    const players = s.members.filter((m) => m.status !== "gone").map((m) => m.name);
+    const card = ({ task: k, status, stale }) => {
+      const acts = L.taskActions(k);
+      const giving = this.giveFor === k.id;
+      const run = (cmd) => (cx) => { this.giveFor = null; this.act([cmd], cx); };
+      return v_flex().id(`tcard-${k.id}`).flex_none().p(10).gap(4).rounded(8).bg(t.raised).border(1)
+        .border_color(stale ? t.blocked : giving ? t.accent : t.border)
+        .child(h_flex().gap(6).items_start()
+          .child(div().flex_none().text_size(11.5).text_color(t.dim).child(`#${k.id}`))
+          .child(div().flex_1().min_w(0).text_size(12.5).text_color(k.state === "done" ? t.muted : t.foreground).child(k.title)))
+        .when(!!k.note, (el) => el.child(div().text_size(12).text_color(t.muted).child(k.note)))
+        .when(!!k.owner, (el) => el.child(h_flex().gap(5).items_center()
+          .when(!!status, (e) => e.child(this.mark(t, status, 11.5)))
+          .child(div().text_size(12).text_color(t.muted).child(k.owner === "you" ? "you" : `${k.owner}${status ? ` · ${L.statusOf(status).word}` : ""}`))))
+        .when(!!stale, (el) => el.child(div().text_size(12).text_color(t.blocked).child(`${stale}; nobody works on it.`)))
+        .child(h_flex().gap(4).flex_wrap()
+          .when(acts.includes("give"), (el) => el.child(this.btn(t, `tg-${k.id}`, "Give to…", (cx) => { this.giveFor = giving ? null : k.id; cx.notify(); }, { always: true, h: 22 })))
+          .when(acts.includes("drop"), (el) => el.child(this.btn(t, `td-${k.id}`, "Drop", run(L.taskArgs(this.shownCrew, "drop", k.id)), { always: true, h: 22, tip: "Back to Open, with no owner" })))
+          .when(acts.includes("reopen"), (el) => el.child(this.btn(t, `tr-${k.id}`, "Reopen", run(L.taskArgs(this.shownCrew, "reopen", k.id)), { always: true, h: 22, tip: k.owner ? `Back to ${k.owner}` : "Back to Open" }))))
+        .when(giving, (el) => el.child(h_flex().gap(4).flex_wrap()
+          .children(players.filter((n) => n !== k.owner).map((n) => this.btn(t, `tgo-${k.id}-${n}`, n, run(L.taskArgs(this.shownCrew, "give", k.id, n)), { always: true, h: 22 })))));
+    };
+    const col = (c) => v_flex().flex_1().min_w(0).h_full().border_r(1).border_color(t.border)
+      .child(h_flex().flex_none().px(12).pt(10).pb(6).gap(6)
+        .child(div().text_size(10.5).font_semibold().text_color(t.dim).child(`${c.label.toUpperCase()} (${c.items.length})`)))
+      .child(v_flex().id(`tcol-${c.key}`).flex_1().min_h(0).overflow_y_scrollbar().px(10).pb(10).gap(8)
+        .children(c.items.length ? c.items.map(card) : [div().px(2).text_size(12).text_color(t.dim).child(c.key === "open" ? "Nothing waiting." : c.key === "claimed" ? "Nobody is on a task." : "Nothing done yet.")]));
+    return v_flex().flex_1().min_h(0)
+      .child(h_flex().flex_none().px(12).py(8).gap(8).items_center().border_b(1).border_color(t.border)
+        .child(div().flex_1().child(this.field(t, this.newTaskIn, false)))
+        .child(this.btn(t, "task-add", "Add task", (cx) => this.addTask(cx), { solid: true, h: 28 })))
+      .child(h_flex().flex_1().min_h(0).items_start().children(cols.map(col)));
+  }
+
   composerView(t) {
     return v_flex().flex_none().px(8).py(6).gap(4).border_t(1).border_color(t.border)
       .child(h_flex().gap(6).items_center()
@@ -1484,15 +1531,29 @@ export default class MaestroPanel extends View {
         : v_flex().px(12).gap(8).items_start().child(div().text_size(12.5).text_color(t.dim).child("No players yet.")).child(add));
   }
 
+  // Each lock with its holder and a countdown; Break asks first, and the holder's name opens its card.
   leasesView(t) {
     const live = this.snap.leases;
     if (!live.length) return div().p(12).text_size(12.5).text_color(t.dim).child("No file locks. Players take one with baton lease before editing shared files.");
-    return v_flex().id("leases").flex_1().min_h(0).overflow_y_scrollbar().children(live.map((l, i) =>
-      h_flex().id(`lease-${i}`).h(ROW).px(10).gap(8).items_center()
+    this.ticking = true; // the countdown wants a draw each second
+    return v_flex().id("leases").flex_1().min_h(0).overflow_y_scrollbar().children(live.flatMap((l, i) => {
+      const holder = this.member(l.member);
+      const row = h_flex().id(`lease-${i}`).h(ROW + 6).px(12).gap(10).items_center().border_b(1).border_color(t.border)
         .child(div().w(14).flex_none().text_color(t.muted).child("⚿"))
         .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_family("JetBrains Mono").text_color(t.foreground).child(l.glob))
-        .child(div().flex_none().text_size(12).text_color(t.muted).child(l.member))
-        .child(div().w(90).flex_none().text_size(11.5).text_color(t.dim).child(`ends in ${L.ago(new Date().toISOString(), Date.parse(l.expires)) || "a moment"}`))));
+        .child(h_flex().id(`lease-who-${i}`).flex_none().gap(5).items_center().px(6).py(2).rounded(5).cursor_pointer().hover((st) => st.bg(t.hover))
+          .tooltip(`Show ${l.member} in Players`)
+          .on_click((_e, cx) => { this.select({ kind: "member", key: l.member }); this.showTab("players"); cx.notify(); })
+          .when(!!holder, (el) => el.child(this.mark(t, holder.status, 11.5)))
+          .child(div().text_size(12).text_color(t.foreground).child(l.member)))
+        .child(div().w(110).flex_none().text_size(12).text_color(t.muted).child(`ends in ${L.leaseLeft(l.expires)}`))
+        .child(this.btn(t, `lease-break-${i}`, "Break…", (cx) => { this.confirmBreak = this.confirmBreak === l.glob ? null : l.glob; cx.notify(); }, { color: t.ansi1, always: true, h: 22 }));
+      if (this.confirmBreak !== l.glob) return [row];
+      return [row, h_flex().id(`lease-confirm-${i}`).px(12).py(8).gap(8).items_center().bg(t.raised).border_b(1).border_color(t.border)
+        .child(div().flex_1().text_size(12).text_color(t.foreground).child(`Break ${l.member}'s lease on ${l.glob}? baton tells ${l.member} on the board, and anyone may edit those files again.`))
+        .child(this.btn(t, `lease-break-yes-${i}`, "Break", (cx) => { this.confirmBreak = null; this.act([L.leaseBreakArgs(this.shownCrew, l.glob)], cx); }, { solid: true }))
+        .child(this.btn(t, `lease-break-no-${i}`, "Cancel", (cx) => { this.confirmBreak = null; cx.notify(); }, { always: true }))];
+    }));
   }
 
   tabBody(t, narrow) {
@@ -1504,7 +1565,7 @@ export default class MaestroPanel extends View {
         return h_flex().flex_1().min_h(0).items_start()
           .child(v_flex().flex_1().min_w(0).h_full().child(this.cardsView(t)).child(this.composerView(t)))
           .child(v_flex().w(440).h_full().flex_none().border_l(1).border_color(t.border).child(this.inspectorView(t)));
-      case "tasks": return v_flex().flex_1().min_h(0).child(this.tasksView(t));
+      case "tasks": return narrow ? v_flex().flex_1().min_h(0).child(this.tasksView(t)) : this.taskBoard(t);
       case "leases": return this.leasesView(t);
       default: return div().p(12).text_size(12.5).text_color(t.dim).child("The stage draws the players and their cues. It is next in this build.");
     }
@@ -1514,6 +1575,7 @@ export default class MaestroPanel extends View {
     const narrow = this.width < L.NARROW;
     const s = this.snap;
     this.peekWant = null;
+    this.ticking = false;
     this.rendered = { needs: [], crew: [] }; // navigation follows only the lists this tab draws
     let body;
     if (!s && !this.err) body = div().p(14).text_size(12.5).text_color(t.dim).child("Reading the ensemble…");
