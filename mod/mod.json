@@ -6,14 +6,14 @@
   "focusable": true,
   "palette": [
     {
-      "title": "Maestro: Write a post",
+      "title": "Maestro: Write a cue",
       "command": "maestro.compose",
-      "words": "crew baton cue post agents"
+      "words": "ensemble crew baton cue post players agents"
     },
     {
       "title": "Maestro: Keyboard shortcuts",
       "command": "maestro.help",
-      "words": "crew baton keys"
+      "words": "ensemble crew baton keys"
     }
   ]
 }
