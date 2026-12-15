@@ -162,3 +162,13 @@ func TestInitConductorKickoffIsOneLineWhateverTheGoal(t *testing.T) {
 		t.Fatalf("posts = %+v", posts)
 	}
 }
+
+func TestCwdStartingWithATildeIsTheHomeFolder(t *testing.T) {
+	h := newHarness(t)
+	h.getwd = h.dir
+	h.env["HOME"] = h.dir
+	os.Mkdir(filepath.Join(h.dir, "shop"), 0o755)
+	if c := h.crewDoc(crewID(t, h.ok("init", "--title", "T", "--cwd", "~/shop", "--no-courier"))); c.Repo != filepath.Join(h.dir, "shop") {
+		t.Fatalf("repo = %q", c.Repo)
+	}
+}

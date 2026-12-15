@@ -99,8 +99,12 @@ func (r *runner) beat(id, name, token string) (stop func()) {
 	return func() { close(done); <-ended }
 }
 
-// abs resolves dir against the current folder; an empty dir is the current folder.
+// abs resolves dir against the current folder, and ~ to the home folder; an empty dir is the current folder.
 func (r *runner) abs(dir string) (string, error) {
+	// The panel runs baton without a shell, so a ~ it passes arrives unexpanded.
+	if home := r.Getenv("HOME"); home != "" && (dir == "~" || strings.HasPrefix(dir, "~/")) {
+		dir = filepath.Join(home, dir[1:])
+	}
 	if filepath.IsAbs(dir) {
 		return filepath.Clean(dir), nil
 	}
