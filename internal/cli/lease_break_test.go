@@ -45,9 +45,10 @@ func TestLeaseBreak(t *testing.T) {
 	h.ok("lease", "engineer")
 	h.env["HC_TERMINAL_ID"] = ""
 	h.fails("engineer is both a player and a leased pattern; add --player or --glob", "lease", "break", "engineer")
-	if _, errs, code := h.run("lease", "break", "engineer", "--member"); code != 0 || !strings.HasPrefix(errs, "baton: --member is now --player\n") {
+	if _, errs, code := h.run("lease", "break", "engineer", "--member"); code == 0 || !strings.Contains(errs, "flag provided but not defined: -member") {
 		t.Fatalf("break --member: %d %q", code, errs)
 	}
+	h.ok("lease", "break", "engineer", "--player")
 	h.env["HC_TERMINAL_ID"] = "t2"
 	h.ok("lease", "engineer")
 	h.env["HC_TERMINAL_ID"] = ""

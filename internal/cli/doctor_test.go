@@ -104,7 +104,7 @@ func TestDoctorNotesTheOldNames(t *testing.T) {
 	h.env["MAESTRO_CREW"] = id
 	_, by, _ := doctor(t, h)
 	c := by["environment"]
-	if c.State != checkWarn || c.Detail != "MAESTRO_CREW is set; baton reads it for now, but it is called MAESTRO_ENSEMBLE now" ||
+	if c.State != checkWarn || c.Detail != "MAESTRO_CREW is set, but baton no longer reads it; it is called MAESTRO_ENSEMBLE now" ||
 		c.Fix != "set MAESTRO_ENSEMBLE instead of MAESTRO_CREW" {
 		t.Fatalf("environment: %+v", c)
 	}

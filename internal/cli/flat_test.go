@@ -67,7 +67,7 @@ func TestLaterPrintPathsStayFlat(t *testing.T) {
 	clean(t, "cue @all", out+errs)
 	out, errs, _ = h.run("close")
 	clean(t, "close", out+errs)
-	out, errs, _ = h.run("remove", name, "--crew", id)
+	out, errs, _ = h.run("remove", name, "--ensemble", id)
 	clean(t, "remove", out+errs)
 }
 

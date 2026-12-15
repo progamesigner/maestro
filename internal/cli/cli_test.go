@@ -373,17 +373,17 @@ func TestEnsembleFlagAndEnvironment(t *testing.T) {
 	if code != 0 || !strings.Contains(out, id) || errs != "" {
 		t.Fatalf("--ensemble: %d %q %q", code, out, errs)
 	}
-	out, errs, code = h.run("status", "--crew", id)
-	if code != 0 || !strings.Contains(out, id) || errs != "baton: --crew is now --ensemble\n" {
-		t.Fatalf("--ensemble: %d %q %q", code, out, errs)
+	// The old names are gone: --crew is an unknown flag and MAESTRO_CREW is not read.
+	if _, errs, code = h.run("status", "--crew", id); code == 0 || !strings.Contains(errs, "flag provided but not defined: -crew") {
+		t.Fatalf("--crew: %d %q", code, errs)
 	}
-	h.env["MAESTRO_CREW"] = id
-	if out, errs, _ = h.run("status"); !strings.Contains(out, id) || errs != "baton: MAESTRO_CREW is now MAESTRO_ENSEMBLE\n" {
-		t.Fatalf("MAESTRO_ENSEMBLE: %q %q", out, errs)
+	h.env["MAESTRO_CREW"] = "nosuch"
+	if out, errs, code = h.run("status"); code != 0 || !strings.Contains(out, id) || errs != "" {
+		t.Fatalf("MAESTRO_CREW was read: %d %q %q", code, out, errs)
 	}
 	h.env["MAESTRO_ENSEMBLE"] = "nosuch"
-	if _, errs, code = h.run("status"); code == 0 || strings.Contains(errs, "MAESTRO_CREW is now") {
-		t.Fatalf("MAESTRO_ENSEMBLE did not win: %d %q", code, errs)
+	if _, _, code = h.run("status"); code == 0 {
+		t.Fatal("MAESTRO_ENSEMBLE was not read")
 	}
 }
 
@@ -399,14 +399,15 @@ func TestPlayerEnvironment(t *testing.T) {
 		t.Fatalf("read 1 = %q", got)
 	}
 	delete(h.env, "MAESTRO_PLAYER")
-	h.env["MAESTRO_MEMBER"] = "engineer"
-	if _, errs, code := h.run("cue", "@pm", "again"); code != 0 || errs != "baton: MAESTRO_MEMBER is now MAESTRO_PLAYER\n" {
-		t.Fatalf("MAESTRO_PLAYER: %d %q", code, errs)
+	h.env["MAESTRO_MEMBER"] = "engineer" // the old name is not read: this posts as you
+	if _, errs, code := h.run("cue", "@pm", "again"); code != 0 || errs != "" {
+		t.Fatalf("MAESTRO_MEMBER: %d %q", code, errs)
+	}
+	if got := h.ok("read", "2"); !strings.Contains(got, "from you") {
+		t.Fatalf("read 2 = %q", got)
 	}
 	h.env["MAESTRO_PLAYER"] = "pm"
-	if _, errs, _ := h.run("cue", "@engineer", "from pm"); strings.Contains(errs, "is now") {
-		t.Fatalf("MAESTRO_PLAYER did not win: %q", errs)
-	}
+	h.ok("cue", "@engineer", "from pm")
 	if got := h.ok("read", "3"); !strings.Contains(got, "from pm") {
 		t.Fatalf("read 3 = %q", got)
 	}

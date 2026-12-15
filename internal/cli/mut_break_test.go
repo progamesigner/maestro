@@ -13,7 +13,7 @@ func TestLeaseBreakMemberWhoseNameIsAlsoAPattern(t *testing.T) {
 	h.ok("lease", "engineer")
 	h.ok("lease", "src/**")
 	h.env["HC_TERMINAL_ID"] = "t1"
-	out := h.ok("lease", "break", "engineer", "--member")
+	out := h.ok("lease", "break", "engineer", "--player")
 	if !strings.HasPrefix(out, "Broke engineer's lease on ") || !strings.Contains(out, "src/**") {
 		t.Fatalf("break --member said %q", out)
 	}

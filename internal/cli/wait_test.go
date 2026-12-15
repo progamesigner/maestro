@@ -190,7 +190,7 @@ func TestCourierCommandDeliversAndEndsWithTheCrew(t *testing.T) {
 	if len(h.core.SentTo("t2")) != 0 {
 		t.Fatal("delivered to a working player")
 	}
-	k := h.start("courier", "--crew", id)
+	k := h.start("courier", "--ensemble", id)
 	h.listening(1)
 	h.core.SetStatus("t2", "idle")
 	for deadline := time.Now().Add(5 * time.Second); len(h.core.SentTo("t2")) == 0; time.Sleep(time.Millisecond) {
@@ -225,7 +225,7 @@ func TestCourierCommandDeliversAndEndsWithTheCrew(t *testing.T) {
 	c.Closed = false
 	d, _ = h.core.DocGet(context.Background(), "maestro-"+id)
 	h.core.DocSet(context.Background(), "maestro-"+id, c, d.Version)
-	k = h.start("courier", "--crew", id)
+	k = h.start("courier", "--ensemble", id)
 	h.listening(1)
 	k.stop()
 	if code := <-k.code; code != 0 {

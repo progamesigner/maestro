@@ -432,7 +432,7 @@ export function addArgs(crew, name, { agent, role, mode }) {
   return withCrew(["add"], crew, ["--agent", agent, "--role", role, "--mode", mode, "--spawn", "--", name]);
 }
 
-// Puts --crew right after the subcommand words, before any positional argument.
+// Puts --ensemble right after the subcommand words, before any positional argument.
 export function withCrew(words, crew, rest) {
   return crew ? [...words, "--ensemble", crew, ...rest] : [...words, ...rest];
 }

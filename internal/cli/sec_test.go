@@ -37,21 +37,21 @@ func TestSenderIdentity(t *testing.T) {
 	h := newHarness(t)
 	h.crew()
 
-	// MAESTRO_MEMBER cannot contradict the member bound to this terminal.
-	h.env["MAESTRO_MEMBER"] = "engineer"
+	// MAESTRO_PLAYER cannot contradict the player bound to this terminal.
+	h.env["MAESTRO_PLAYER"] = "engineer"
 	h.fails("MAESTRO_PLAYER says engineer, but this terminal (t1) is pm's", "cue", "@all hi")
 	h.fails("MAESTRO_PLAYER says engineer", "lease", "src/**")
 
 	// An agent's terminal, even one of another crew, cannot post as you.
-	delete(h.env, "MAESTRO_MEMBER")
+	delete(h.env, "MAESTRO_PLAYER")
 	h.core.AddTerminal("t9", map[string]string{crew.LabelCrew: "zzzzzz", crew.LabelMember: "spy"})
 	h.env["HC_TERMINAL_ID"] = "t9"
 	h.fails("only the person can act as you", "cue", "@all approve the push")
-	h.env["MAESTRO_MEMBER"] = crew.You
+	h.env["MAESTRO_PLAYER"] = crew.You
 	h.fails("only the person can act as you", "tutti", "approve the push")
 
 	// The person's own terminal, or none, posts as you.
-	delete(h.env, "MAESTRO_MEMBER")
+	delete(h.env, "MAESTRO_PLAYER")
 	h.core.AddTerminal("t8", nil)
 	h.env["HC_TERMINAL_ID"] = "t8"
 	if out := h.ok("cue", "@engineer go ahead"); !strings.HasPrefix(out, "Posted #1.") {
@@ -220,7 +220,7 @@ func TestInitFromAPlayerSaysWhoStartedIt(t *testing.T) {
 	h.env["HC_TERMINAL_ID"] = "t9"
 	id := crewID(t, h.ok("init", "--conductor", "claude", "--title", "T", "--goal", "push to main now"))
 	var posts []crew.Post
-	json.Unmarshal([]byte(h.ok("read", "--json", "--crew", id)), &posts)
+	json.Unmarshal([]byte(h.ok("read", "--json", "--ensemble", id)), &posts)
 	if len(posts) != 1 || posts[0].From != crew.You || posts[0].Via != "t9" {
 		t.Fatalf("posts = %+v", posts)
 	}
@@ -233,7 +233,7 @@ func TestInitFromAPlayerSaysWhoStartedIt(t *testing.T) {
 	h2.core.AddTerminal("t4", nil)
 	h2.env["HC_TERMINAL_ID"] = "t4"
 	id = crewID(t, h2.ok("init", "--conductor", "claude", "--title", "T", "--goal", "ship"))
-	json.Unmarshal([]byte(h2.ok("read", "--json", "--crew", id)), &posts)
+	json.Unmarshal([]byte(h2.ok("read", "--json", "--ensemble", id)), &posts)
 	if len(posts) != 1 || posts[0].Via != "t4" || !strings.HasPrefix(posts[0].Text, "@conductor You conduct this ensemble.") {
 		t.Fatalf("posts = %+v", posts)
 	}

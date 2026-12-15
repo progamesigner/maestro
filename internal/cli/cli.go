@@ -129,37 +129,13 @@ then the only open ensemble.
 
 type runner struct {
 	Env
-	ctx   context.Context
-	core  hc.Full
-	st    *crew.Store
-	noted map[string]bool // old names already reported once in this run
+	ctx  context.Context
+	core hc.Full
+	st   *crew.Store
 }
 
-// renamed reports an old name on stderr, once per run.
-func (r *runner) renamed(old, now string) {
-	if r.noted == nil {
-		r.noted = map[string]bool{}
-	}
-	if !r.noted[old] {
-		r.noted[old] = true
-		fmt.Fprintf(r.Stderr, "baton: %s is now %s\n", old, now)
-	}
-}
-
-// getenv reads the variable now, else its old name, which it reports.
-func (r *runner) getenv(now, old string) string {
-	if v := r.Getenv(now); v != "" {
-		return v
-	}
-	v := r.Getenv(old)
-	if v != "" {
-		r.renamed(old, now)
-	}
-	return v
-}
-
-// player is MAESTRO_PLAYER, or the old MAESTRO_MEMBER.
-func (r *runner) player() string { return r.getenv("MAESTRO_PLAYER", "MAESTRO_MEMBER") }
+// player is the MAESTRO_PLAYER the agent was started with.
+func (r *runner) player() string { return r.Getenv("MAESTRO_PLAYER") }
 
 // commands maps each command that needs a core to its implementation. Files add theirs in init.
 var commands = map[string]func(r *runner, args []string) error{
@@ -243,12 +219,7 @@ func (r *runner) flags(name string) (*flag.FlagSet, *string) {
 	fs := flag.NewFlagSet("baton "+name, flag.ContinueOnError)
 	fs.SetOutput(r.Stderr)
 	id := new(string)
-	fs.StringVar(id, "ensemble", r.getenv("MAESTRO_ENSEMBLE", "MAESTRO_CREW"), "ensemble id")
-	fs.Func("crew", "old name of --ensemble", func(v string) error {
-		r.renamed("--crew", "--ensemble")
-		*id = v
-		return nil
-	})
+	fs.StringVar(id, "ensemble", r.Getenv("MAESTRO_ENSEMBLE"), "ensemble id")
 	return fs, id
 }
 

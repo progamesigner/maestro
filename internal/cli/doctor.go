@@ -115,7 +115,7 @@ func (r *runner) doctor(args []string) error {
 	for _, n := range [][2]string{{"MAESTRO_CREW", "MAESTRO_ENSEMBLE"}, {"MAESTRO_MEMBER", "MAESTRO_PLAYER"}} {
 		if r.Getenv(n[0]) != "" {
 			add(check{Name: "environment", State: checkWarn,
-				Detail: n[0] + " is set; baton reads it for now, but it is called " + n[1] + " now",
+				Detail: n[0] + " is set, but baton no longer reads it; it is called " + n[1] + " now",
 				Fix:    "set " + n[1] + " instead of " + n[0]})
 		}
 	}

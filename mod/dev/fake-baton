@@ -24,7 +24,7 @@ STATE = os.environ.get("FAKE_BATON_STATE") or os.path.join(HERE, ".state")
 SNAP = os.path.join(STATE, "snapshot.json")
 LOG = os.path.join(STATE, "log")
 FAIL = os.path.join(STATE, "fail")
-VALUE_FLAGS = {"--ensemble", "--crew", "--posts", "--changed", "--timeout", "--title", "--goal", "--agent", "--role", "--mode",
+VALUE_FLAGS = {"--ensemble", "--posts", "--changed", "--timeout", "--title", "--goal", "--agent", "--role", "--mode",
                "--terminal", "--to", "--ttl", "--name", "--cwd", "--on", "--model", "--since", "--note",
                "--lines", "--conductor"}
 STAMP = re.compile(r'"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)"')

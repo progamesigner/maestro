@@ -177,7 +177,7 @@ func TestCleanupAfterCloseFindsTheClosedCrew(t *testing.T) {
 	if !strings.HasPrefix(out, "Ensemble "+id+" (Checkout) was already closed.\nStopped courier t7.\n") {
 		t.Fatalf("cleanup after close said:\n%s", out)
 	}
-	if out := h.ok("close", "--cleanup", "--crew", old); !strings.HasPrefix(out, "Ensemble "+old+" (Checkout) was already closed.") {
+	if out := h.ok("close", "--cleanup", "--ensemble", old); !strings.HasPrefix(out, "Ensemble "+old+" (Checkout) was already closed.") {
 		t.Fatalf("cleanup --ensemble said:\n%s", out)
 	}
 	// From a terminal in neither crew it takes the newest closed crew.
@@ -202,7 +202,7 @@ func TestCloseStopSparesATerminalThatNowBelongsToAnotherCrew(t *testing.T) {
 	b := regexp.MustCompile(`Ensemble ([a-z0-9]{6})`).FindStringSubmatch(out)[1]
 
 	h.env["HC_TERMINAL_ID"] = "t1"
-	out = h.ok("close", "--crew", a, "--stop", "--yes")
+	out = h.ok("close", "--ensemble", a, "--stop", "--yes")
 	if got, _ := h.core.Get(t.Context(), dev); got.State != "live" {
 		t.Fatalf("close --stop of ensemble %s ended %s, the lead of ensemble %s:\n%s", a, dev, b, out)
 	}
@@ -224,7 +224,7 @@ func TestRemoveSparesATerminalThatNowBelongsToAnotherCrew(t *testing.T) {
 	h.env["HC_TERMINAL_ID"] = dev
 	h.ok("init", "--title", "Inner", "--lead-self", "--name", "dev", "--agent", "pi", "--no-courier")
 	h.env["HC_TERMINAL_ID"] = "t1"
-	h.ok("remove", "dev", "--crew", a)
+	h.ok("remove", "dev", "--ensemble", a)
 	if got, _ := h.core.Get(t.Context(), dev); got.State != "live" {
 		t.Fatalf("remove from ensemble %s ended %s, which leads another ensemble", a, dev)
 	}
@@ -260,7 +260,7 @@ func TestAJoinedTerminalNowInAnotherCrewIsLeftAlone(t *testing.T) {
 	b := regexp.MustCompile(`Ensemble ([a-z0-9]{6})`).FindStringSubmatch(out)[1]
 	h.env["HC_TERMINAL_ID"] = "t1"
 
-	out = h.ok("close", "--crew", a, "--stop", "--yes")
+	out = h.ok("close", "--ensemble", a, "--stop", "--yes")
 	if !strings.Contains(out, "in another ensemble now: engineer (t2, now in ensemble "+b+")") || strings.Contains(out, "hc kill t2") {
 		t.Errorf("close of ensemble %s offers to end ensemble %s's lead:\n%s", a, b, out)
 	}
@@ -271,7 +271,7 @@ func TestAJoinedTerminalNowInAnotherCrewIsLeftAlone(t *testing.T) {
 	out = h2.ok("init", "--title", "Inner", "--lead-self", "--name", "engineer", "--agent", "codex", "--no-courier")
 	b = regexp.MustCompile(`Ensemble ([a-z0-9]{6})`).FindStringSubmatch(out)[1]
 	h2.env["HC_TERMINAL_ID"] = "t1"
-	out = h2.ok("remove", "engineer", "--crew", a)
+	out = h2.ok("remove", "engineer", "--ensemble", a)
 	if strings.Contains(out, "hc kill t2") || !strings.Contains(out, "it is in ensemble "+b+" now") {
 		t.Errorf("remove said:\n%s", out)
 	}
