@@ -892,3 +892,23 @@ test("Mini stage routes a cue clear of the label below a seat", () => {
   assert.equal(L.needColor({type:"error"}), "ansi1");
   assert.equal(L.giveLabel(2), "Give #2 to");
 });
+
+test("blocked wait text has at least 4.5:1 contrast on white and black", () => {
+  for (const background of ["#ffffff", "#000000"]) {
+    const color = L.waitColor({type:"blocked"}, {background, amber:"#e99b14"});
+    const [r,g,b] = color.slice(1).match(/../g).map(hex => {
+      const c = parseInt(hex, 16) / 255;
+      return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
+    });
+    const luminance = .2126*r + .7152*g + .0722*b;
+    const ratio = background === "#ffffff" ? 1.05 / (luminance + .05) : (luminance + .05) / .05;
+    assert.ok(ratio >= 4.5, `${color} on ${background}: ${ratio}:1`);
+  }
+  assert.equal(L.waitColor({type:"error"}, {ansi1:"red"}), "red");
+});
+
+test("Give excludes the current owner, exited, terminal-less and starting players", () => {
+  const players = ["working","idle","done","blocked","error","gone","","starting"]
+    .map(status => ({name:status || "intern", status}));
+  assert.deepEqual(L.giveCandidates(players, "idle").map(m => m.name), ["working","done","blocked","error"]);
+});

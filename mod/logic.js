@@ -1011,6 +1011,17 @@ export function focusDetails(n, tasks, posts) {
 export const giveLabel = id => `Give #${id} to`;
 export const needColor = n => n.type === "blocked" ? "amber" : n.type === "error" ? "ansi1" : "dim";
 
+export function waitColor(n, t, background = t.surface ?? t.background) {
+  if (n.type !== "blocked") return t[needColor(n)];
+  const rgb = parseInt(background.slice(1, 7), 16);
+  const brightness = 299 * (rgb >> 16) + 587 * ((rgb >> 8) & 255) + 114 * (rgb & 255);
+  return brightness < 128000 ? t.amber : "#9A4A06";
+}
+
+export function giveCandidates(players, owner) {
+  return players.filter(m => m.name !== owner && m.status && m.status !== "gone" && m.status !== "starting");
+}
+
 export function miniCurve(a, b, others) {
   const dx = b.x - a.x, dy = b.y - a.y;
   let best, score = Infinity;

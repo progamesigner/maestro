@@ -24,6 +24,8 @@ Three rules follow:
 ## Needs you cards
 
 Each card shows its wait from `since_ms` unless the timestamp is zero.
+Blocked waits use dark amber on light backgrounds (6.26:1 on white) in
+the sidebar, the Needs you strip and Focus.
 Blocked cards show the last five cleaned terminal lines, the assigned task and
 **Open terminal ⏎**. When the terminal is outside the visible pane, the panel
 requests 14 lines from `baton peek` and trims the preview. Idle cards offer
@@ -57,6 +59,7 @@ to return to the previous view.
 - For a resting player, Enter gives them the oldest open task. You can
   choose the second task or press `t` to write a new one.
 - On an error, `g` opens the list of players who can take over the task.
+  The list excludes the owner and anyone starting, exited or without a terminal.
   Press `x` to review removal before confirming.
 
 When an item resolves, Focus advances. If the pointer is over the item,

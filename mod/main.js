@@ -1138,7 +1138,7 @@ export default class MaestroPanel extends View {
     const title = k => `#${k.id} ${k.title}`;
     const left = v_flex().gap(8).min_w(0)
       .child(h_flex().items_center().gap(7).child(this.needMark(t,n)).child(div().text_size(18).font_semibold().child(headline)))
-      .child(div().text_color(t[L.needColor(n)]).child(L.needWait(n)))
+      .child(div().text_color(L.waitColor(n, t)).child(L.needWait(n)))
       .child(n.type === "post" ? div().rounded(8).p(12).bg(t.raised).child(this.bodies[n.seq] ?? post?.text ?? n.text)
         : n.type === "idle" ? v_flex().gap(6).rounded(8).p(12).bg(t.raised).child(label("Oldest open tasks"))
           .children(open.length ? open.map(k => div().child(title(k))) : [div().child("No open tasks")])
@@ -1230,7 +1230,7 @@ export default class MaestroPanel extends View {
       .child(h_flex().gap(5).items_center().cursor_pointer().on_click((_e, cx) => run(cx))
         .child(this.needMark(t, n))
         .child(div().flex_1().min_w(0).truncate().text_size(12.5).tooltip(title).child(title))
-        .when(!!wait, el => el.child(div().text_size(11).text_color(t.muted).child(wait))))
+        .when(!!wait, el => el.child(div().text_size(11).text_color(L.waitColor(n, t, sel ? t.selected : t.surface)).child(wait))))
       .when(blocked, el => el.child(this.promptBox(t, m, n.msg)))
       .child(h_flex().gap(5).items_center()
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.muted)
@@ -1708,7 +1708,7 @@ export default class MaestroPanel extends View {
       .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground)
         .id("strip-title").cursor_pointer().on_click((_e, cx) => { this.handle.focus(); this.doNeed(n, cx); })
         .child(L.needText(n, Date.now(), this.snap.tasks)))
-      .when(!!wait, (el) => el.child(div().flex_none().text_size(11).text_color(t[L.needColor(n)]).child(wait)))
+      .when(!!wait, (el) => el.child(div().flex_none().text_size(11).text_color(L.waitColor(n, t, t.raised)).child(wait)))
       .child(this.btn(t, "strip-act", `${a.label} ${a.hint}`, (cx) => { this.doNeed(n, cx); }, { solid: true, always: true }))
       .when(more > 0, (el) => el.child(this.btn(t, "strip-more", this.stripOpen ? "Hide" : `${more} more ▾`, (cx) => {
         this.stripOpen = !this.stripOpen; cx.notify();
@@ -1771,7 +1771,7 @@ export default class MaestroPanel extends View {
   giveChoices(t, k) {
     return h_flex().gap(4).flex_wrap().items_center()
       .child(div().text_color(t.muted).child(L.giveLabel(k.id)))
-      .children(this.snap.players.filter(m => m.status !== "gone" && m.name !== k.owner)
+      .children(L.giveCandidates(this.snap.players, k.owner)
       .map(m => this.btn(t, `tgo-${k.id}-${m.name}`, m.name, cx => {
         this.giveFor = null;
         this.act([L.taskArgs(this.shownEnsemble, "give", k.id, m.name)], cx);
