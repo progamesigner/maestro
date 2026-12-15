@@ -1267,9 +1267,12 @@ export default class MaestroPanel extends View {
         .child(this.btn(t, "older-go", this.loadingOlder ? "Loading…" : "Load older", (cx) => this.loadOlder(cx), { always: true, h: 20, size: 11.5 }))
       : null;
     const rows = list.length
-      ? v_flex().id("cue-wrap").flex_1().min_h(0).relative()
+      ? div().flex_1().min_h(0).relative()
         .child(v_virtual_list("cue-list", list.length, CUE_H, (i) => String(list[i].seq),
-          (range) => list.slice(range.start, range.end).map((p) => this.cueRow(t, p))).track_scroll(this.cueScroll).size_full())
+          (range) => list.slice(range.start, range.end).map((p) => this.cueRow(t, p)))
+          // Rows of a virtual list can't hold their own handlers: the list reports the row's key.
+          .on_item_click((key, cx) => { this.select({ kind: "post", key: Number(key) }); this.handle.focus(); cx.notify(); })
+          .track_scroll(this.cueScroll).size_full())
         .child(Scrollbar.vertical("cue-list").absolute().inset_0())
       : div().flex_1().p(12).text_size(12.5).text_color(t.dim).child(this.cueView === "all" ? "No cues yet. Write one below: @name …" : "No cues match this filter.");
     const pill = this.unseen > 0 ? h_flex().id("new-pill").justify_center().py(3).cursor_pointer().bg(t.raised).flex_none()
@@ -1288,10 +1291,9 @@ export default class MaestroPanel extends View {
     const me = this.snap.me;
     const sel = this.sel?.kind === "post" && this.sel.key === p.seq;
     const mine = p.from !== me && (p.to ?? []).includes(me);
-    return v_flex().id(`cue-${p.seq}`).h(CUE_H).px(10).py(5).gap(1).cursor_pointer()
+    return v_flex().id(`cue-${p.seq}`).h(CUE_H).flex_none().px(10).py(5).gap(1).cursor_pointer()
       .bg(sel ? t.selected : t.surface ?? t.background).hover((st) => st.bg(sel ? t.selected : t.hover))
       .border_l(2).border_color(mine ? t.accent : t.surface ?? t.background)
-      .on_click((_e, cx) => { this.select({ kind: "post", key: p.seq }); this.handle.focus(); cx.notify(); })
       .child(h_flex().gap(5).items_center().text_size(11.5)
         .child(div().flex_none().text_color(t.dim).child(L.clock(p.at)))
         .child(div().flex_none().font_semibold().text_color(p.from === me ? t.accent : t.foreground).child(p.from === me ? "you" : p.from))
