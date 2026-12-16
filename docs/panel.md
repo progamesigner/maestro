@@ -305,3 +305,8 @@ The sidebar header keeps the title, ensemble switcher, conductor and machine
 in one block, with 32 px full-view and menu buttons. Its health bar is 6 px
 high with 2 px gaps. Segments count players; the need-you label counts every
 active need, including asks and errors, to match the card list.
+
+Sidebar cues omit sequence numbers, keep option labels at body size, and fold
+consecutive notices into one dim expandable line. The new-cue pill floats above
+the list's lower edge while the reader stays scrolled up. The composer places
+its removable recipient chip inside the field and uses a filled Send button.

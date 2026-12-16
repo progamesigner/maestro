@@ -86,7 +86,7 @@ export default class MaestroPanel extends View {
     this.focusIn = this.input("Enter to send", cx => this.submitFocus(cx));
     this.replyFields = new Map();
     this.replyIn = this.input("Reply", cx => this.sendReply(cx));
-    this.composer = this.input("@name cue, Enter to send", (cx) => this.send(cx));
+    this.composer = this.input("message, / to focus", (cx) => this.send(cx));
     this.composer.on("change", (_e, cx) => {
       if (!this.recipient && L.splitRecipient(this.composer.value())[0]) this.setDraft(this.composer.value());
       cx.notify();
@@ -1499,8 +1499,8 @@ export default class MaestroPanel extends View {
       .text_color(this.filter === key ? t.foreground : t.dim).when(this.filter === key, (el) => el.bg(t.selected))
       .hover((st) => st.text_color(t.foreground))
       .on_click((_e, cx) => { this.filter = key; this.scrollToEnd = true; this.unseen = 0; cx.notify(); }).child(label);
-    const head = h_flex().id("sec-board").flex_wrap().px(10).pt(8).pb(4).gap(4).items_center()
-      .child(div().text_size(10.5).font_semibold().text_color(t.dim).child("CUES"))
+    const head = h_flex().id("sec-board").flex_wrap().px(16).pt(10).pb(8).gap(4).items_center()
+      .child(div().text_size(11).font_semibold().text_color(t.dim).child("CUES"))
       .child(div().w(6))
       .child(chip("all", "All")).child(div().text_size(11).text_color(t.dim).child("·"))
       .child(chip("me", toMe ? `To me ${toMe}` : "To me")).child(div().text_size(11).text_color(t.dim).child("·"))
@@ -1530,15 +1530,15 @@ export default class MaestroPanel extends View {
       : div().flex_1().px(10).text_size(12).text_color(t.dim).child("No cues match this filter.");
     return v_flex().flex_1().min_h(0).border_t(1).border_color(t.border)
       .child(head)
-      .child(body)
-      .when(this.unseen > 0, (el) => el.child(h_flex().id("new-pill").justify_center().py(3).cursor_pointer().bg(t.raised)
-        .border_t(1).border_color(t.border).text_size(12).text_color(t.accent)
-        .on_click((_e, cx) => { this.scrollToEnd = true; this.unseen = 0; cx.notify(); })
-        .child(`${this.unseen} new ↓`)));
+      .child(v_flex().relative().flex_1().min_h(0).child(body)
+        .when(this.unseen > 0,el => el.child(h_flex().absolute().left(0).right(0).bottom(10).justify_center()
+          .child(this.btn(t,"new-pill",`${this.unseen} new ↓`,cx => {
+            this.scrollToEnd = true; this.unseen = 0; cx.notify();
+          },{solid:true,h:28}).rounded(14)))));
   }
 
   optionText(t,p, start = 0, count = 4) {
-    return L.choiceLines(p, this.answers).slice(start,start+count).map(choice => this.choiceRow(t,choice));
+    return L.choiceLines(p, this.answers).slice(start,start+count).map(choice => this.choiceRow(t,choice).text_size(12.5));
   }
 
   postRow(t, p) {
@@ -1554,7 +1554,7 @@ export default class MaestroPanel extends View {
         if (h) this.viaPost = p.seq;
         else if (this.viaPost === p.seq) this.viaPost = null;
         cx.notify();
-      })).px(10).py(4).gap(1).cursor_pointer()
+      })).px(16).py(5).gap(3).cursor_pointer()
       .bg(sel ? t.selected : t.surface ?? t.background).hover((st) => st.bg(sel ? t.selected : t.hover))
       .when(mine, (el) => el.border_l(2).border_color(t.accent))
       .on_click((_e, cx) => { this.select({ kind: "post", key: p.seq }); this.handle.focus(); cx.notify(); })
@@ -1565,7 +1565,7 @@ export default class MaestroPanel extends View {
         .child(div().min_w(0).truncate().text_color(t.muted).child(L.recipients(p, me)))
         .child(div().flex_1())
         .when(!!via && (sel || this.viaPost === p.seq), (el) => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(via)))
-        .child(div().flex_none().text_color(t.dim).child(`#${p.seq}`)))
+        )
       .child(div().text_size(12.5).line_height("17px").text_color(t.foreground).child(L.stripMentions(p.text) || p.text))
       .children(this.optionText(t,p))
       .when(long, (el) => el.child(h_flex().gap(6).items_center()
@@ -1661,15 +1661,15 @@ export default class MaestroPanel extends View {
   }
 
   composerView(t) {
-    return v_flex().flex_none().px(8).py(6).gap(4).border_t(1).border_color(t.border)
-      .child(h_flex().gap(6).items_center()
-        .when(!!this.recipient, el => el.child(this.btn(t, "recipient", this.recipient + " ×", cx => {
-          this.recipient = "";
-          this.composer.focus();
-          cx.notify();
-        }, { tip: "Remove recipient", on: true })))
-        .child(div().flex_1().min_w(0).child(this.field(t, this.composer, this.typing > 0)))
-        .child(this.btn(t, "send", "send ⏎", (cx) => this.send(cx), { solid: true, h: 28 })));
+    const bg = t.surface ?? t.background;
+    return h_flex().flex_none().px(12).py(10).gap(8).items_center().border_t(1).border_color(t.border)
+      .child(h_flex().flex_1().min_w(0).h(36).px(10).gap(6).items_center().rounded(8).border(1).border_color(t.input ?? t.border).bg(t.background)
+        .when(!!this.recipient,el => el.child(div().id("recipient").flex_none().px(6).py(2).rounded(4)
+          .bg(L.tint(bg,t.accent,.07)).text_size(12).font_family("JetBrains Mono").text_color(L.readable(t.accent,bg,t.foreground))
+          .cursor_pointer().role("button").accessibility_label("Remove recipient").tooltip("Remove recipient")
+          .on_click((_e,cx) => { this.recipient = ""; this.composer.focus(); cx.notify(); }).child(this.recipient+" ×")))
+        .child(Input.new(this.composer).flex_1().min_w(0).text_size(13).text_color(t.foreground)))
+      .child(this.btn(t,"send","Send ⏎",cx => this.send(cx),{solid:true,h:36,size:13}).px(14).rounded(8));
   }
 
   refreshPeek(cx) {
