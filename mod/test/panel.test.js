@@ -5,7 +5,7 @@ import { registerHooks } from "node:module";
 // Load the real panel handlers without a desktop window.
 const stubs = {
   "gpui-kit": "export class View {} export const div = () => chain, PathBuilder = null;",
-  "gpui-base": "export const v_flex = () => chain, h_flex = v_flex, InputState=0, Input={new:()=>chain}, ScrollHandle=0, VirtualListScrollHandle=0, v_virtual_list=0, Scrollbar=0;",
+  "gpui-base": "export const v_flex = () => chain, h_flex = v_flex, InputState=0, Input={new:()=>chain}, ScrollHandle=0, VirtualListScrollHandle=0, v_virtual_list=0, Scrollbar=0, Popover={new:id=>{trace?.push(['popover',id]);return chain;}};",
   herdr: "export const exec=0, appHome=0, checking=0, run=0, theme=0, panes=0, terminalRows=0, props=0, nextCommand=0, window=0;",
 };
 const hooks = registerHooks({
@@ -248,10 +248,10 @@ test("sidebar Tasks toggles per ensemble and leaves typing and full view alone",
   assert.ok(labels().some(v=>typeof v==="string" && v.startsWith("quiet ")));
   const height = () => Math.max(...rendered(()=>p.sidebarTasks({})).filter(([key])=>key==="h").map(e=>e[1]));
   const normal = height();
-  p.giveFor = 3;
+  p.giveFor = {task:3,where:"need:stalled:3"};
   assert.equal(height(),normal,"stalled Give belongs to Needs you");
-  p.giveFor = 2;
-  assert.ok(height() > normal,"open task reserves room for Give choices");
+  p.giveFor = {task:2,where:"sidebar"};
+  assert.equal(height(),normal,"native Give popup needs no space in the task list");
   p.giveFor = null;
   p.snap.ensemble.id = "other";
   assert.ok(labels().includes("TASKS · 1/3 · open 1 ›"));
@@ -345,29 +345,7 @@ function click(events,id) {
   handler({},cx);
 }
 
-test("a menu trigger closes its rendered menu after outside mouse down", () => {
-  const p = panel("idle","idle");
-  p.focusMode = false;
-  p.handle = {focus(){}};
-  p.snap.ensembles = [{id:"abc"},{id:"def"}];
-  p.snap.needs_you = [];
-  for (const [id,drawer] of [["hdr-menu","menu"],["ensemble-switcher","ensembles"]]) {
-    for (const full of [false,true]) {
-      p.full = full; p.drawer = drawer;
-      const events = drawn(()=>p.header({}));
-      p.menuSurface({});
-      p.drawer = null;
-      click(events,id);
-      assert.equal(p.drawer,null);
-    }
-  }
-  const n = {type:"idle",key:"idle:docs",player:"docs",since_ms:7};
-  p.snoozeMenu = {key:n.key,since_ms:n.since_ms};
-  const events = drawn(()=>p.snoozeButton({},n,"test"));
-  p.snoozeMenu = null;
-  click(events,"snooze-testidle:docs");
-  assert.equal(p.snoozeMenu,null);
-});
+
 
 test("busy actions show an animated status in sidebar full view and Focus", () => {
   const p = panel("idle","idle");
@@ -398,7 +376,7 @@ test("full view snooze reveals its card before accepting a timer key", () => {
   assert.deepEqual(p.commands,[["snooze","post:4","--for","1h","--ensemble","abc"]]);
 });
 
-test("a lone compact need keeps its menu in the scrollable content", () => {
+test("a lone compact need anchors its menu outside the scroll mask", () => {
   const p=panel("idle","idle"), n={type:"idle",key:"idle:docs",player:"docs",since_ms:7};
   p.focusMode=false; p.needMenu=n.key; p.snap.tasks=[];
   p.handle={focus(){}};
@@ -419,28 +397,7 @@ test("sidebar needs leave room for players cues and the composer", () => {
   assert.ok(max>0 && max<=365);
 });
 
-test("outside mouse down dismisses every menu without reopening compact triggers", () => {
-  const p=panel("idle","idle"), n={type:"idle",key:"idle:docs",player:"docs",since_ms:7};
-  p.focusMode=false; p.handle={focus(){}};
-  p.rendered={needs:[{key:n.key,item:n}]};
-  p.sel={kind:"need",key:n.key};
-  p.snap.needs_you=[n];
-  p.needMenu=n.key; p.snoozeMenu={key:n.key,since_ms:n.since_ms};
-  const compact=drawn(()=>p.needRow({}, {key:n.key,item:n}));
-  const dismiss=drawn(()=>p.menuSurface({},"test")).find(([m])=>m === "on_mouse_down_out")[1];
-  p.drawer="menu"; p.giveFor=2;
-  dismiss({},cx);
-  for (const key of ["drawer","needMenu","snoozeMenu","giveFor"]) assert.equal(p[key],null);
-  click(compact,"need-more-idle:docs");
-  assert.equal(p.needMenu,null);
-  assert.equal(p.snoozeMenu,null);
-  p.snap.tasks=[{id:2,title:"Test",state:"open"}];
-  p.giveFor=2; p.giveChoices=()=>base.v_flex();
-  const tasks=drawn(()=>p.tasksView({}));
-  dismiss({},cx);
-  click(tasks,"give-task-2");
-  assert.equal(p.giveFor,null);
-});
+
 
 test("full view leaves tab keys alone when snooze is unavailable or typing", () => {
   const p=panel("blocked","blocked");
@@ -476,7 +433,7 @@ test("lease meters retain the working color when attention uses blocked", () => 
 });
 
 
-test("an ask menu also stays in the scrollable content below permission cards", () => {
+test("an ask menu anchors outside the scroll mask below permission cards", () => {
   const p=panel("post","working"), n={type:"post",key:"post:4",seq:4,from:"pm",text:"@you Ship?",since_ms:7};
   p.focusMode=false; p.needMenu=n.key; p.replyFields=new Map([[4,{}]]);
   const events=drawn(()=>p.needRow({}, {key:n.key,item:n}));
@@ -490,4 +447,123 @@ test("Focus exit uses a text accessibility label for its compound caption", () =
   p.focusMode={items:[],n:null};
   const events=drawn(()=>p.focusView({}));
   for (const [method,value] of events) if (method === "accessibility_label") assert.equal(typeof value,"string");
+});
+
+
+
+
+function nativeChange(events,id,open,context=cx) {
+  const at=events.findIndex(([m,v])=>m === "popover" && v === id);
+  assert.ok(at>=0,`missing native ${id}`);
+  const change=events.slice(at).find(([m])=>m === "on_open_change")?.[1];
+  assert.equal(typeof change,"function");
+  change(open,context);
+}
+
+test("native menus stay closed through down notify rebuild and the new trigger click", () => {
+  const p=panel("idle","idle"), n={type:"idle",key:"idle:docs",player:"docs",since_ms:7};
+  p.focusMode=false; p.snap.needs_you=[n]; p.snap.ensembles=[{id:"abc"},{id:"def"}];
+  p.handle={focus(){}}; p.rendered={needs:[{key:n.key,item:n}]}; p.sel={kind:"need",key:n.key};
+  p.giveChoices=()=>base.v_flex(); p.snap.tasks=[{id:2,title:"Test",state:"open"}];
+  p.batonIn={value:()=>""};
+  const cases=[
+    [()=>p.header({}),"popover-menu","hdr-menu",()=>{p.drawer="menu";},()=>p.drawer === "menu"],
+    [()=>p.header({}),"popover-ensembles","ensemble-switcher",()=>{p.drawer="ensembles";},()=>p.drawer === "ensembles"],
+    [()=>p.needRow({}, {key:n.key,item:n}),"popover-need-idle:docs","need-more-idle:docs",()=>{p.needMenu=n.key;},()=>p.needMenu === n.key],
+    [()=>p.snoozeButton({},n,"test"),"popover-snooze-testidle:docs","snooze-testidle:docs",()=>{p.snoozeMenu={key:n.key,since_ms:n.since_ms};},()=>p.snoozeOpen(n)],
+    [()=>p.tasksView({}),"popover-give-sidebar-2","give-task-2",()=>{p.giveFor={task:2,where:"sidebar"};},()=>p.giveFor?.task === 2],
+  ];
+  for (const [draw,id,trigger,open,isOpen] of cases) {
+    p.drawer=p.needMenu=p.snoozeMenu=p.giveFor=null;
+    open();
+    let notified=0;
+    const context={...cx,notify(){notified++;}};
+    const before=drawn(draw);
+    assert.ok(!before.some(([m])=>m === "on_mouse_down_out"));
+    nativeChange(before,id,false,context);
+    assert.equal(notified,1);
+    assert.equal(isOpen(),false);
+    const rebuilt=drawn(draw);
+    if (rebuilt.some(([m,v],i)=>m === "id" && v === trigger && rebuilt.slice(i).some(([m])=>m === "on_click"))) click(rebuilt,trigger);
+    assert.equal(isOpen(),false,`${id}: rebuilt script click cannot reopen it`);
+    nativeChange(rebuilt,id,false,context);
+    assert.equal(isOpen(),false,`${id}: close is idempotent`);
+    nativeChange(drawn(draw),id,true,context);
+    assert.equal(isOpen(),true,`${id}: the next native press can open it`);
+    nativeChange(drawn(draw),id,false,context);
+    assert.equal(isOpen(),false);
+  }
+});
+
+test("a stalled card owns its Give surface independently of Tasks and Overview", () => {
+  const p=panel("stalled","working"), n={type:"stalled",key:"stalled:4",player:"docs",task:4,since_ms:7};
+  const task={id:4,title:"Test",state:"claimed",owner:"docs",quiet_ms:600_000};
+  p.focusMode=false; p.snap.tasks=[task]; p.snap.needs_you=[n];
+  p.snap.players.push({name:"engineer",status:"idle",terminal:"t5"});
+  const callbacks=new Map();
+  p.menuPopover=(id,trigger,open,content,change)=>{callbacks.set(id,change);if(open)content();return base.v_flex();};
+  click(drawn(()=>p.needMenuView({},n,n.key,"docs")),"card-give-4");
+  const events=drawn(()=>{
+    p.needRow({}, {key:n.key,item:n});
+    p.givePopover({},task,base.v_flex(),"tasks");
+    p.givePopover({},task,base.v_flex(),"overview");
+  });
+  assert.equal(events.filter(([m,v])=>m === "id" && v === "give-menu-4").length,1);
+  const own=p.giveFor;
+  for(const change of callbacks.values()) change(false,cx);
+  assert.equal(p.giveFor,own,"another surface cannot dismiss the card handoff");
+  click(drawn(()=>p.stalledChoices({},n)),"tgo-4-engineer");
+  assert.deepEqual(p.commands,[["task","give","--ensemble","abc","--","4","engineer"]]);
+});
+
+test("error banners and failed doctor checks use error ink rather than attention", () => {
+  const p=panel("idle","idle"), t={blocked:"blocked",attention:"orange",ansi1:"red"};
+  const banner=drawn(()=>p.banner(t,"err","Missing baton","Install baton"));
+  assert.ok(banner.some(([m,v])=>m === "border_color" && v === "red"));
+  assert.ok(!banner.some(([m,v])=>m === "text_color" && ["blocked","orange"].includes(v)));
+  p.doc={problems:[{state:"fail",name:"baton",detail:"Could not start"}]};
+  const doctor=drawn(()=>p.doctorView(t));
+  assert.ok(doctor.some(([m,v])=>m === "text_color" && v === "red"));
+  assert.ok(!doctor.some(([m,v])=>m === "text_color" && ["blocked","orange"].includes(v)));
+});
+
+test("Escape clears every popup before Focus navigation or field handling", () => {
+  for (const focused of [false,true]) for (const focus of [false,true]) {
+    const p=panel("blocked","blocked"), original=focus ? p.focusMode : false;
+    p.focusMode=original; p.handle={is_focused:()=>focused};
+    p.drawer="menu"; p.needMenu="blocked:docs"; p.snoozeMenu={key:"post:4",since_ms:7};
+    p.giveFor={task:4,where:"tasks"};
+    p.onKey({key:"escape"},cx);
+    for(const key of ["drawer","needMenu","snoozeMenu","giveFor"]) assert.equal(p[key],null,key);
+    assert.equal(p.focusMode,original);
+  }
+});
+
+test("entering Focus releases all menus hidden by the new view", () => {
+  const p=panel("idle","idle");
+  p.handle={focus(){}}; p.updateFocus=()=>{};
+  p.drawer="menu"; p.needMenu="idle:docs"; p.snoozeMenu={key:"idle:docs",since_ms:7};
+  p.giveFor={task:4,where:"tasks"};
+  p.openFocus(cx);
+  for(const key of ["drawer","needMenu","snoozeMenu","giveFor"]) assert.equal(p[key],null,key);
+});
+
+test("selecting a tab releases menus even when the same tab is selected", () => {
+  for(const target of ["tasks","overview"]) {
+    const p=panel("idle","idle"); p.tab="tasks";
+    p.drawer="menu"; p.needMenu="idle:docs"; p.snoozeMenu={key:"idle:docs",since_ms:7};
+    p.giveFor={task:4,where:"tasks"};
+    p.showTab(target);
+    for(const key of ["drawer","needMenu","snoozeMenu","giveFor"]) assert.equal(p[key],null,key);
+    assert.equal(p.tab,target);
+  }
+});
+
+test("stale task cards use attention rather than error ink", () => {
+  const p=panel("idle","gone"), t={attention:"orange",blocked:"blocked",ansi1:"red"};
+  p.snap.tasks=[{id:6,title:"Accessibility",state:"claimed",owner:"docs"}];
+  const events=drawn(()=>p.taskBoard(t));
+  assert.ok(events.some(([m,v])=>m === "border_color" && v === "orange"));
+  assert.ok(events.some(([m,v])=>m === "text_color" && v === "orange"));
+  assert.ok(!events.some(([m,v])=>["border_color","text_color"].includes(m) && v === "blocked"));
 });

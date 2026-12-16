@@ -813,7 +813,7 @@ test("prompt rows skip blank lines before taking the five latest", () => {
 test("health accounts for every seat and roster chips have one priority", () => {
   const players = ["working","starting","blocked","done","idle","","gone","error"].map(status => ({status}));
   assert.deepEqual(L.health(players).map(g => g.count), [2,1,3,2]);
-  assert.equal(L.health(players)[1].color, "blocked");
+  assert.equal(L.health(players)[1].color, "attention");
   const m = { name: "qa", status: "working", undelivered: 3, task: 4, progress: 34 };
   const s = { tasks: [{ id: 4, title: "Check" }], leases: [{player:"qa", glob:"src/**"}] };
   assert.equal(L.rosterDetail(m,s).line, "#4 Check · 34%");
@@ -893,14 +893,14 @@ test("Mini stage routes a cue clear of the label below a seat", () => {
     const u=i/100, at = (x,c,y) => x*(1-u)**2 + 2*c*u*(1-u) + y*u*u;
     assert.ok(Math.abs(at(a.x,qx,b.x)-qa.x)>37 || Math.abs(at(a.y,qy,b.y)-qa.y-32)>9);
   }
-  assert.equal(L.needColor({type:"blocked"}), "amber");
+  assert.equal(L.needColor({type:"blocked"}), "attention");
   assert.equal(L.needColor({type:"error"}), "ansi1");
   assert.equal(L.giveLabel(2), "Give #2 to");
 });
 
 test("blocked wait text has at least 4.5:1 contrast on white and black", () => {
   for (const background of ["#ffffff", "#000000"]) {
-    const color = L.waitColor({type:"blocked"}, {background, amber:"#e99b14"});
+    const color = L.waitColor({type:"blocked"}, {background, attention:"#e99b14"});
     const [r,g,b] = color.slice(1).match(/../g).map(hex => {
       const c = parseInt(hex, 16) / 255;
       return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
@@ -1007,10 +1007,10 @@ test("an exit without a timestamp cannot be snoozed", () => {
 
 test("theme tints keep text readable and waiting time escalates at 10 and 30 minutes", () => {
   for (const t of [
-    {background:"#ffffff",foreground:"#1c1b19",muted:"#67655f",amber:"#e99b14",accent:"#1d4ed8",ansi1:"#b42318"},
-    {background:"#171c25",foreground:"#e3e9f2",muted:"#939ba8",amber:"#e99b14",accent:"#749ce5",ansi1:"#f07070"},
+    {background:"#ffffff",foreground:"#1c1b19",muted:"#67655f",attention:"#e99b14",accent:"#1d4ed8",ansi1:"#b42318"},
+    {background:"#171c25",foreground:"#e3e9f2",muted:"#939ba8",attention:"#e99b14",accent:"#749ce5",ansi1:"#f07070"},
   ]) {
-    for (const ink of [t.amber,t.accent,t.ansi1]) {
+    for (const ink of [t.attention,t.accent,t.ansi1]) {
       const bg = L.tint(t.background,ink,.09);
       assert.ok(L.contrast(L.readable(ink,bg,t.foreground),bg) >= 4.5);
       assert.ok(L.contrast(L.readable(t.muted,bg,t.foreground),bg) >= 4.5);
@@ -1018,7 +1018,7 @@ test("theme tints keep text readable and waiting time escalates at 10 and 30 min
     const now = 2_000_000;
     for (const minutes of [3,11,31]) {
       const n = {type:"post",since_ms:now-minutes*60_000};
-      const want = minutes > 30 ? t.ansi1 : minutes > 10 ? t.amber : t.muted;
+      const want = minutes > 30 ? t.ansi1 : minutes > 10 ? t.attention : t.muted;
       assert.equal(L.waitColor(n,t,t.background,now),L.readable(want,t.background,t.foreground));
     }
   }
@@ -1035,7 +1035,7 @@ test("health labels count every need while the segments still count players", ()
 test("health keeps playing and attention on distinct theme tokens", () => {
   const groups=L.health([{status:"working"},{status:"blocked"}],[{type:"blocked"}]);
   assert.equal(groups[0].color,"working");
-  assert.equal(groups[1].color,"blocked");
+  assert.equal(groups[1].color,"attention");
   for (const t of [
     {background:"#ffffff",foreground:"#1b1b1e",working:"#9a6700",blocked:"#c62a2a"},
     {background:"#18181b",foreground:"#f4f4f5",working:"#e5b567",blocked:"#e06c75"},
@@ -1048,8 +1048,8 @@ test("health keeps playing and attention on distinct theme tokens", () => {
 
 test("errors keep their red waiting time before during and after 10–30 minutes", () => {
   for (const t of [
-    {background:"#ffffff",foreground:"#1b1b1e",amber:"#9a6700",ansi1:"#c62a2a"},
-    {background:"#18181b",foreground:"#f4f4f5",amber:"#e5b567",ansi1:"#e06c75"},
+    {background:"#ffffff",foreground:"#1b1b1e",attention:"#9a6700",ansi1:"#c62a2a"},
+    {background:"#18181b",foreground:"#f4f4f5",attention:"#e5b567",ansi1:"#e06c75"},
   ]) for (const minutes of [3,10,11,20,30,31]) {
     const now=3_000_000, n={type:"error",since_ms:now-minutes*60_000};
     const color=L.waitColor(n,t,t.background,now);
@@ -1067,4 +1067,85 @@ test("Overview waiting rings mark replies and permission rather than every need"
   assert.equal(seats.qa.waiting,true);
   assert.equal(seats.pm.waiting,true);
   for (const name of ["design","docs","engineer"]) assert.equal(seats[name].waiting,false);
+});
+
+test("actual paper and graphite keep attention orange and overdue errors red", () => {
+  const hue = hex => {
+    const [r,g,b]=hex.slice(1).match(/../g).map(x=>parseInt(x,16)/255);
+    const max=Math.max(r,g,b), min=Math.min(r,g,b), d=max-min;
+    const h=max===r ? (g-b)/d : max===g ? (b-r)/d+2 : (r-g)/d+4;
+    return (h*60+360)%360;
+  };
+  const distance = (a,b) => {
+    const rgb=h=>h.slice(1).match(/../g).map(x=>parseInt(x,16));
+    return Math.hypot(...rgb(a).map((v,i)=>v-rgb(b)[i]));
+  };
+  for (const tokens of [
+    {background:"#ffffff",foreground:"#1b1b1e",muted:"#69696b",blocked:"#c93c2c",working:"#9a6700",ansi1:"#c62a2a"},
+    {background:"#17191d",foreground:"#eeeeef",muted:"#98999b",blocked:"#f0705f",working:"#e5c07b",ansi1:"#dc8c95"},
+  ]) {
+    assert.notEqual(tokens.blocked,tokens.ansi1);
+    const attention=L.attentionColor(tokens), t={...tokens,attention:attention};
+    assert.ok(hue(attention)>=18 && hue(attention)<=40);
+    const now=3_000_000;
+    const waiting=L.waitColor({type:"post",since_ms:now-20*60_000},t,t.background,now);
+    const overdue=L.waitColor({type:"post",since_ms:now-31*60_000},t,t.background,now);
+    const angle=Math.abs(hue(waiting)-hue(overdue));
+    assert.ok(Math.min(angle,360-angle)>=18);
+    assert.ok(distance(waiting,overdue)>=45);
+    for (const color of [waiting,overdue]) assert.ok(L.contrast(color,t.background)>=4.5);
+    const bg=L.tint(t.background,attention,.09);
+    assert.ok(L.contrast(L.readable(attention,bg,t.foreground),bg)>=4.5);
+    assert.equal(L.waitColor({type:"error",since_ms:now-20*60_000},t,t.background,now),overdue);
+  }
+});
+
+test("attention keeps status and neutral ink distinct saturated and readable in real palettes", () => {
+  const lab = color => {
+    const [r,g,b]=color.slice(1).match(/../g).map(h=>parseInt(h,16)/255)
+      .map(v=>v<=.04045 ? v/12.92 : ((v+.055)/1.055)**2.4);
+    const l=Math.cbrt(.4122214708*r+.5363325363*g+.0514459929*b);
+    const m=Math.cbrt(.2119034982*r+.6806995451*g+.1073969566*b);
+    const s=Math.cbrt(.0883024619*r+.2817188376*g+.6299787005*b);
+    return [.2104542553*l+.7936177850*m-.0040720468*s,
+      1.9779984951*l-2.4285922050*m+.4505937099*s,
+      .0259040371*l+.7827717662*m-.8086757660*s];
+  };
+  const distance=(a,b)=>Math.hypot(...lab(a).map((v,i)=>v-lab(b)[i]));
+  const paper={background:"#ffffff",foreground:"#1b1b1e",muted:"#69696b",blocked:"#c93c2c",working:"#9a6700",ansi1:"#c62a2a"};
+  const graphite={background:"#17191d",foreground:"#eeeeef",muted:"#98999b",blocked:"#f0705f",working:"#e5c07b",ansi1:"#dc8c95"};
+  for (const [name,t] of [["paper",paper],["graphite",graphite]]) {
+    const colors=[t.working,L.attentionColor(t),t.ansi1];
+    for (const color of colors) assert.ok(L.contrast(color,t.background)>=4.5,`${name}: contrast ${color}`);
+    for (const [a,b] of [[0,1],[1,2],[0,2]]) {
+      assert.ok(distance(colors[a],colors[b])>=.1,`${name}: pair ${a}/${b} ΔE ${distance(colors[a],colors[b])}`);
+    }
+    const attention=lab(colors[1]), ends=[lab(t.working),lab(t.ansi1)];
+    for (const ink of [t.foreground,t.muted]) assert.ok(distance(colors[1],ink)>=.1,`${name}: attention and ${ink}`);
+    const chroma=([,a,b])=>Math.hypot(a,b);
+    assert.ok(chroma(attention)>=.8*(chroma(ends[0])+chroma(ends[1]))/2,`${name}: chroma`);
+    // Paper needs the fixed orange hue after the midpoint has no saturated solution.
+    if (name === "paper") assert.ok(Math.abs(Math.atan2(attention[2],attention[1])*180/Math.PI-43)<1);
+    assert.equal(t.blocked,name === "graphite" ? "#f0705f" : "#c93c2c");
+  }
+});
+
+test("attention reuses a palette result and recomputes for each changed token", async context => {
+  const {attentionColor}=await import("../logic.js?attention-cache-test");
+  const cubic=Math.cbrt;
+  const probe=context.mock.method(Math,"cbrt",n=>cubic(n));
+  const tokens={working:"#9a6700",ansi1:"#c62a2a",background:"#ffffff",foreground:"#1b1b1e",muted:"#69696b"};
+  const color=attentionColor(tokens), initial=probe.mock.callCount();
+  assert.ok(initial>0,"the first palette runs the perceptual search");
+  assert.equal(attentionColor({...tokens,surface:"#eeeeee"}),color);
+  assert.equal(probe.mock.callCount(),initial,"equivalent token values reuse the result");
+  for (const [key,value] of Object.entries({working:"#996700",ansi1:"#c52a2a",background:"#fefefe",foreground:"#1c1b1e",muted:"#68696b"})) {
+    const before=probe.mock.callCount();
+    attentionColor({...tokens,[key]:value});
+    const after=probe.mock.callCount();
+    assert.ok(after>before,`${key} invalidates the palette result`);
+    attentionColor({...tokens,[key]:value});
+    attentionColor(tokens);
+    assert.equal(probe.mock.callCount(),after,"both palettes remain cached");
+  }
 });

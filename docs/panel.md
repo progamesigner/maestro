@@ -26,7 +26,7 @@ Three rules follow:
 ## Needs you cards
 
 Each card shows its wait from `since_ms` unless the timestamp is zero.
-Blocked waits use dark amber on light backgrounds (6.26:1 on white) in
+Blocked waits use dark orange on light backgrounds (6.98:1 on white) in
 the sidebar, the Needs you strip and Focus.
 Blocked cards show the last five cleaned terminal lines, the assigned task and
 **Open terminal ⏎**. When the terminal is outside the visible pane, the panel
@@ -83,7 +83,7 @@ the threshold in `since_ms`. The quiet duration starts at the last activity.
 
 Press Enter to draft a status request. Review it before sending. In Focus,
 check the terminal and last cue, press `g` to reassign or `j` to skip.
-Tasks puts stalled work first in In progress with an amber border.
+Tasks puts stalled work first in In progress with an orange border.
 Overview counts stalled tasks and lists new stalls since the last visit.
 
 ## Snooze
@@ -204,7 +204,7 @@ The mod places itself as a sidebar. It works at two widths.
 - The Needs you strip shows the oldest item of the most urgent kind and its one action, which Enter runs when nothing is selected. It holds its item while the pointer is on it. "N more" opens the whole list.
 - Overview shows the top prompt and links to Focus. **While you were away** compares the last saved view for this machine and ensemble with the current snapshot. It counts completed tasks, new cues (including how many of the loaded cues reached you), arrivals and exits. You can revive an exited player or give their work to someone else. Changes that came and went between views are invisible.
 - Goal splits tasks into done, in progress and open, and flags claims whose owner left or exited. Latest cues shows three posts. Leases uses the same countdown and remaining share as the Leases tab.
-- The small stage omits you and puts the conductor in front. A ring shows the fraction of each player’s tasks done. Dashed amber marks players waiting for you. Dashed gray marks exited players. Up to six recent cue arrows connect seats. **Stage →** opens the full stage.
+- The small stage omits you and puts the conductor in front. A ring shows the fraction of each player’s tasks done. Dashed orange marks players waiting for you. Dashed gray marks exited players. Up to six recent cue arrows connect seats. **Stage →** opens the full stage.
 - Cues: filters All, To me, Unanswered (direct questions still awaiting a reply or a targeted answer, ignoring `@all`), Tasks (cues that name `task #N`) and one player. The list is virtual, one header line and one text line a cue, plus any choices, so thousands stay cheap; the reader on the right shows the selected cue in full, with Read all and Reply. "Load older" asks `baton log -n 200`, then 400 and so on, and keeps the row you were reading in place. When the snapshot's newest cues skip past what the view holds, it reads the gap with `baton log --since N -n 0`.
 - Players: one card per player with its status, role and agent, task, leases, and "N cues queued" while cues wait for delivery. Selecting a card opens the inspector on the right: the terminal preview (a `baton peek` every 3 s for the selected player only, when herdr does not draw that terminal), its task and leases, `diff --stat` on request, and the actions Open terminal, Give task…, Pass the baton, Revive, Kill and Remove…. Remove… first says what happens: the player leaves and its leases are freed; a terminal baton started ends, one bound with `--terminal` keeps running, and a worktree stays with its branch. "+ Add player" opens the same form as the sidebar.
 - Tasks: a field to add an open task, and three columns, Open, In progress and Done. Each card shows its owner and the owner's status; a claimed task whose owner exited or left the ensemble is outlined and says nobody works on it. Open and claimed tasks offer Give to… (the players still running), claimed ones Drop (back to Open, with no owner), done ones Reopen (back to their owner). Narrower than 640 px, the tab shows the sidebar's task list.
@@ -221,7 +221,7 @@ Each player shows a symbol, a color and a word, so color is never the only signa
 | Word | Symbol | Status in the snapshot | Meaning |
 | --- | --- | --- | --- |
 | playing | ◐ (spinning) | working | busy; the line shows its message and progress |
-| needs you | ! (amber, pulsing) | blocked | waiting for you; also listed under "Needs you" |
+| needs you | ! (orange, pulsing) | blocked | waiting for you; also listed under "Needs you" |
 | resting | ○ | idle, done | free; herdr's done only means a turn ended, and undelivered cues go in now. After 5 minutes resting with nothing queued it appears under "Needs you" |
 | error | ✕ (red) | error | the agent reported an error |
 | exited | ⌀ (grey) | gone | its terminal ended, or its start was interrupted; "Revive" restarts it |
@@ -298,7 +298,7 @@ warm tint and show the task beside Open terminal. Asks always include an inline
 reply below any choices; each reply keeps its own draft and recipient. Resting,
 error and stalled cards keep one action on the right. The card's ⋯ menu holds
 snooze and secondary actions; `s`, then `1`/`2`/`3`, still snoozes a selected need.
-Waiting time turns amber after 10 minutes and red after 30. Card tints derive
+Waiting time turns orange after 10 minutes and red after 30. Card tints derive
 from theme colors, and their text is adjusted to at least 4.5:1 contrast.
 
 The sidebar header keeps the title, ensemble switcher, conductor and machine
@@ -311,7 +311,7 @@ consecutive notices into one dim expandable line. The new-cue pill floats above
 the list's lower edge while the reader stays scrolled up. The composer places
 its removable recipient chip inside the field and uses a filled Send button.
 
-Overview uses underline tabs and a single amber Needs you strip. Options,
+Overview uses underline tabs and a single orange Needs you strip. Options,
 inline replies and snooze stay in the expanded card list and Focus. Four tiles
 show tasks done, cues, joined players and exits since the last visit; exits use
 a red theme tint. Goal segments are green, amber and grey, with abandoned
@@ -328,5 +328,10 @@ previous view after the existing 3-second delay; later needs do not reopen it.
 Header menus, card menus, snooze choices, task handoffs and the ensemble
 switcher share the theme's popover surface, 8 px corners and 32 px rows. Each
 row has an icon slot, label and right-aligned key hint. Dividers separate
-groups; destructive actions appear last in red. Header menus float over the
-view. A press outside a menu closes it.
+groups; destructive actions appear last in red. Header and card menus, snooze
+choices, Tasks/Overview Give triggers and the ensemble switcher use native
+popovers anchored to their trigger, above the scroll mask. Pressing the trigger
+again, pressing outside, or Escape closes the popover. Escape also clears the
+script menu state; entering Focus or selecting a tab discards hidden menus.
+Inline Give choices in a stalled card belong to that card, so the same task
+cannot also open a Give surface in Tasks or Overview.

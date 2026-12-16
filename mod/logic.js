@@ -973,7 +973,7 @@ export function health(players,needs) {
   }
   return ["working", "blocked", "idle", "error"].map((key, i) => ({
     labelCount: i === 1 && needs ? needs.length : counts[i],
-    ...STATUS[key], word: ["playing", "need you", "resting", "exited/error"][i], count: counts[i],
+    ...STATUS[key], color: key === "blocked" ? "attention" : STATUS[key].color, word: ["playing", "need you", "resting", "exited/error"][i], count: counts[i],
   }));
 }
 
@@ -1054,7 +1054,7 @@ export function focusDetails(n, tasks, posts) {
 }
 
 export const giveLabel = id => `Give #${id} to`;
-export const needColor = n => n.type === "blocked" ? "amber" : n.type === "error" ? "ansi1" : "dim";
+export const needColor = n => n.type === "blocked" ? "attention" : n.type === "error" ? "ansi1" : "dim";
 
 function rgb(color) {
   return /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(color ?? "")
@@ -1086,9 +1086,70 @@ export function readable(color, background, foreground) {
   return target;
 }
 
+// OKLab matrices: https://bottosson.github.io/posts/oklab/
+function oklab(color) {
+  const [r,g,b] = rgb(color).map(v => v/255).map(v => v <= .04045 ? v/12.92 : ((v+.055)/1.055)**2.4);
+  const l = Math.cbrt(.4122214708*r+.5363325363*g+.0514459929*b);
+  const m = Math.cbrt(.2119034982*r+.6806995451*g+.1073969566*b);
+  const s = Math.cbrt(.0883024619*r+.2817188376*g+.6299787005*b);
+  return [.2104542553*l+.7936177850*m-.0040720468*s,
+    1.9779984951*l-2.4285922050*m+.4505937099*s,
+    .0259040371*l+.7827717662*m-.8086757660*s];
+}
+
+function oklchColor(lightness,chroma,hue) {
+  const a = chroma*Math.cos(hue), b = chroma*Math.sin(hue);
+  const l = (lightness+.3963377774*a+.2158037573*b)**3;
+  const m = (lightness-.1055613458*a-.0638541728*b)**3;
+  const s = (lightness-.0894841775*a-1.2914855480*b)**3;
+  const linear = [4.0767416621*l-3.3077115913*m+.2309699292*s,
+    -1.2684380046*l+2.6097574011*m-.3413193965*s,
+    -.0041960863*l-.7034186147*m+1.7076147010*s];
+  if (linear.some(v => v < 0 || v > 1)) return null;
+  return "#"+linear.map(v => Math.round(255*(v <= .0031308 ? 12.92*v : 1.055*v**(1/2.4)-.055))
+    .toString(16).padStart(2,"0")).join("");
+}
+
+const attentionColors = new Map();
+
+export function attentionColor(t) {
+  if (![t.working,t.ansi1,t.background].every(rgb)) return t.blocked;
+  const key = JSON.stringify([t.working,t.ansi1,t.background,t.foreground,t.muted]);
+  if (!attentionColors.has(key)) attentionColors.set(key,deriveAttentionColor(t));
+  return attentionColors.get(key);
+}
+
+function deriveAttentionColor(t) {
+  const ends = [oklab(t.working),oklab(t.ansi1)];
+  const angles = ends.map(([,a,b]) => Math.atan2(b,a));
+  const arc = Math.atan2(Math.sin(angles[1]-angles[0]),Math.cos(angles[1]-angles[0]));
+  const hue = angles[0]+arc/2;
+  const chroma = ends.reduce((sum,[,a,b]) => sum+Math.hypot(a,b),0)/2;
+  const middle = (ends[0][0]+ends[1][0])/2;
+  const inks = [...ends,...[t.foreground,t.muted].filter(rgb).map(oklab)];
+  const minimum = chroma*.8;
+  const search = (angle, strict) => {
+    let best, score = -1;
+    for (let li=0; li<=70; li++) for (let ci=0; ci<=140; ci++) {
+      const lightness = middle+Math.ceil(li/2)*.01*(li%2 ? -1 : 1);
+      const candidate = oklchColor(lightness,minimum+ci*.002,angle);
+      if (!candidate || contrast(candidate,t.background) < 4.5) continue;
+      const lab = oklab(candidate), c = Math.hypot(lab[1],lab[2]);
+      if (c < minimum) continue;
+      const delta = Math.min(...inks.map(ink => Math.hypot(...lab.map((v,i) => v-ink[i]))));
+      if (strict && delta >= .1) return candidate;
+      if (delta > score) { best = candidate; score = delta; }
+    }
+    return strict ? null : best;
+  };
+  // Keep neutral ink separate as well as status colors before considering the orange fallback.
+  return search(hue,true) ?? search(43*Math.PI/180,true) ?? search(43*Math.PI/180,false)
+    ?? readable("#c06010",t.background,t.foreground);
+}
+
 export function waitColor(n,t,background = t.surface ?? t.background,now = Date.now()) {
   const age = now - (needSince(n) ?? now);
-  const color = n.type === "error" || age > 30*60_000 ? t.ansi1 : age > 10*60_000 || n.type === "blocked" ? t.amber : t.muted ?? t.dim;
+  const color = n.type === "error" || age > 30*60_000 ? t.ansi1 : age > 10*60_000 || n.type === "blocked" ? t.attention : t.muted ?? t.dim;
   return readable(color,background,t.foreground);
 }
 
