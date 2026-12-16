@@ -852,8 +852,8 @@ export default class MaestroPanel extends View {
   }
 
   section(t, id, title, extra) {
-    return h_flex().id(id).px(10).pt(8).pb(4).gap(6).items_center()
-      .child(div().text_size(10.5).font_semibold().text_color(t.dim).child(title))
+    return h_flex().id(id).px(16).pt(10).pb(6).gap(6).items_center()
+      .child(div().text_size(11).font_semibold().text_color(t.dim).child(title))
       .child(div().flex_1())
       .when(!!extra, (el) => el.child(extra));
   }
@@ -883,16 +883,27 @@ export default class MaestroPanel extends View {
       .when(!this.full && !!ensemble, (el) => el.child(this.btn(t, "hdr-full", "⤢", () => this.openFull(), { tip: "Open full view", always: true })))
       .child(this.btn(t, "hdr-menu", "⋯", (cx) => { this.drawer = this.drawer === "menu" ? null : "menu"; cx.notify(); }, { tip: "Menu", always: true }));
     if (this.full || !ensemble || this.focusMode) return top;
-    const groups = L.health(s.players);
+    const groups = L.health(s.players,s.needs_you);
     const done = s.tasks.filter(k => k.state === "done").length;
-    return v_flex().flex_none().child(top).child(v_flex().px(10).py(6).gap(5)
-      .child(div().truncate().text_size(12).text_color(t.muted)
-        .child(`${conductor} · ${s.players.length} players · on ${this.hub ?? "this computer"}`))
-      .child(this.bar(t, groups))
-      .child(h_flex().flex_wrap().gap(7).items_center()
-        .children(groups.map(g => div().text_size(11).text_color(t[g.color] ?? t.muted).child(`${g.symbol} ${g.count} ${g.word}`)))
+    const icons = btn => btn.w(32).h(32).px(0).rounded(8).justify_center();
+    const title = h_flex().gap(6).min_w(0).items_center()
+      .child(div().truncate().text_size(15).font_semibold().child(ensemble.title))
+      .when(many,el => el.child(div().id("ensemble-switcher").cursor_pointer().text_size(11).text_color(t.muted).child(`▾ ${s.ensembles.length}`)
+        .on_click((_e,cx) => { this.drawer = this.drawer === "ensembles" ? null : "ensembles"; cx.notify(); })));
+    return v_flex().id("sidebar-header").flex_none().px(16).pt(14).pb(12).gap(10).border_b(1).border_color(t.border)
+      .child(h_flex().gap(8).items_center()
+        .child(v_flex().flex_1().min_w(0).gap(2).child(title)
+          .child(div().truncate().text_size(12).text_color(t.muted).child(`${conductor} · ${s.players.length} players · on ${this.hub ?? "this computer"}`)))
+        .child(icons(this.btn(t,"hdr-full","⤢",() => this.openFull(),{tip:"Open full view",always:true})))
+        .child(icons(this.btn(t,"hdr-menu","⋯",cx => { this.drawer = this.drawer === "menu" ? null : "menu"; cx.notify(); },{tip:"More",always:true}))))
+      .child(h_flex().h(6).gap(2).rounded(3).overflow_hidden().children(groups.filter(g => g.count).map(g =>
+        div().w(`${100*g.count/s.players.length}%`).h_full().bg(t[g.color] ?? t.dim))))
+      .child(h_flex().gap(10).flex_wrap().items_center().text_size(12)
+        .children(groups.map(g => h_flex().gap(4).items_center()
+          .child(div().font_semibold().text_color(L.readable(t[g.color] ?? t.muted,t.surface ?? t.background,t.foreground)).child(`${g.symbol} ${g.labelCount}`))
+          .child(div().text_color(t.muted).child(g.word))))
         .child(div().flex_1())
-        .child(div().text_size(11).text_color(t.muted).child(`tasks ${done}/${s.tasks.length}`))));
+        .child(div().text_color(t.muted).child(`tasks ${done}/${s.tasks.length}`)));
   }
 
   // What baton doctor found while the panel cannot read the ensemble: each failing check and its fix.
@@ -1415,14 +1426,14 @@ export default class MaestroPanel extends View {
     const s = this.snap;
     const rows = this.stable("ensemble", s.players, (m) => m.name);
     const idle = new Map(s.needs_you.filter((n) => n.type === "idle").map((n) => [n.player, L.needSince(n)]));
-    const add = this.btn(t, "ensemble-add", "+", (cx) => { this.drawer = this.drawer === "add" ? null : "add"; cx.notify(); }, { tip: "Add player", always: true, h: 18 });
+    const add = this.btn(t, "ensemble-add", "+", (cx) => { this.drawer = this.drawer === "add" ? null : "add"; cx.notify(); }, { tip: "Add player", always: true, h: 28 });
     const list = v_flex().id("ensemble-list").track_scroll(this.ensembleScroll).overflow_y_scrollbar()
       .when(narrow, (el) => el.min_h(0).max_h(ROW * 6.5))
       .when(!narrow, (el) => el.flex_1().min_h(0))
       .children(rows.flatMap((r) => this.playerRows(t, r, idle, narrow)));
     return v_flex().when(!narrow, (el) => el.flex_1().min_h(0)).when(narrow, (el) => el.min_h(0))
       .border_t(1).border_color(t.border)
-      .child(this.section(t, "sec-ensemble", `PLAYERS (${s.players.length})`, add))
+      .child(this.section(t, "sec-ensemble", `PLAYERS · ${s.players.length}`, add))
       .child(s.players.length ? list : div().px(10).pb(6).text_size(12).text_color(t.dim).child("No players yet. + adds one."));
   }
 

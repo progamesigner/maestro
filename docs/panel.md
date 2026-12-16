@@ -300,3 +300,8 @@ error and stalled cards keep one action on the right. The card's ⋯ menu holds
 snooze and secondary actions; `s`, then `1`/`2`/`3`, still snoozes a selected need.
 Waiting time turns amber after 10 minutes and red after 30. Card tints derive
 from theme colors, and their text is adjusted to at least 4.5:1 contrast.
+
+The sidebar header keeps the title, ensemble switcher, conductor and machine
+in one block, with 32 px full-view and menu buttons. Its health bar is 6 px
+high with 2 px gaps. Segments count players; the need-you label counts every
+active need, including asks and errors, to match the card list.

@@ -969,7 +969,7 @@ export function needPage(rows, selected) {
   return rows.slice(start, start + 3);
 }
 
-export function health(players) {
+export function health(players,needs) {
   const counts = [0, 0, 0, 0];
   for (const { status } of players) {
     const i = status === "working" || status === "starting" ? 0 : status === "blocked" ? 1
@@ -977,6 +977,7 @@ export function health(players) {
     counts[i]++;
   }
   return ["working", "blocked", "idle", "error"].map((key, i) => ({
+    labelCount: i === 1 && needs ? needs.length : counts[i],
     ...STATUS[key], color: key === "blocked" ? "amber" : STATUS[key].color, word: ["playing", "need you", "resting", "exited/error"][i], count: counts[i],
   }));
 }

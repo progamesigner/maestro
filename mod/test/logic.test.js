@@ -1026,3 +1026,11 @@ test("theme tints keep text readable and waiting time escalates at 10 and 30 min
     }
   }
 });
+
+test("health labels count every need while the segments still count players", () => {
+  const players = [{status:"working"},{status:"blocked"},{status:"idle"},{status:"gone"}];
+  const needs = [{type:"blocked"},{type:"post"},{type:"post"},{type:"error"}];
+  const groups = L.health(players,needs);
+  assert.deepEqual(groups.map(g=>g.count),[1,1,1,1]);
+  assert.equal(groups[1].labelCount,4);
+});
