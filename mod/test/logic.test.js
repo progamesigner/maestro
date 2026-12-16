@@ -808,15 +808,12 @@ test("prompt rows skip blank lines before taking the five latest", () => {
   assert.deepEqual(L.promptRows(["a", " ", "b", "", "c", "d", "e", "   "]), ["a","b","c","d","e"]);
 });
 
-test("a selected card and its actions always stay on the visible page", () => {
-  for (let i = 0; i < 8; i++) assert.ok(L.needPage([0,1,2,3,4,5,6,7], i).includes(i));
-  assert.deepEqual(L.needPage([0,1,2,3], 0), [0,1,2]);
-});
+
 
 test("health accounts for every seat and roster chips have one priority", () => {
   const players = ["working","starting","blocked","done","idle","","gone","error"].map(status => ({status}));
   assert.deepEqual(L.health(players).map(g => g.count), [2,1,3,2]);
-  assert.equal(L.health(players)[1].color, "amber");
+  assert.equal(L.health(players)[1].color, "blocked");
   const m = { name: "qa", status: "working", undelivered: 3, task: 4, progress: 34 };
   const s = { tasks: [{ id: 4, title: "Check" }], leases: [{player:"qa", glob:"src/**"}] };
   assert.equal(L.rosterDetail(m,s).line, "#4 Check · 34%");
@@ -1033,4 +1030,41 @@ test("health labels count every need while the segments still count players", ()
   const groups = L.health(players,needs);
   assert.deepEqual(groups.map(g=>g.count),[1,1,1,1]);
   assert.equal(groups[1].labelCount,4);
+});
+
+test("health keeps playing and attention on distinct theme tokens", () => {
+  const groups=L.health([{status:"working"},{status:"blocked"}],[{type:"blocked"}]);
+  assert.equal(groups[0].color,"working");
+  assert.equal(groups[1].color,"blocked");
+  for (const t of [
+    {background:"#ffffff",foreground:"#1b1b1e",working:"#9a6700",blocked:"#c62a2a"},
+    {background:"#18181b",foreground:"#f4f4f5",working:"#e5b567",blocked:"#e06c75"},
+  ]) {
+    assert.notEqual(t[groups[0].color],t[groups[1].color]);
+    const bg=L.tint(t.background,t.blocked,.09);
+    assert.ok(L.contrast(L.readable(t.blocked,bg,t.foreground),bg)>=4.5);
+  }
+});
+
+test("errors keep their red waiting time before during and after 10–30 minutes", () => {
+  for (const t of [
+    {background:"#ffffff",foreground:"#1b1b1e",amber:"#9a6700",ansi1:"#c62a2a"},
+    {background:"#18181b",foreground:"#f4f4f5",amber:"#e5b567",ansi1:"#e06c75"},
+  ]) for (const minutes of [3,10,11,20,30,31]) {
+    const now=3_000_000, n={type:"error",since_ms:now-minutes*60_000};
+    const color=L.waitColor(n,t,t.background,now);
+    assert.equal(color,L.readable(t.ansi1,t.background,t.foreground));
+    assert.ok(L.contrast(color,t.background)>=4.5);
+  }
+});
+
+test("Overview waiting rings mark replies and permission rather than every need", () => {
+  const s={ensemble:{conductor:"pm"},tasks:[],players:["qa","pm","design","docs","engineer"].map(name=>({name,status:"idle"})),posts:[],needs_you:[
+    {type:"blocked",player:"qa"},{type:"post",from:"pm"},{type:"idle",player:"design"},
+    {type:"error",player:"docs"},{type:"stalled",player:"engineer"},
+  ]};
+  const {seats}=L.overview(s,400);
+  assert.equal(seats.qa.waiting,true);
+  assert.equal(seats.pm.waiting,true);
+  for (const name of ["design","docs","engineer"]) assert.equal(seats[name].waiting,false);
 });

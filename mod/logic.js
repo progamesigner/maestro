@@ -964,11 +964,6 @@ export function countChanges(prev, next) {
   return [...next].filter(([k, v]) => prev.has(k) && prev.get(k) !== v).map(([k]) => k);
 }
 
-export function needPage(rows, selected) {
-  const start = Math.max(0, Math.min(rows.length - 3, selected - 2));
-  return rows.slice(start, start + 3);
-}
-
 export function health(players,needs) {
   const counts = [0, 0, 0, 0];
   for (const { status } of players) {
@@ -978,7 +973,7 @@ export function health(players,needs) {
   }
   return ["working", "blocked", "idle", "error"].map((key, i) => ({
     labelCount: i === 1 && needs ? needs.length : counts[i],
-    ...STATUS[key], color: key === "blocked" ? "amber" : STATUS[key].color, word: ["playing", "need you", "resting", "exited/error"][i], count: counts[i],
+    ...STATUS[key], word: ["playing", "need you", "resting", "exited/error"][i], count: counts[i],
   }));
 }
 
@@ -1017,7 +1012,7 @@ export function overview(s, width) {
   const conductor = s.ensemble.conductor;
   const arc = s.players.filter(m => m.name !== conductor && m.name !== "you");
   const seats = Object.create(null);
-  const waiting = new Set(s.needs_you.map(n => n.from ?? n.player));
+  const waiting = new Set(s.needs_you.filter(n => n.type === "blocked" || n.type === "post").map(n => n.from ?? n.player));
   for (const m of s.players) {
     if (m.name === "you") continue;
     const i = arc.indexOf(m);
@@ -1093,7 +1088,7 @@ export function readable(color, background, foreground) {
 
 export function waitColor(n,t,background = t.surface ?? t.background,now = Date.now()) {
   const age = now - (needSince(n) ?? now);
-  const color = age > 30*60_000 ? t.ansi1 : age > 10*60_000 || n.type === "blocked" ? t.amber : n.type === "error" ? t.ansi1 : t.muted ?? t.dim;
+  const color = n.type === "error" || age > 30*60_000 ? t.ansi1 : age > 10*60_000 || n.type === "blocked" ? t.amber : t.muted ?? t.dim;
   return readable(color,background,t.foreground);
 }
 

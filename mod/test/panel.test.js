@@ -5,7 +5,7 @@ import { registerHooks } from "node:module";
 // Load the real panel handlers without a desktop window.
 const stubs = {
   "gpui-kit": "export class View {} export const div = () => chain, PathBuilder = null;",
-  "gpui-base": "export const v_flex = () => chain, h_flex = v_flex, InputState=0, Input=0, ScrollHandle=0, VirtualListScrollHandle=0, v_virtual_list=0, Scrollbar=0;",
+  "gpui-base": "export const v_flex = () => chain, h_flex = v_flex, InputState=0, Input={new:()=>chain}, ScrollHandle=0, VirtualListScrollHandle=0, v_virtual_list=0, Scrollbar=0;",
   herdr: "export const exec=0, appHome=0, checking=0, run=0, theme=0, panes=0, terminalRows=0, props=0, nextCommand=0, window=0;",
 };
 const hooks = registerHooks({
@@ -244,7 +244,7 @@ test("sidebar Tasks toggles per ensemble and leaves typing and full view alone",
   press();
   assert.equal(saved.size,1);
   const labels = () => rendered(()=>p.sidebarTasks({})).filter(([key])=>key==="child").map(e=>e[1]);
-  for (const label of ["Tasks 1/3 · open 1 ⌄","Give","Add task","docs · claimed"]) assert.ok(labels().includes(label), label);
+  for (const label of ["TASKS · 1/3 · open 1 ⌄","Give","Add task","docs · claimed"]) assert.ok(labels().includes(label), label);
   assert.ok(labels().some(v=>typeof v==="string" && v.startsWith("quiet ")));
   const height = () => Math.max(...rendered(()=>p.sidebarTasks({})).filter(([key])=>key==="h").map(e=>e[1]));
   const normal = height();
@@ -254,7 +254,7 @@ test("sidebar Tasks toggles per ensemble and leaves typing and full view alone",
   assert.ok(height() > normal,"open task reserves room for Give choices");
   p.giveFor = null;
   p.snap.ensemble.id = "other";
-  assert.ok(labels().includes("Tasks 1/3 · open 1 ›"));
+  assert.ok(labels().includes("TASKS · 1/3 · open 1 ›"));
   p.snap.ensemble.id = "abc";
   assert.ok(labels().includes("Give"));
   press();
@@ -328,4 +328,166 @@ test("reply completion cannot clear a draft after an ensemble switch", () => {
   p.snap.ensemble.id = "other";
   complete();
   assert.equal(cleared,false);
+});
+
+function drawn(draw) {
+  const events = [];
+  capture(events); base.capture(events);
+  try { draw(); } finally { capture(null); base.capture(null); }
+  return events;
+}
+
+function click(events,id) {
+  const at = events.findIndex(([method,value]) => method === "id" && value === id);
+  assert.ok(at >= 0, `missing ${id}`);
+  const handler = events.slice(at).find(([method]) => method === "on_click")?.[1];
+  assert.equal(typeof handler,"function");
+  handler({},cx);
+}
+
+test("a menu trigger closes its rendered menu after outside mouse down", () => {
+  const p = panel("idle","idle");
+  p.focusMode = false;
+  p.handle = {focus(){}};
+  p.snap.ensembles = [{id:"abc"},{id:"def"}];
+  p.snap.needs_you = [];
+  for (const [id,drawer] of [["hdr-menu","menu"],["ensemble-switcher","ensembles"]]) {
+    for (const full of [false,true]) {
+      p.full = full; p.drawer = drawer;
+      const events = drawn(()=>p.header({}));
+      p.menuSurface({});
+      p.drawer = null;
+      click(events,id);
+      assert.equal(p.drawer,null);
+    }
+  }
+  const n = {type:"idle",key:"idle:docs",player:"docs",since_ms:7};
+  p.snoozeMenu = {key:n.key,since_ms:n.since_ms};
+  const events = drawn(()=>p.snoozeButton({},n,"test"));
+  p.snoozeMenu = null;
+  click(events,"snooze-testidle:docs");
+  assert.equal(p.snoozeMenu,null);
+});
+
+test("busy actions show an animated status in sidebar full view and Focus", () => {
+  const p = panel("idle","idle");
+  p.snap.needs_you = []; p.snap.ensembles = [];
+  p.handle = {focus(){}};
+  p.busy = true;
+  for (const full of [false,true]) {
+    p.full=full; p.focusMode=false;
+    const events=drawn(()=>p.header({}));
+    assert.equal(events.filter(([m,v])=>m === "id" && v === "action-busy").length,1);
+    assert.ok(events.some(([m])=>m === "frames"));
+  }
+  p.focusMode={items:[],n:null};
+  const events=drawn(()=>p.focusView({}));
+  assert.equal(events.filter(([m,v])=>m === "id" && v === "action-busy").length,1);
+});
+
+test("full view snooze reveals its card before accepting a timer key", () => {
+  const p=panel("post","working");
+  p.focusMode=false; p.full=true; p.stripOpen=false;
+  p.handle={is_focused:()=>true};
+  const n={type:"post",key:"post:4",seq:4,from:"docs",since_ms:7};
+  p.snap.needs_you=[n];
+  p.onKey({key:"s"},cx);
+  assert.equal(p.stripOpen,true);
+  assert.equal(p.snoozeOpen(n),true);
+  p.onKey({key:"2"},cx);
+  assert.deepEqual(p.commands,[["snooze","post:4","--for","1h","--ensemble","abc"]]);
+});
+
+test("a lone compact need keeps its menu in the scrollable content", () => {
+  const p=panel("idle","idle"), n={type:"idle",key:"idle:docs",player:"docs",since_ms:7};
+  p.focusMode=false; p.needMenu=n.key; p.snap.tasks=[];
+  p.handle={focus(){}};
+  const events=drawn(()=>p.needRow({}, {key:n.key,item:n}));
+  const at=events.findIndex(([m,v])=>m === "id" && v === "need-menu-idle:docs");
+  assert.ok(at>=0);
+  assert.ok(!events.slice(at).some(([m])=>m === "absolute"));
+});
+
+test("sidebar needs leave room for players cues and the composer", () => {
+  const p=panel("idle","idle");
+  p.focusMode=false;
+  p.snap.needs_you=Array.from({length:8},(_,i)=>({type:"idle",player:`p${i}`}));
+  p.stable=()=>[];
+  const events=drawn(()=>p.needsView({},true));
+  const at=events.findIndex(([m,v])=>m === "id" && v === "needs-list");
+  const max=events.slice(at).find(([m])=>m === "max_h")?.[1];
+  assert.ok(max>0 && max<=365);
+});
+
+test("outside mouse down dismisses every menu without reopening compact triggers", () => {
+  const p=panel("idle","idle"), n={type:"idle",key:"idle:docs",player:"docs",since_ms:7};
+  p.focusMode=false; p.handle={focus(){}};
+  p.rendered={needs:[{key:n.key,item:n}]};
+  p.sel={kind:"need",key:n.key};
+  p.snap.needs_you=[n];
+  p.needMenu=n.key; p.snoozeMenu={key:n.key,since_ms:n.since_ms};
+  const compact=drawn(()=>p.needRow({}, {key:n.key,item:n}));
+  const dismiss=drawn(()=>p.menuSurface({},"test")).find(([m])=>m === "on_mouse_down_out")[1];
+  p.drawer="menu"; p.giveFor=2;
+  dismiss({},cx);
+  for (const key of ["drawer","needMenu","snoozeMenu","giveFor"]) assert.equal(p[key],null);
+  click(compact,"need-more-idle:docs");
+  assert.equal(p.needMenu,null);
+  assert.equal(p.snoozeMenu,null);
+  p.snap.tasks=[{id:2,title:"Test",state:"open"}];
+  p.giveFor=2; p.giveChoices=()=>base.v_flex();
+  const tasks=drawn(()=>p.tasksView({}));
+  dismiss({},cx);
+  click(tasks,"give-task-2");
+  assert.equal(p.giveFor,null);
+});
+
+test("full view leaves tab keys alone when snooze is unavailable or typing", () => {
+  const p=panel("blocked","blocked");
+  p.focusMode=false; p.full=true; p.stripOpen=false; p.snoozeMenu=null;
+  p.snap.needs_you=[{type:"blocked",key:"blocked:docs",player:"docs",since_ms:7}];
+  p.handle={is_focused:()=>true};
+  p.showTab=tab=>{p.tab=tab;};
+  p.onKey({key:"s"},cx);
+  assert.equal(p.stripOpen,false);
+  assert.equal(p.snoozeMenu,null);
+  p.onKey({key:"2"},cx);
+  assert.equal(p.tab,"cues");
+  p.handle.is_focused=()=>false;
+  p.snap.needs_you=[{type:"post",key:"post:4",seq:4,since_ms:7}];
+  p.onKey({key:"s"},cx);
+  assert.equal(p.snoozeMenu,null);
+});
+
+test("idle headers do not show an action spinner", () => {
+  const p=panel("idle","idle");
+  p.focusMode=false; p.snap.needs_you=[]; p.snap.ensembles=[];
+  for (const full of [false,true]) {
+    p.full=full;
+    assert.ok(!drawn(()=>p.header({})).some(([m,v])=>m === "id" && v === "action-busy"));
+  }
+});
+
+test("lease meters retain the working color when attention uses blocked", () => {
+  const p=panel("idle","idle"), now=Date.now();
+  const events=drawn(()=>p.leaseMeter({working:"gold",amber:"red"},{since:new Date(now-1000).toISOString(),expires:new Date(now+1000).toISOString()}));
+  assert.ok(events.some(([m,v])=>m === "bg" && v === "gold"));
+  assert.ok(!events.some(([m,v])=>m === "bg" && v === "red"));
+});
+
+
+test("an ask menu also stays in the scrollable content below permission cards", () => {
+  const p=panel("post","working"), n={type:"post",key:"post:4",seq:4,from:"pm",text:"@you Ship?",since_ms:7};
+  p.focusMode=false; p.needMenu=n.key; p.replyFields=new Map([[4,{}]]);
+  const events=drawn(()=>p.needRow({}, {key:n.key,item:n}));
+  const at=events.findIndex(([m,v])=>m === "id" && v === "need-menu-post:4");
+  assert.ok(at>=0);
+  assert.ok(!events.slice(at).some(([m])=>m === "absolute"));
+});
+
+test("Focus exit uses a text accessibility label for its compound caption", () => {
+  const p=panel("idle","idle");
+  p.focusMode={items:[],n:null};
+  const events=drawn(()=>p.focusView({}));
+  for (const [method,value] of events) if (method === "accessibility_label") assert.equal(typeof value,"string");
 });
