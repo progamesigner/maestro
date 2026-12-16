@@ -318,3 +318,9 @@ a red theme tint. Goal segments are green, amber and grey, with abandoned
 claims and stalled counts beside the totals. Latest cues shows three compact
 single-line rows; each opens that cue in Cues. The Ensemble legend explains
 completion rings and dashed waiting/exited seats.
+
+Focus uses one header with inline progress segments, a padded context column,
+and a 270 px action column. Actions are 42 px high with separate key hints and
+one filled primary action. Task, last cue and queued details align in rows.
+The completion view confirms that nothing needs attention, then returns to the
+previous view after the existing 3-second delay; later needs do not reopen it.

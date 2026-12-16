@@ -1229,7 +1229,7 @@ export default class MaestroPanel extends View {
     return v_flex().w_full().gap(L.CHOICE_GAP).children(L.choiceLines(n,this.answers).map(choice =>
       this.btn(t, `${where}-option-${n.seq}-${choice.number}`, this.choiceRow(t,choice,false,choice.recommended),
         cx => this.answer(n,String(choice.number),cx),
-        {solid:choice.recommended, h:L.choiceHeight(where), tip:choice.number+"  "+choice.text})));
+        {solid:choice.recommended, h:where === "focus" ? 42 : L.choiceHeight(where), tip:choice.number+"  "+choice.text})));
   }
 
   focusAction(key, cx) {
@@ -1269,75 +1269,97 @@ export default class MaestroPanel extends View {
   }
 
   focusView(t) {
-    const f = this.focusMode, {items, n} = f;
-    const i = items.indexOf(n);
-    const view = v_flex().flex_1().min_h(0).gap(14).p(16).text_size(13).text_color(t.foreground);
-    view.child(h_flex().items_center().gap(10).flex_wrap()
-      .child(div().font_semibold().text_size(18).child("Focus"))
-      .when(!!n, el => el.child(div().text_color(t.muted).child(`${i+1} of ${items.length}, most costly first`)))
+    const f = this.focusMode, {items,n} = f;
+    const i = items.indexOf(n), narrow = this.width < L.NARROW;
+    const view = v_flex().flex_1().min_h(0).text_size(13).text_color(t.foreground);
+    view.child(h_flex().px(20).py(14).gap(14).items_center().flex_wrap().border_b(1).border_color(t.border).flex_none()
+      .child(div().font_semibold().text_size(15).child("Focus"))
+      .when(!!n,el => el.child(div().text_color(t.muted).child(`${i+1} of ${items.length}, most costly first`))
+        .child(h_flex().gap(4).children(items.map((_,j) => div().w(22).h(5).rounded(3).bg(i === j ? t.amber : t.border)))))
       .child(div().flex_1())
-      .child(this.btn(t, "focus-exit", "Exit  Esc", cx => this.focusAction("escape", cx), {always:true})));
-    if (!n) return view.child(div().text_size(18).child("Nothing needs you"));
-    view.child(h_flex().gap(5).flex_wrap().children(items.map((_,j) =>
-      div().size(8).rounded(4).bg(i === j ? t.accent : t.border))));
-    const {name, headline, open, task, post, last} = L.focusDetails(n, this.snap.tasks, this.posts);
+      .child(this.btn(t,"focus-exit","Exit  Esc",cx => this.focusAction("escape",cx),{always:true,h:30}).rounded(7)));
+    if (!n) {
+      const bg = L.tint(t.surface ?? t.background,t.ansi2,.09);
+      return view.child(v_flex().flex_1().items_center().justify_center().gap(10)
+        .child(div().size(56).rounded(28).bg(bg).text_color(L.readable(t.ansi2,bg,t.foreground)).text_size(26).flex().items_center().justify_center().child("✓"))
+        .child(div().text_size(18).font_semibold().child("Nothing needs you"))
+        .child(div().text_color(t.muted).child("Returning to the previous view in 3 s.")));
+    }
+    const {name,headline,open,task,post,last} = L.focusDetails(n,this.snap.tasks,this.posts);
     const m = this.player(name);
-    const label = text => div().font_semibold().text_size(12).text_color(t.muted).child(text);
+    const label = text => div().font_semibold().text_size(11).text_color(t.muted).child(text);
     const title = k => `#${k.id} ${k.title}`;
-    const left = v_flex().gap(8).min_w(0)
-      .child(h_flex().items_center().gap(7).child(this.needMark(t,n)).child(div().text_size(18).font_semibold().child(headline)))
-      .child(div().text_color(L.waitColor(n, t)).child(L.needWait(n)))
-      .child(n.type === "post" ? div().rounded(8).p(12).bg(t.raised).child(this.bodies[n.seq] ?? post?.text ?? n.text)
-        : n.type === "idle" ? v_flex().gap(6).rounded(8).p(12).bg(t.raised).child(label("Oldest open tasks"))
-          .children(open.length ? open.map(k => div().child(title(k))) : [div().child("No open tasks")])
-        : this.promptBox(t, m, n.msg))
-      .child(label("Task")).child(div().child(task ? title(task) : L.needTask(m,this.snap.tasks) || "None"))
-      .child(label("Last cue")).child(div().child(last ? `${last.from} → ${L.recipients(last,this.snap.me)} · ${last.text}` : "None"))
-      .child(label("Queued")).child(div().child(String(m?.undelivered ?? 0)));
-    const right = v_flex().gap(9).items_start();
-    const button = (key, text, solid = false) => right.child(this.btn(t, "focus-"+key, text,
-      cx => this.focusAction(key,cx), {solid, h:30, color:key === "x" ? t.ansi1 : t.foreground}));
+    const light = L.contrast(t.background,"#ffffff") < L.contrast(t.background,"#000000");
+    const contextBg = light ? t.foreground : t.background, contextFg = light ? t.background : t.foreground;
+    const context = n.type === "post" ? div().rounded(8).px(14).py(12).bg(contextBg).text_color(contextFg).line_height("20px")
+      .child(this.bodies[n.seq] ?? post?.text ?? n.text)
+      : n.type === "idle" ? v_flex().gap(8).rounded(8).px(14).py(12).bg(contextBg).text_color(contextFg)
+        .children(open.length ? open.map(k => div().child(title(k))) : [div().child("No open tasks")])
+      : this.promptBox(t,m,n.msg).rounded(8).px(14).py(12);
+    const info = (key,text) => h_flex().gap(12).text_size(12.5).items_start()
+      .child(div().w(78).flex_none().text_color(t.muted).child(key))
+      .child(div().flex_1().min_w(0).text_color(t.foreground).child(text));
+    const left = v_flex().min_w(0).p(20).gap(14)
+      .child(h_flex().items_center().gap(10).child(this.needMark(t,n))
+        .child(div().text_size(18).font_semibold().child(headline))
+        .child(div().flex_1()).child(div().text_size(12).text_color(L.waitColor(n,t)).child(L.needWait(n))))
+      .child(label(n.type === "post" ? "THE CUE" : n.type === "idle" ? "OLDEST OPEN TASKS" : `${name.toUpperCase()}'S TERMINAL · ${n.type === "blocked" ? "LIVE" : "LAST ROWS"}`))
+      .child(context.flex_1().min_h(160))
+      .child(v_flex().gap(6)
+        .child(info("Task",task ? title(task) : L.needTask(m,this.snap.tasks) || "None"))
+        .child(info("Last cue",last ? `${last.from} → ${L.recipients(last,this.snap.me)}: ${L.stripMentions(last.text)}` : "None"))
+        .child(info("Queued",m?.undelivered ? `${m.undelivered} cues for ${name}, delivered once free` : "Nothing queued")));
+    const right = v_flex().p(20).gap(10).bg(t.raised).border_l(narrow ? 0 : 1).border_color(t.border).child(label("ACTIONS"));
+    const hints = {enter:"⏎",r:"r",t:"t",g:"g",x:"x",j:"j"};
+    const button = (key,text,solid = false) => {
+      const content = h_flex().w_full().gap(8).items_center()
+        .child(div().flex_1().child(text.replace(/\s+[⏎rtgxj]$/, "")))
+        .when(!!hints[key],el => el.child(div().flex_none().font_family("JetBrains Mono").text_size(11).child(hints[key])));
+      return right.child(this.btn(t,"focus-"+key,content,cx => this.focusAction(key,cx),
+        {solid,h:42,size:13,color:key === "x" ? t.ansi1 : t.foreground,tip:text})
+        .w_full().px(14).rounded(8).bg(solid ? t.solid : t.background)
+        .when(key === "j",el => el.border_dashed()));
+    };
     if (f.resolved) right.child(label("Resolved · Move the pointer away to continue"));
     else {
       if (n.type === "stalled") {
-        button("enter", `Ask ${name}  ⏎`, true);
+        button("enter",`Ask ${name}  ⏎`,true);
         button("g","Give to…  g");
         if (task && f.edit === "g") right.child(this.giveChoices(t,task));
       } else if (n.type === "idle") {
-        open.forEach((k,j) => button(j ? "second" : "enter", `Give #${k.id}${j ? "" : "  ⏎"}`, !j));
-        button("t","New task  t", !open.length);
+        open.forEach((k,j) => button(j ? "second" : "enter",`Give #${k.id}${j ? "" : "  ⏎"}`,!j));
+        button("t","New task  t",!open.length);
       } else {
         if (n.type !== "post") {
-          const action = L.needAction(n, this.snap.players);
-          button("enter", action.act === "revive" ? "Revive  ⏎" : "Open terminal  ⏎", true);
+          const action = L.needAction(n,this.snap.players);
+          button("enter",action.act === "revive" ? "Revive  ⏎" : "Open terminal  ⏎",true);
         }
-        if (n.options) right.child(this.options(t,n,"focus"));
-        button("r",n.type === "post" ? "Write a reply  r" : "Message  r", n.type === "post" && !n.options);
+        if (n.options) right.child(this.options(t,n,"focus").gap(10));
+        button("r",n.type === "post" ? "Write a reply  r" : `Message ${name}  r`,n.type === "post" && !n.options);
       }
       if (f.edit === "r" || f.edit === "t") right.child(this.field(t,this.focusIn,true)).child(label("Enter to send"));
       if (n.type === "error") {
-        if (task) button("g", `Give #${task.id} to another  g`);
+        if (task) button("g",`Give #${task.id} to another  g`);
         if (task && f.edit === "g") right.child(this.giveChoices(t,task));
         button("x","Remove  x");
         if (f.edit === "x" && m) {
           right.child(div().child(L.removeNote(m)));
-          button("remove","Confirm removal");
-          button("cancel","Cancel");
+          button("remove","Confirm removal"); button("cancel","Cancel");
         }
       }
     }
     if (!f.resolved && L.canSnooze(n)) {
-      right.child(this.snoozeButton(t,n,"focus"));
+      right.child(this.snoozeButton(t,n,"focus").w_full().h(32));
       if (this.snoozeOpen(n)) right.child(this.snoozeTimes(t,n));
     }
     button("j","Skip for now  j");
-    if (items.length > 1) right.child(label("Up next"))
-      .child(div().child(L.focusDetails(items[(i+1)%items.length], this.snap.tasks, this.posts).headline));
-    const narrow = this.width < L.NARROW;
-    const body = (narrow ? v_flex() : h_flex()).id("focus-item").gap(18).items_start()
+    if (items.length > 1) right.child(div().flex_1()).child(v_flex().mt(12).pt(12).gap(4).border_t(1).border_color(t.border)
+      .child(label("UP NEXT")).child(div().text_size(12).text_color(t.muted)
+        .child(L.focusDetails(items[(i+1)%items.length],this.snap.tasks,this.posts).headline)));
+    const body = (narrow ? v_flex() : h_flex()).id("focus-item").min_h(0).h_full()
       .on_hover(hover => { if (!f.resolved) f.hover = hover; })
-      .when(f.resolved, el => el.on_window_mouse_move((event,cx) => this.releaseFocus(event,cx)))
-      .child(narrow ? left.w_full() : left.flex_1()).child(narrow ? right.w_full() : right.w(255));
+      .when(f.resolved,el => el.on_window_mouse_move((event,cx) => this.releaseFocus(event,cx)))
+      .child(narrow ? left.w_full() : left.flex_1().h_full()).child(narrow ? right.w_full() : right.w(270).flex_none().h_full());
     return view.child(v_flex().id("focus-scroll-"+L.needKey(n)).flex_1().min_h(0).overflow_y_scrollbar().child(body));
   }
 
@@ -2558,7 +2580,7 @@ export default class MaestroPanel extends View {
         this.width = size.width;
         cx.notify();
       })
-      .child(this.header(t))
+      .when(!this.focusMode,el => el.child(this.header(t)))
       .when(!!this.err, (el) => el.child(this.banner(t, "err", this.err.text, this.err.fix)))
       .when(!!this.err && !!this.doc.problems, (el) => el.child(this.doctorView(t)))
       .when(!!this.notice, (el) => el.child(this.banner(t, "notice", this.notice, "", () => { this.notice = null; })))
@@ -2624,7 +2646,7 @@ export default class MaestroPanel extends View {
         this.width = size.width;
         cx.notify();
       })
-      .child(this.header(t))
+      .when(!this.focusMode,el => el.child(this.header(t)))
       .when(!!this.err, (el) => el.child(this.banner(t, "err", this.err.text, this.err.fix)))
       .when(!!this.err && !!this.doc.problems, (el) => el.child(this.doctorView(t)))
       .when(!!this.notice, (el) => el.child(this.banner(t, "notice", this.notice, "", () => { this.notice = null; })))
