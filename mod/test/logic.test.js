@@ -1007,3 +1007,22 @@ test("Unanswered retains other questions by the same sender", () => {
 test("an exit without a timestamp cannot be snoozed", () => {
   assert.equal(L.snoozeArgs("abc",{type:"error",key:"error:pm",since_ms:0},"1"),null);
 });
+
+test("theme tints keep text readable and waiting time escalates at 10 and 30 minutes", () => {
+  for (const t of [
+    {background:"#ffffff",foreground:"#1c1b19",muted:"#67655f",amber:"#e99b14",accent:"#1d4ed8",ansi1:"#b42318"},
+    {background:"#171c25",foreground:"#e3e9f2",muted:"#939ba8",amber:"#e99b14",accent:"#749ce5",ansi1:"#f07070"},
+  ]) {
+    for (const ink of [t.amber,t.accent,t.ansi1]) {
+      const bg = L.tint(t.background,ink,.09);
+      assert.ok(L.contrast(L.readable(ink,bg,t.foreground),bg) >= 4.5);
+      assert.ok(L.contrast(L.readable(t.muted,bg,t.foreground),bg) >= 4.5);
+    }
+    const now = 2_000_000;
+    for (const minutes of [3,11,31]) {
+      const n = {type:"post",since_ms:now-minutes*60_000};
+      const want = minutes > 30 ? t.ansi1 : minutes > 10 ? t.amber : t.muted;
+      assert.equal(L.waitColor(n,t,t.background,now),L.readable(want,t.background,t.foreground));
+    }
+  }
+});

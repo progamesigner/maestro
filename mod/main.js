@@ -84,6 +84,7 @@ export default class MaestroPanel extends View {
     this.peeks = new Map();
     this.peekWant = new Set();
     this.focusIn = this.input("Enter to send", cx => this.submitFocus(cx));
+    this.replyFields = new Map();
     this.replyIn = this.input("Reply", cx => this.sendReply(cx));
     this.composer = this.input("@name cue, Enter to send", (cx) => this.send(cx));
     this.composer.on("change", (_e, cx) => {
@@ -387,6 +388,9 @@ export default class MaestroPanel extends View {
       this.diff = null;
       this.peeks.clear();
       this.replyTo = null;
+      for (const state of this.replyFields.values()) state.release();
+      this.replyFields.clear();
+      this.needMenu = null;
       this.snoozeMenu = null;
       this.showSnoozed = false;
       this.focusMode = false;
@@ -414,6 +418,12 @@ export default class MaestroPanel extends View {
       if (this.drawer === "close") this.drawer = null;
     }
     if (this.snoozeMenu && !next.needs_you.some(n => this.snoozeOpen(n))) this.snoozeMenu = null;
+    const asks = new Set(next.needs_you.filter(n => n.type === "post").map(n => n.seq));
+    for (const [seq,state] of this.replyFields) if (!asks.has(seq)) {
+      state.release();
+      this.replyFields.delete(seq);
+    }
+    for (const n of next.needs_you) if (n.type === "post") this.replyState(n);
     this.snap = next;
   }
 
@@ -553,12 +563,12 @@ export default class MaestroPanel extends View {
     });
   }
 
-  sendReply(cx) {
-    const n = this.replyTo;
+  sendReply(cx, n = this.replyTo, state = this.replyIn) {
     if (!n) return;
-    const args = L.replyArgs(this.shownEnsemble, n.from, this.replyIn.value());
+    const args = L.replyArgs(this.shownEnsemble, n.from, state.value());
     if (!args) return;
     this.act([args], cx, () => {
+      state.set_value("");
       if (this.replyTo !== n) return;
       this.replyTo = this.sel = null;
       this.handle.focus();
@@ -609,7 +619,7 @@ export default class MaestroPanel extends View {
     const n = this.selectedNeed();
     if (n?.type === "post" && this.replyTo?.seq !== n.seq) {
       this.replyTo = n;
-      this.replyIn.set_value(`@${n.from} `);
+      this.replyIn = this.replyState(n);
     }
     const now = this.selectedWho(sel);
     if (now !== was) {
@@ -1070,6 +1080,7 @@ export default class MaestroPanel extends View {
     if (!this.snoozeMenu) return false;
     const args = this.snoozeOpen(n) && L.snoozeArgs(this.shownEnsemble,n,key);
     this.snoozeMenu = null;
+    this.needMenu = null;
     if (args && !this.busy) {
       const f = this.focusMode;
       this.act([args],cx,() => {
@@ -1310,68 +1321,94 @@ export default class MaestroPanel extends View {
     return view.child(v_flex().id("focus-scroll-"+L.needKey(n)).flex_1().min_h(0).overflow_y_scrollbar().child(body));
   }
 
+  replyState(n) {
+    if (!this.replyFields.has(n.seq)) {
+      const state = this.input("Write a reply", cx => this.sendReply(cx,n,state));
+      this.replyFields.set(n.seq,state);
+    }
+    return this.replyFields.get(n.seq);
+  }
+
   needsView(t, narrow) {
     const needs = this.snap.needs_you;
     const rows = this.stable("needs", needs, L.needKey);
-    const count = needs.length;
     const selected = rows.findIndex(r => this.sel?.kind === "need" && r.key === this.sel.key);
-    const height = r => !r.item ? 32 : 57 + (r.item.options?.length ?? 0) * (L.choiceHeight("card") + L.CHOICE_GAP) + (r.item.type === "blocked" ? 106 : 0)
-      + (this.snoozeOpen(r.item) ? 26 : 0)
-      + (r.item.type === "stalled" && this.giveFor === r.item.task ? 80 : 0)
-      + (r.item.type === "post" && this.sel?.key === r.key ? 32 : 0);
-    const limit = L.needPage(rows, selected).reduce((sum, r) => sum + height(r), 0);
     if (selected >= 0 && this.revealNeed) this.needsScroll.scroll_to_item(selected);
     this.revealNeed = false;
-    const list = v_flex().id("needs-list").min_h(0).track_scroll(this.needsScroll).overflow_y_scrollbar()
-      .max_h(Math.min(365, limit)).children(rows.map(r => this.needRow(t, r).h(height(r))));
-    const focus = count ? this.btn(t, "focus-needs", "Focus ▸ F", cx => this.openFocus(cx), { h: 20 }) : null;
+    const list = v_flex().id("needs-list").min_h(0).px(12).pb(4).gap(8).track_scroll(this.needsScroll).overflow_y_scrollbar()
+      .max_h(490).children(rows.map(r => this.needRow(t,r)));
+    const focus = needs.length ? div().id("focus-needs").text_size(12).text_color(t.accent).cursor_pointer()
+      .role("button").child("Focus ▸ F").on_click((_e,cx) => this.openFocus(cx)) : null;
     return v_flex().when(this.full, el => el.flex_none()).min_h(0)
-      .child(this.section(t, "sec-needs", count ? `NEEDS YOU (${count})` : "NEEDS YOU", focus))
-      .child(count || rows.length ? list : div().px(10).pb(6).text_size(12).text_color(t.dim).child("Nothing needs you right now."))
+      .child(this.section({...t,dim:L.readable(t.amber,t.surface ?? t.background,t.foreground)},"sec-needs",`NEEDS YOU · ${needs.length}`,focus).px(16).py(10)
+        .text_color(L.readable(t.amber,t.surface ?? t.background,t.foreground)))
+      .child(needs.length || rows.length ? list : div().px(16).pb(8).text_size(12).text_color(t.dim).child("Nothing needs you right now."))
       .when(!this.full && this.snap.snoozed?.length > 0, el => el.child(this.snoozedView(t)));
   }
 
   promptBox(t, m, fallback) {
     const lines = L.promptRows(this.terminalLines(m));
-    return v_flex().rounded(6).p(8).bg("#171c25").text_color("#e3e9f2")
-      .font_family("JetBrains Mono").text_size(11.5)
+    const light = L.contrast(t.background,"#ffffff") < L.contrast(t.background,"#000000");
+    const bg = light ? t.foreground : t.background;
+    const fg = light ? t.background : t.foreground;
+    return v_flex().rounded(6).px(10).py(8).bg(bg).text_color(fg)
+      .font_family("JetBrains Mono").text_size(11.5).line_height("17px")
       .children((lines.length ? lines : [fallback || "Reading screen…"]).map(line => div().truncate().child(line || " ")));
   }
 
   needRow(t, r) {
     const n = r.item;
-    const row = v_flex().flex_none().id(`need-${r.key}`).px(10).py(6).gap(4)
-      .on_hover(h => this.rowHover("needs", r.key, h));
-    if (!n) return row.text_size(12).text_color(t.dim).child("✓ resolved");
+    const row = v_flex().flex_none().id(`need-${r.key}`).px(12).py(10).gap(8).rounded(10).border(1)
+      .on_hover(h => this.rowHover("needs",r.key,h));
+    if (!n) return row.border_color(t.border).text_size(12).text_color(t.dim).child("✓ resolved");
     const sel = this.sel?.kind === "need" && this.sel.key === r.key;
     const m = this.player(n.player);
-    const a = L.needAction(n, this.snap.players, this.snap.tasks);
-    const wait = n.type === "stalled" ? "" : L.needWait(n);
-    const blocked = n.type === "blocked";
-    const task = L.needTask(m, this.snap.tasks);
-    const title = n.type === "idle" ? `${n.player} is resting` : L.needText(n,Date.now(),this.snap.tasks);
+    const a = L.needAction(n,this.snap.players,this.snap.tasks);
+    const blocked = n.type === "blocked", post = n.type === "post", compact = !blocked && !post;
+    const bg = blocked ? L.tint(t.surface ?? t.background,t.amber,.09) : t.surface ?? t.background;
+    const ink = L.readable(t.muted,bg,t.foreground);
+    const name = n.from ?? n.player;
+    const reason = blocked ? (n.kind === "permission" ? "asks permission" : "needs you")
+      : post ? "asks you" : n.type === "idle" ? `resting ${L.ago(L.needSince(n))}, nothing queued`
+      : n.type === "stalled" ? `quiet ${L.ago(this.snap.tasks.find(k => k.id === n.task)?.quiet_ms)}` : n.msg || "stopped with an error";
     const run = cx => {
-      this.select({ kind: "need", key: r.key });
+      this.select({kind:"need",key:r.key});
       this.handle.focus();
-      this.doNeed(n, cx);
+      this.doNeed(n,cx);
     };
-    const action = this.btn(t, `act-${r.key}`, n.options ? "Write a reply r" : `${a.label} ${a.hint}`, run, { size: 11, h: 21, solid: blocked });
-    return row.bg(sel ? t.selected : t.surface ?? t.background).border_b(1).border_color(t.border)
-      .child(h_flex().gap(5).items_center().cursor_pointer().on_click((_e, cx) => run(cx))
-        .child(this.needMark(t, n))
-        .child(div().flex_1().min_w(0).truncate().text_size(12.5).tooltip(title).child(title))
-        .when(!!wait, el => el.child(div().text_size(11).text_color(L.waitColor(n, t, sel ? t.selected : t.surface)).child(wait))))
-      .when(blocked, el => el.child(this.promptBox(t, m, n.msg)))
-      .when(!!n.options, el => el.child(this.options(t,n,"card")))
-      .child(h_flex().gap(5).items_center()
-        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.muted)
-          .child(blocked ? task : a.task?.title ?? ""))
-        .when(L.canSnooze(n), el => el.child(this.snoozeButton(t,n,"card")))
-        .child(action)
-        .when(n.type === "stalled", el => el.child(this.giveButton(t,n,"card"))))
-      .when(this.snoozeOpen(n), el => el.child(this.snoozeTimes(t,n)))
-      .when(n.type === "stalled" && this.giveFor === n.task, el => el.child(this.stalledChoices(t,n)))
-      .when(sel && n.type === "post", el => el.child(this.field(t, this.replyIn, true)));
+    const action = this.btn(t,`act-${r.key}`,n.type === "error" && a.act === "open" ? "Open ⏎" : `${a.label} ${a.hint}`,run,{h:blocked ? 30 : 28,size:12,solid:blocked});
+    const more = this.btn(t,`need-more-${r.key}`,"⋯",cx => {
+      this.needMenu = this.needMenu === r.key ? null : r.key;
+      this.snoozeMenu = this.needMenu && L.canSnooze(n) ? {key:n.key,since_ms:n.since_ms} : null;
+      this.select({kind:"need",key:r.key});
+      this.handle.focus();
+      cx.notify();
+    },{h:22,size:12,tip:`More actions for ${name}`,always:true});
+    const head = h_flex().gap(7).items_center()
+      .child(this.needMark({...t,amber:L.readable(t.amber,bg,t.foreground),accent:L.readable(t.accent,bg,t.foreground)},n))
+      .child(div().flex_none().text_size(13).font_semibold().child(name))
+      .child(div().flex_1().min_w(0).truncate().tooltip(reason).text_size(12).text_color(ink).child(reason))
+      .when(!compact && !!L.needWait(n),el => el.child(div().flex_none().text_size(11).text_color(L.waitColor(n,t,bg)).child(L.needWait(n))))
+      .when(compact,el => el.child(action)).child(more);
+    row.on_mouse_down("left",(_e,cx) => { this.select({kind:"need",key:r.key}); cx.notify(); })
+      .bg(bg).text_color(t.foreground).border(post ? 1.5 : 1).border_color(post || sel ? t.accent : blocked ? L.tint(bg,t.amber,.4) : t.border).child(head)
+      .when(blocked,el => el.child(this.promptBox(t,m,n.msg))
+        .child(h_flex().gap(8).items_center().child(div().flex_1().min_w(0).truncate().text_size(12).text_color(ink).child(L.needTask(m,this.snap.tasks))).child(action)))
+      .when(post,el => el.child(div().text_size(13).line_height("19px").child(L.stripMentions(n.text)))
+        .when(!!n.options,el => el.child(this.options(t,n,"card")))
+        .child(h_flex().id(`reply-${n.seq}`).h(34).px(8).gap(6).items_center().rounded(7).border(1).border_color(L.tint(bg,t.accent,.35)).bg(L.tint(bg,t.accent,.04))
+          .child(div().text_size(12).text_color(L.readable(t.accent,bg,t.foreground)).font_family("JetBrains Mono").child(`@${n.from}`))
+          .child(Input.new(this.replyFields.get(n.seq)).flex_1().min_w(0).text_size(13).text_color(t.foreground))
+          .child(div().id(`reply-send-${n.seq}`).cursor_pointer().text_size(11).text_color(ink).child("send ⏎")
+            .on_click((_e,cx) => this.sendReply(cx,n,this.replyState(n))))));
+    if (this.needMenu === r.key || this.snoozeOpen(n)) {
+      const menu = v_flex().id(`need-menu-${r.key}`).p(4).rounded(8).border(1).border_color(t.border).bg(t.popover ?? t.raised).gap(2);
+      if (L.canSnooze(n)) menu.child(this.snoozeTimes(t,n));
+      menu.child(this.btn(t,`need-message-${r.key}`,`Message ${name}`,cx => this.compose(name,cx)));
+      if (n.type === "stalled") menu.child(this.giveButton(t,n,"card"));
+      row.child(menu);
+    }
+    return row.when(n.type === "stalled" && this.giveFor === n.task,el => el.child(this.stalledChoices(t,n)));
   }
 
   ensembleView(t, narrow) {
@@ -2506,7 +2543,8 @@ export default class MaestroPanel extends View {
       this.answers = new Map();
       for (const p of this.posts) if (p.answers) this.answers.set(p.answers, p.choice);
     }
-    const t = { ...theme(), amber: "#e99b14" };
+    const tokens = theme();
+    const t = { ...tokens, amber: tokens.working };
     if (this.full) return this.fullView(t);
     const narrow = this.width < L.NARROW;
     const s = this.snap;

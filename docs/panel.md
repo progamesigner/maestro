@@ -292,3 +292,11 @@ check the same example, the fixtures and `fake-baton` against the
 - Posts may carry `notice: true`, which marks a notice baton wrote for a command, such as a task change or a pass.
 
 Each lease has RFC 3339 timestamps `since` and `expires`. Taking or renewing a lease resets `since`. The remaining bar shows the time left divided by the current lease duration, clamped to 0–100%. If `since` is missing, zero, invalid or at least as late as `expires`, the panel shows only the countdown. Older leases serialize their unknown start as `0001-01-01T00:00:00Z`.
+
+Needs you uses separate rounded cards with 8 px gaps. Permission cards have a
+warm tint and show the task beside Open terminal. Asks always include an inline
+reply below any choices; each reply keeps its own draft and recipient. Resting,
+error and stalled cards keep one action on the right. The card's ⋯ menu holds
+snooze and secondary actions; `s`, then `1`/`2`/`3`, still snoozes a selected need.
+Waiting time turns amber after 10 minutes and red after 30. Card tints derive
+from theme colors, and their text is adjusted to at least 4.5:1 contrast.

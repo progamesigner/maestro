@@ -1060,11 +1060,40 @@ export function focusDetails(n, tasks, posts) {
 export const giveLabel = id => `Give #${id} to`;
 export const needColor = n => n.type === "blocked" ? "amber" : n.type === "error" ? "ansi1" : "dim";
 
-export function waitColor(n, t, background = t.surface ?? t.background) {
-  if (n.type !== "blocked") return t[needColor(n)];
-  const rgb = parseInt(background.slice(1, 7), 16);
-  const brightness = 299 * (rgb >> 16) + 587 * ((rgb >> 8) & 255) + 114 * (rgb & 255);
-  return brightness < 128000 ? t.amber : "#9A4A06";
+function rgb(color) {
+  return /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(color ?? "")
+    ? color.slice(1,7).match(/../g).map(c => parseInt(c,16)) : null;
+}
+
+export function tint(background, color, share) {
+  const a = rgb(background), b = rgb(color);
+  if (!a || !b) return background;
+  return "#" + a.map((c,i) => Math.round(c+(b[i]-c)*share).toString(16).padStart(2,"0")).join("");
+}
+
+export function contrast(a,b) {
+  const luminance = color => {
+    const c = rgb(color)?.map(v => v/255).map(v => v <= .04045 ? v/12.92 : ((v+.055)/1.055)**2.4);
+    return c ? .2126*c[0]+.7152*c[1]+.0722*c[2] : null;
+  };
+  const x = luminance(a), y = luminance(b);
+  return x == null || y == null ? 0 : (Math.max(x,y)+.05)/(Math.min(x,y)+.05);
+}
+
+export function readable(color, background, foreground) {
+  if (!rgb(color) || !rgb(background)) return color;
+  const target = foreground ?? (contrast(background,"#ffffff") > contrast(background,"#000000") ? "#ffffff" : "#000000");
+  for (let step=0; step<=20; step++) {
+    const ink = tint(color,target,step/20);
+    if (contrast(ink,background) >= 4.5) return ink;
+  }
+  return target;
+}
+
+export function waitColor(n,t,background = t.surface ?? t.background,now = Date.now()) {
+  const age = now - (needSince(n) ?? now);
+  const color = age > 30*60_000 ? t.ansi1 : age > 10*60_000 || n.type === "blocked" ? t.amber : n.type === "error" ? t.ansi1 : t.muted ?? t.dim;
+  return readable(color,background,t.foreground);
 }
 
 export function giveCandidates(players, owner) {

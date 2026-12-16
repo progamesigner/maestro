@@ -262,3 +262,16 @@ test("sidebar Tasks toggles per ensemble and leaves typing and full view alone",
   press();
   assert.ok(!labels().includes("Give"));
 });
+
+test("inline reply submits its own post even after selection moved", () => {
+  const p = panel("post","working");
+  const n = {seq:10,from:"pm"};
+  const input = {value:()=>"ship it",set_value:value=>{input.cleared=value;}};
+  p.replyTo = {seq:11,from:"docs"};
+  p.act = (commands,context,done) => { p.commands=commands; done(); };
+  p.handle = {focus(){}};
+  p.sendReply(cx,n,input);
+  assert.deepEqual(p.commands,[["cue","--ensemble","abc","--","@pm ship it"]]);
+  assert.equal(input.cleared,"");
+  assert.equal(p.replyTo.seq,11);
+});
