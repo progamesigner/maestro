@@ -216,7 +216,8 @@ test("recommended buttons are solid with an inverted badge", () => {
 test("Overview explains why stall detection is off", () => {
   const p = panel("post","working");
   Object.assign(p.snap,{posts:[],needs_you:[],leases:[]});
-  p.miniStage = p.bar = () => null;
+  p.miniStage = () => null;
+  p.bar = () => base.v_flex();
   for (const active of [false,true]) {
     p.snap.ensemble.activity_tracking = active;
     const events = rendered(() => p.overviewView({},true));

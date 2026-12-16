@@ -870,6 +870,15 @@ export default class MaestroPanel extends View {
     const ensemble = s?.ensemble;
     const conductor = ensemble ? (ensemble.conductor === s.me ? "you conduct" : `${ensemble.conductor} conducts`) : "";
     const many = (s?.ensembles?.length ?? 0) > 1;
+    if (this.full && ensemble) return h_flex().id("hdr").px(24).pt(14).pb(4).gap(12).items_center().flex_none()
+      .child(div().text_size(17).font_semibold().child(ensemble.title))
+      .when(many,el => el.child(this.btn(t,"ensemble-switcher",`▾ ${s.ensembles.length}`,cx => {
+        this.drawer = this.drawer === "ensembles" ? null : "ensembles"; cx.notify();
+      },{always:true})))
+      .child(div().text_size(13).text_color(t.muted).child(`${conductor} · started ${L.ago(ensemble.created)} ago`))
+      .child(div().flex_1())
+      .child(div().px(10).py(4).rounded(12).bg(t.raised).text_size(12).text_color(t.muted).child(`on ${this.hub ?? "this computer"}`))
+      .child(this.btn(t,"hdr-menu","⋯",cx => { this.drawer = this.drawer === "menu" ? null : "menu"; cx.notify(); },{tip:"More",always:true,h:30}));
     const top = h_flex().id("hdr").px(10).h(34).gap(6).items_center().border_b(1).border_color(t.border).flex_none()
       .child(h_flex().id("hdr-title").min_w(0).gap(4).items_center()
         .when(many, (el) => el.cursor_pointer().hover((st) => st.text_color(t.accent))
@@ -1902,16 +1911,17 @@ export default class MaestroPanel extends View {
   }
 
   tabBar(t, narrow) {
-    return h_flex().id("tabs").px(8).h(32).gap(2).items_center().border_b(1).border_color(t.border).flex_none()
+    return h_flex().id("tabs").px(24).h(44).gap(4).items_center().border_b(1).border_color(t.border).flex_none()
       .children(L.TABS.map((k, i) => {
         const on = k === this.tab;
         const label = L.tabLabel(k, this.snap);
-        return div().id(`tab-${k}`).px(8).h(24).flex().items_center().rounded(5).cursor_pointer().text_size(12.5)
-          .text_color(on ? t.foreground : t.muted).when(on, (el) => el.bg(t.selected).font_semibold())
+        return div().id(`tab-${k}`).px(12).h_full().flex().gap(5).items_center().border_b(2).border_color(on ? t.foreground : t.surface ?? t.background).cursor_pointer().text_size(12.5)
+          .text_color(on ? t.foreground : t.muted).when(on, (el) => el.font_semibold())
           .hover((st) => st.bg(on ? t.selected : t.hover))
           .tooltip(k === "tasks" && this.snap?.tasks.length ? `Tasks: ${label.split(" ")[1].replace("/", " of ")} done · ${i + 1}` : `${label} · ${i + 1}`)
           .on_click((_e, cx) => { this.showTab(k); this.handle.focus(); cx.notify(); })
-          .child(narrow ? String(i + 1) : label);
+          .child(narrow ? String(i+1) : label.split(" ")[0])
+          .when(!narrow && label.includes(" "),el => el.child(div().text_color(t.muted).child(label.slice(label.indexOf(" ")+1))));
       }));
   }
 
@@ -1924,30 +1934,22 @@ export default class MaestroPanel extends View {
     }
     const n = L.needsHead(needs, this.stripHeld);
     const key = L.needKey(n);
-    const a = L.needAction(n, this.snap.players, this.snap.tasks);
-    const wait = n.type === "stalled" ? "" : L.needWait(n);
-    const more = needs.length - 1;
-    const hold = (hover, cx) => { this.stripHeld = hover ? key : null; cx.notify(); };
-    const line = h_flex().id("strip").px(10).h(30).gap(6).items_center().flex_none()
-      .bg(t.raised).border_b(1).border_color(n.type === "blocked" ? t.amber : t.border)
-      .on_hover(hold)
-      .child(div().flex_none().text_size(10.5).font_semibold().text_color(t.dim).child(`NEEDS YOU (${needs.length})`))
-      .child(this.needMark(t, n))
-      .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground)
-        .id("strip-title").cursor_pointer().on_click((_e, cx) => { this.handle.focus(); this.doNeed(n, cx); })
-        .child(L.needText(n, Date.now(), this.snap.tasks)))
-      .when(!!wait, (el) => el.child(div().flex_none().text_size(11).text_color(L.waitColor(n, t, t.raised)).child(wait)))
-      .child(this.btn(t, "strip-act", n.options ? "Write a reply r" : `${a.label} ${a.hint}`, (cx) => { this.doNeed(n, cx); }, { solid: !n.options, always: true }))
-      .when(more > 0, (el) => el.child(this.btn(t, "strip-more", this.stripOpen ? "Hide" : `${more} more ▾`, (cx) => {
+    const bg = L.tint(t.surface ?? t.background,t.amber,.09);
+    const more = needs.length-1;
+    const line = h_flex().id("strip").px(24).py(10).gap(12).items_center().flex_none()
+      .bg(bg).border_b(1).border_color(L.tint(bg,t.amber,.35))
+      .on_hover((hover,cx) => { this.stripHeld = hover ? key : null; cx.notify(); })
+      .child(div().flex_none().text_size(11).font_semibold().text_color(L.readable(t.amber,bg,t.foreground)).child(`NEEDS YOU · ${needs.length}`))
+      .child(this.needMark(t,n))
+      .child(div().id("strip-title").flex_1().min_w(0).truncate().text_size(13).text_color(t.foreground)
+        .cursor_pointer().on_click((_e,cx) => { this.handle.focus(); this.doNeed(n,cx); })
+        .child(L.needText(n,Date.now(),this.snap.tasks)))
+      .when(!!L.needWait(n),el => el.child(div().text_size(12).text_color(L.waitColor(n,t,bg)).child(L.needWait(n))))
+      .when(more > 0,el => el.child(this.btn(t,"strip-more",this.stripOpen ? "Hide" : `${more} more ▾`,cx => {
         this.stripOpen = !this.stripOpen; cx.notify();
-      }, { always: true })));
-    if (L.canSnooze(n) && !(this.stripOpen && more)) line.child(this.snoozeButton(t,n,"strip"));
-    if (n.type === "stalled") line.child(this.giveButton(t,n,"strip"));
-    if (this.tab === "overview") line.child(this.btn(t, "focus-all", `Focus on all ${needs.length} ▸`, cx => this.openFocus(cx), { always: true }));
-    if (this.stripOpen && more) return v_flex().flex_none().child(line).child(this.needsView(t, true));
-    if (this.snoozeOpen(n)) return v_flex().flex_none().child(line).child(this.snoozeTimes(t,n));
-    if (n.type === "stalled" && this.giveFor === n.task) return v_flex().flex_none().child(line).child(this.stalledChoices(t,n));
-    return n.options ? v_flex().flex_none().gap(3).child(line).child(this.options(t,n,"strip").id("strip-options").on_hover(hold).px(10)) : line;
+      },{always:true,h:30}).rounded(7)))
+      .child(this.btn(t,"focus-all",`Focus on all ${needs.length} ▸`,cx => this.openFocus(cx),{always:true,solid:true,h:30}).rounded(7));
+    return this.stripOpen ? v_flex().flex_none().child(line).child(this.needsView(t,true)) : line;
   }
 
   needMark(t, n) {
@@ -1968,7 +1970,7 @@ export default class MaestroPanel extends View {
   }
 
   miniStage(t, seats, edges) {
-    const z = herdr.settings?.()?.zoom ?? 1;
+    const z = 1;
     const kids = [];
     for (const e of edges) {
       const a = seats[e.from], b = seats[e.to];
@@ -1988,7 +1990,7 @@ export default class MaestroPanel extends View {
           const angle = Math.PI * 2 * share * i / 48;
           ring = ring.line_to((x+18*Math.sin(angle))*z, (y-18*Math.cos(angle))*z);
         }
-        kids.push(window.paint_path(ring.build(), t.done).absolute().top(0).left(0).size_full());
+        kids.push(window.paint_path(ring.build(), t.ansi2).absolute().top(0).left(0).size_full());
       }
       kids.push(div().absolute().top(y + 24).left(x - 37).w(74).flex().justify_center()
         .child(div().truncate().bg(t.background).text_size(11).text_color(t.foreground)
@@ -2026,9 +2028,9 @@ export default class MaestroPanel extends View {
   overviewView(t, narrow) {
     const s = this.snap;
     const {seats, edges, counts, stale} = L.overview(s, this.miniWidth ?? 400);
-    const card = (title, link, tab) => v_flex().flex_none().gap(8).p(12).rounded(9).border(1).border_color(t.border)
+    const card = (title, link, tab) => v_flex().w_full().min_w(0).flex_none().gap(12).px(20).py(18).rounded(12).border(1).border_color(t.border).bg(t.surface ?? t.background)
       .child(h_flex().items_center().child(div().flex_1().font_semibold().text_size(14).text_color(t.foreground).child(title))
-        .when(!!link, el => el.child(this.btn(t, "ov-"+tab, link, cx => { this.showTab(tab); cx.notify(); }, {always:true}))));
+        .when(!!link, el => el.child(div().id("ov-"+tab).cursor_pointer().text_size(12).text_color(t.accent).child(link).on_click((_e,cx) => { this.showTab(tab); cx.notify(); }))));
     const ch = L.changesSince(this.seen?.view, s);
     const lines = [];
     if (ch) {
@@ -2043,12 +2045,17 @@ export default class MaestroPanel extends View {
     }
     const changes = card("While you were away");
     if (ch) {
-      const mine = L.freshToMe(this.posts, this.seen.view.seq, s.me);
-      changes.child(h_flex().gap(12).flex_wrap().children([
-        `${ch.done.length} task${ch.done.length === 1 ? "" : "s"} done`, `${ch.cues} cue${ch.cues === 1 ? "" : "s"} · ${mine} to you`, `${ch.joined.length} joined`, `${ch.exited.length} exited`,
-      ].map((label,i) => div().font_semibold().text_color(i === 3 && ch.exited.length ? t.ansi1 : t.foreground).child(label))));
+      const mine = L.freshToMe(this.posts,this.seen.view.seq,s.me);
+      const stats = [ch.done.length,ch.cues,ch.joined.length,ch.exited.length];
+      if (stats.some(Boolean)) changes.child(h_flex().gap(12).children(stats.map((count,i) => {
+        const bg = i === 3 && count ? L.tint(t.surface ?? t.background,t.ansi1,.08) : t.raised;
+        const ink = L.readable(i === 3 && count ? t.ansi1 : t.muted,bg,t.foreground);
+        return v_flex().flex_1().min_w(0).px(12).py(10).rounded(8).gap(3).bg(bg)
+          .child(div().text_size(20).font_semibold().text_color(i === 3 && count ? ink : t.foreground).child(String(count)))
+          .child(div().text_size(12).text_color(ink).child(["tasks done",`cues, ${mine} to you`,"players joined","players exited"][i]));
+      })));
     }
-    if (!lines.length) changes.child(div().text_color(t.dim).child(ch ? "Nothing changed." : "Changes appear after your first visit."));
+    if (!lines.length) changes.child(div().text_color(t.muted).child(ch ? "Nothing changed." : "Changes appear after your first visit."));
     lines.forEach(([sym, text, go, name], i) => {
       const row = h_flex().id(`chg-${i}`).gap(6).h(26).items_center()
         .when(!!go, el => el.cursor_pointer().hover(st => st.bg(t.hover)).on_click((_e, cx) => { go(); cx.notify(); }))
@@ -2065,23 +2072,34 @@ export default class MaestroPanel extends View {
     });
     const stalled = L.stalledTasks(s).length;
     const goal = card("Goal").child(div().text_color(t.foreground).child(s.ensemble.goal || "No goal written."))
-      .child(this.bar(t, counts.map((count,i) => ({count, color:["done","working","idle"][i]}))))
-      .child(div().text_color(t.muted).child(`${counts[0]} done · ${counts[1]} in progress · ${counts[2]} open`))
-      .when(!s.ensemble.activity_tracking, el => el.child(div().text_color(t.foreground)
-        .child("Stall detection needs a current courier. Run baton status for the start command.")))
-      .when(stalled > 0, el => el.child(div().text_color(t.foreground).child(`${stalled} stalled`)))
-      .when(stale > 0, el => el.child(div().text_color(t.ansi1).child(`${stale} claimed ${stale === 1 ? "task has nobody on it" : "tasks have nobody on them"}`)));
-    const cues = card("Latest cues", `All ${s.last_seq} →`, "cues").children(this.posts.slice(-3).map(p => this.postRow(t,p)));
-    const ensemble = card("Ensemble", "Stage →", "stage").child(this.miniStage(t, seats, edges));
+      .child(this.bar({...t,done:t.ansi2,working:t.amber},counts.map((count,i) => ({count,color:["done","working","idle"][i]}))).h(10).gap(2).rounded(5))
+      .child(h_flex().gap(16).items_center().flex_wrap()
+        .children(counts.map((count,i) => h_flex().gap(4)
+          .child(div().font_semibold().text_color(L.readable([t.ansi2,t.amber,t.muted][i],t.surface ?? t.background,t.foreground)).child(String(count)))
+          .child(div().text_color(t.muted).child(["done","in progress","open"][i]))))
+        .child(div().flex_1())
+        .when(stale > 0,el => el.child(div().text_size(12).text_color(L.readable(t.amber,t.surface ?? t.background,t.foreground))
+          .child(`${stale} claimed ${stale === 1 ? "task has nobody on it" : "tasks have nobody on them"}`)))
+        .when(stalled > 0,el => el.child(div().text_color(L.readable(t.amber,t.surface ?? t.background,t.foreground)).child(`${stalled} stalled`))))
+      .when(!s.ensemble.activity_tracking,el => el.child(div().text_size(12).text_color(t.muted)
+        .child("Stall detection needs a current courier. Run baton status for the start command.")));
+    const cues = card("Latest cues",`All ${s.last_seq} →`,"cues").children(this.posts.slice(-3).reverse().map(p =>
+      h_flex().id(`latest-${p.seq}`).gap(12).h(22).items_center().text_size(12.5).cursor_pointer()
+        .on_click((_e,cx) => { this.showTab("cues"); this.select({kind:"post",key:p.seq}); this.handle.focus(); cx.notify(); })
+        .child(div().w(44).flex_none().text_color(t.muted).child(L.clock(p.at)))
+        .child(div().w(150).flex_none().truncate().child(`${p.from} → ${L.recipients(p,s.me)}`))
+        .child(div().flex_1().min_w(0).truncate().child(L.stripMentions(p.text)))));
+    const ensemble = card("Ensemble","Stage →","stage").child(this.miniStage(t,seats,edges))
+      .child(div().text_size(12).text_color(t.muted).child("Ring = share of assigned tasks done. Dashed amber = waiting on you. Dashed grey = exited."));
     if (s.leases.length) this.ticking = true;
-    const leases = card("Leases").children(s.leases.map(l => h_flex().items_center().gap(8)
+    const leases = card("Leases","Leases →","leases").children(s.leases.map(l => h_flex().items_center().gap(8)
       .child(div().flex_1().truncate().font_family("JetBrains Mono").child(l.glob))
       .child(div().text_color(t.muted).child(l.player)).child(this.leaseMeter(t,l))))
       .when(!s.leases.length, el => el.child(div().text_color(t.dim).child("No file locks.")));
-    const column = id => v_flex().id(id).flex_1().min_w(0).min_h(0).overflow_y_scrollbar().p(10).gap(10).text_size(12.5).text_color(t.foreground);
-    if (narrow) return column("overview").children([changes, goal, cues, ensemble, leases]);
-    return h_flex().flex_1().min_h(0)
-      .child(column("ov-left").children([changes, goal, cues]))
+    const column = id => v_flex().id(id).flex_1().min_w(0).min_h(0).overflow_y_scrollbar().gap(20).text_size(12.5).text_color(t.foreground);
+    if (narrow) return column("overview").px(24).py(20).bg(t.canvas).children([changes, goal, cues, ensemble, leases]);
+    return h_flex().flex_1().min_h(0).px(24).pt(20).pb(28).gap(20).bg(t.canvas)
+      .child(v_flex().w("60%").flex_none().min_w(0).h_full().child(column("ov-left").w_full().children([changes, goal, cues])))
       .child(column("ov-right").children([ensemble, leases]));
   }
 
@@ -2473,7 +2491,7 @@ export default class MaestroPanel extends View {
     return v_flex().w(110).flex_none().gap(3)
       .child(div().text_size(12).text_color(t.muted).child(`${L.leaseLeft(lease.expires)} left`))
       .when(share !== null, el => el.child(div().h(4).w_full().rounded(2).bg(t.border)
-        .child(div().h_full().rounded(2).bg(t.accent).w(`${share * 100}%`))));
+        .child(div().h_full().rounded(2).bg(t.amber).w(`${share * 100}%`))));
   }
 
   leasesView(t) {

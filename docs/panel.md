@@ -310,3 +310,11 @@ Sidebar cues omit sequence numbers, keep option labels at body size, and fold
 consecutive notices into one dim expandable line. The new-cue pill floats above
 the list's lower edge while the reader stays scrolled up. The composer places
 its removable recipient chip inside the field and uses a filled Send button.
+
+Overview uses underline tabs and a single amber Needs you strip. Options,
+inline replies and snooze stay in the expanded card list and Focus. Four tiles
+show tasks done, cues, joined players and exits since the last visit; exits use
+a red theme tint. Goal segments are green, amber and grey, with abandoned
+claims and stalled counts beside the totals. Latest cues shows three compact
+single-line rows; each opens that cue in Cues. The Ensemble legend explains
+completion rings and dashed waiting/exited seats.
