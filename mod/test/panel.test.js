@@ -268,6 +268,7 @@ test("inline reply submits its own post even after selection moved", () => {
   const p = panel("post","working");
   const n = {seq:10,from:"pm"};
   const input = {value:()=>"ship it",set_value:value=>{input.cleared=value;}};
+  p.replyFields = new Map([[n.seq,input]]);
   p.replyTo = {seq:11,from:"docs"};
   p.act = (commands,context,done) => { p.commands=commands; done(); };
   p.handle = {focus(){}};
@@ -275,4 +276,56 @@ test("inline reply submits its own post even after selection moved", () => {
   assert.deepEqual(p.commands,[["cue","--ensemble","abc","--","@pm ship it"]]);
   assert.equal(input.cleared,"");
   assert.equal(p.replyTo.seq,11);
+});
+
+test("a resolved inline reply releases its input and clears the keyboard alias", () => {
+  const p = panel("post","working");
+  const state = {release(){this.released=true;}};
+  p.postsEnsemble = "abc";
+  p.replyFields = new Map([[4,state]]);
+  p.replyIn = state;
+  p.replyTo = {seq:4};
+  p.remember = p.announce = () => {};
+  p.apply({ensemble:{id:"abc"},ensembles:[{id:"abc"}],posts:[],needs_you:[]});
+  assert.equal(state.released,true);
+  assert.equal(p.replyFields.size,0);
+  assert.equal(p.replyIn,null);
+  assert.equal(p.replyTo,null);
+});
+
+test("reply completion follows the question across snapshot object changes", () => {
+  const p = panel("post","working"), n = {seq:4,from:"pm"};
+  const state = {value:()=>"ship it",set_value(){}};
+  p.replyFields = new Map([[n.seq,state]]);
+  p.replyTo = {...n};
+  p.sel = {kind:"need",key:"post:4"};
+  let focused = false;
+  p.handle = {focus(){focused=true;}};
+  p.act = (_,context,done) => done();
+  p.sendReply(cx,n,state);
+  assert.equal(focused,true);
+  assert.equal(p.sel,null);
+});
+
+test("an asynchronous reply never touches an input released by refresh", () => {
+  const p = panel("post","working"), n = {seq:4,from:"pm"};
+  const state = {value:()=>"ship it",set_value(){throw Error("released input");}};
+  p.replyFields = new Map([[n.seq,state]]);
+  let complete;
+  p.act = (_,context,done) => {complete=done;};
+  p.sendReply(cx,n,state);
+  p.replyFields.delete(n.seq);
+  assert.doesNotThrow(()=>complete());
+});
+
+test("reply completion cannot clear a draft after an ensemble switch", () => {
+  const p = panel("post","working"), n = {seq:4,from:"pm"};
+  let cleared = false, complete;
+  const state = {value:()=>"ship it",set_value(){cleared=true;}};
+  p.replyFields = new Map([[n.seq,state]]);
+  p.act = (_,context,done) => {complete=done;};
+  p.sendReply(cx,n,state);
+  p.snap.ensemble.id = "other";
+  complete();
+  assert.equal(cleared,false);
 });

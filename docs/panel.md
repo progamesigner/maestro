@@ -324,3 +324,9 @@ and a 270 px action column. Actions are 42 px high with separate key hints and
 one filled primary action. Task, last cue and queued details align in rows.
 The completion view confirms that nothing needs attention, then returns to the
 previous view after the existing 3-second delay; later needs do not reopen it.
+
+Header menus, card menus, snooze choices, task handoffs and the ensemble
+switcher share the theme's popover surface, 8 px corners and 32 px rows. Each
+row has an icon slot, label and right-aligned key hint. Dividers separate
+groups; destructive actions appear last in red. Header menus float over the
+view. A press outside a menu closes it.
