@@ -1,19 +1,16 @@
-name: CI
+name: Checks
 
 on:
-  workflow_call:
+  pull_request:
   push:
     branches:
-    - '**'
-    tags-ignore:
-    - 'v*'
-  pull_request:
+    - main
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: checks-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -51,4 +48,4 @@ jobs:
         for f in mod/bin/baton-*; do
           go version -m "$f" | grep -q 'CGO_ENABLED=0' || { echo "$f is not static"; exit 1; }
         done
-        ./mod/bin/baton-linux-amd64 version
+        test "$(./mod/bin/baton-linux-amd64 version)" = "baton v$(cat VERSION) linux/amd64"

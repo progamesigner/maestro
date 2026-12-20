@@ -1,5 +1,5 @@
 # Builds static baton binaries into mod/bin for every platform the mod ships.
-VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+VERSION := v$(shell cat VERSION)
 LDFLAGS := -s -w -X github.com/progamesigner/maestro/internal/cli.Version=$(VERSION)
 PLATFORMS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
 HOST := $(shell go env GOOS)-$(shell go env GOARCH)

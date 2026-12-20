@@ -3,7 +3,7 @@
 `baton` uses only the Go standard library and builds as a static binary for Linux and macOS:
 
 ```sh
-CGO_ENABLED=0 go build ./cmd/baton
+make dist       # four static binaries, stamped from VERSION
 make test       # go vet, go test -race, and the panel's node tests
 ```
 
@@ -38,3 +38,23 @@ The suite builds `baton` and a stand-in agent (`e2e/fakeagent`) once. Each test 
 The stand-in reports the OSC 7501 status written in its control file, such as `idle` or `blocked kind=permission msg=run npm test`. It works for a short turn on each input and echoes each line it gets as `> line`. `baton add --spawn` starts it under the names claude, codex, agy and pi: the test's login profile puts those names first on the core's PATH, so a real agent never starts.
 
 To add a case, start from `ensemble(t)` in `e2e/baton_test.go`, or use the helpers in `e2e/harness_test.go`: `Start`, `Agent`, `Spawn` and `Set` for agents and their status; `Do`, `Try` and `Go` (in the background) for baton; `WaitScreen`, `WaitStatus` and `WaitState` to wait without sleeping; `Get` and `API` to ask the core directly; and `Repo` and `Git` for a repository. `TestCoreMatchesFake` checks the real core against what the in-memory fake assumes.
+
+## Releases
+
+Root `VERSION` is the product version: one SemVer line without a `v` prefix.
+`make dist`, `make install`, `make link` and `make package` stamp the CLI with
+`v$(cat VERSION)`. Packaging produces `dist/maestro-v<VERSION>.tar.gz` and
+`dist/SHA256SUMS`.
+
+`checks.yaml` runs formatting, vet, race tests, panel tests and all four static
+builds on pull requests and pushes to `main`.
+To release, update `VERSION` through a pull request, wait for successful main
+checks, then push a matching `v<VERSION>` tag on that exact commit. The release
+workflow verifies the tag and uses the Actions API to require successful
+`checks.yaml` results from a `main` push at the same SHA. Tag pushes build and
+verify the four binaries without repeating the full test suite.
+
+The workflow uploads assets to a draft before publishing automatically.
+Rerunning it resumes a draft; an already published release must have identical
+archive and checksum assets. A moved tag, mismatched version or missing main
+checks fails the release. There is no manual deployment trigger.
