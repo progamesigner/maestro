@@ -1,0 +1,82 @@
+name: Release
+
+on:
+  push:
+    tags:
+    - v*
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  verify:
+    if: ${{ !github.event.deleted }}
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - name: Validate version and tag
+      run: |
+        test "$(wc -l < VERSION)" -eq 1
+        grep -Ex '[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.-]+)?' VERSION
+        version=$(cat VERSION)
+        test "$GITHUB_REF_NAME" = "v$version"
+    - name: Require successful main checks for this commit
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        endpoint="repos/$GITHUB_REPOSITORY/actions/workflows/checks.yaml/runs"
+        gh api "$endpoint?branch=main&event=push&head_sha=$GITHUB_SHA&status=success" --jq '.total_count > 0' | grep -qx true
+
+  release:
+    needs: verify
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+    - name: Build and package
+      run: make package
+    - name: Verify binary stamp and static builds
+      run: |
+        for f in mod/bin/baton-*; do
+          go version -m "$f" | grep -q 'CGO_ENABLED=0'
+        done
+        test "$(./mod/bin/baton-linux-amd64 version)" = "baton $GITHUB_REF_NAME linux/amd64"
+    - name: Publish release
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PRERELEASE: ${{ contains(github.ref_name, '-') }}
+      run: |
+        tag=$GITHUB_REF_NAME
+        test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)" = "$GITHUB_SHA"
+        archive="maestro-$tag.tar.gz"
+        if gh release view "$tag" > /dev/null; then
+          if [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" = false ]; then
+            mkdir existing
+            gh release download "$tag" --dir existing --pattern "$archive" --pattern SHA256SUMS
+            cmp "dist/$archive" "existing/$archive"
+            cmp dist/SHA256SUMS existing/SHA256SUMS
+            exit 0
+          fi
+        else
+          gh release create "$tag" --verify-tag --draft --title "Maestro $tag" --generate-notes --prerelease="$PRERELEASE"
+        fi
+        gh release upload "$tag" "dist/$archive" dist/SHA256SUMS --clobber
+        gh release edit "$tag" --tag "$tag" --verify-tag --draft=false --prerelease="$PRERELEASE"
