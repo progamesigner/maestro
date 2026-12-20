@@ -12,19 +12,6 @@ test("every status has a symbol and a word, and unknown ones fall back", () => {
     error: "✕ error", gone: "⌀ exited", starting: "◌ starting", "": "? no status" });
 });
 
-test("a player's line says what it is doing in the ensemble's words", () => {
-  const now = Date.parse("2026-12-13T11:00:00Z");
-  assert.equal(L.playerLine({ status: "working", msg: "" }, null, now), "playing");
-  assert.equal(L.playerLine({ status: "working", msg: "running tests" }, null, now), "running tests");
-  assert.equal(L.playerLine({ status: "blocked" }, null, now), "needs you");
-  assert.equal(L.playerLine({ status: "done", msg: "" }, null, now), "resting");
-  assert.equal(L.playerLine({ status: "done", msg: "cart ready" }, null, now), "resting: cart ready");
-  assert.equal(L.playerLine({ status: "gone" }, null, now), "exited");
-  assert.equal(L.playerLine({ status: "starting", starting_ms: now - 30_000 }, null, now), "starting 30s");
-  assert.equal(L.playerLine({ status: "starting", starting_ms: now - 150_000 }, null, now), "taking longer than expected (2m)");
-  assert.equal(L.playerLine({ status: "", terminal: "" }, null, now), "no terminal");
-});
-
 test("a frozen list keeps rows in place, leaves a gap and appends new ones", () => {
   const key = (x) => x.k;
   const before = L.stabilize(null, [{ k: "a" }, { k: "b" }, { k: "c" }], key, false).map((r) => r.key);
@@ -200,16 +187,6 @@ test("baton peek runs only for a drawn inspector, with the window visible, every
   assert.equal(L.shouldPeek({ want: "qa", visible: true, peeked: { name: "qa", at: now - 1000 }, now }), false);
   assert.equal(L.shouldPeek({ want: "qa", visible: true, peeked: { name: "qa", at: now - 3000 }, now }), true);
   assert.equal(L.shouldPeek({ want: "qa", visible: undefined, peeked: { name: "pm", at: now }, now }), true, "no window info: run");
-});
-
-test("waits read since_ms, and idle falls back to its RFC 3339 since", () => {
-  const now = Date.parse("2026-12-13T11:00:00Z");
-  const ms = (iso) => Date.parse(iso);
-  assert.equal(L.needWait({ type: "blocked", player: "qa", since_ms: ms("2026-12-13T10:48:00Z") }, now), "waiting 12m");
-  assert.equal(L.needWait({ type: "error", player: "ops", since_ms: 0 }, now), "", "0 means unknown");
-  assert.equal(L.needSince({ type: "idle", player: "d", since: "2026-12-13T10:46:00Z", since_ms: 0 }), ms("2026-12-13T10:46:00Z"));
-  assert.match(L.needText({ type: "idle", player: "d", since_ms: ms("2026-12-13T10:46:00Z") }, now), /resting for 14m/);
-  assert.equal(L.playerLine({ name: "d", status: "idle" }, L.needSince({ since_ms: ms("2026-12-13T10:30:00Z") }), now), "resting 30m");
 });
 
 test("via is shown as 'via t7' only when baton sent one", () => {
@@ -405,12 +382,10 @@ test("a blocked player needs you, in the status's own words", () => {
   assert.equal(L.needText({ type: "blocked", player: "qa", kind: "permission", msg: "run npm test" }), "qa wants permission: run npm test");
 });
 
-test("the full view's tabs carry their counts and number keys", () => {
-  const snap = { players: [{}, {}, {}], last_seq: 12, tasks: [{ state: "done" }, { state: "open" }, { state: "claimed" }], leases: [{}] };
-  assert.deepEqual(L.TABS.map((k) => L.tabLabel(k, snap)), ["Overview", "Cues 12", "Players 3", "Tasks 1/3", "Leases 1", "Stage"]);
-  assert.equal(L.tabLabel("cues", null), "Cues");
-  assert.equal(L.tabForKey("3"), "players");
-  assert.equal(L.tabForKey("7"), null);
+test("the full view has three tabs on keys 1 to 3", () => {
+  assert.deepEqual(L.TABS.map((k) => L.tabLabel(k)), ["Stage", "Cues", "Tasks"]);
+  assert.equal(L.tabForKey("3"), "tasks");
+  assert.equal(L.tabForKey("4"), null);
 });
 
 test("the strip shows the oldest item of the most urgent kind", () => {
@@ -425,42 +400,6 @@ test("the strip shows the oldest item of the most urgent kind", () => {
   assert.equal(L.needsHead(needs, "post:9").player, "b", "a resolved held item lets go");
   assert.equal(L.needsHead([]), null);
   assert.equal(L.needsHead([{ type: "error", player: "x", since_ms: 0 }]).player, "x");
-});
-
-test("a view remembers cues, tasks, leases and players to compare with the next visit", () => {
-  const snap = {
-    last_seq: 6,
-    tasks: [{ id: 1, state: "claimed", title: "Cart" }, { id: 2, state: "open", title: "Docs" }],
-    leases: [{ glob: "src/**", player: "eng" }],
-    players: [{ name: "eng", status: "working" }, { name: "qa", status: "idle" }],
-  };
-  const seen = L.viewOf(snap);
-  assert.deepEqual(seen, { stalled:{}, seq: 6, tasks: { 1: "claimed", 2: "open" }, leases: ["eng src/**"], players: { eng: "working", qa: "idle" } });
-  const now = {
-    last_seq: 9,
-    tasks: [{ id: 1, state: "done", title: "Cart" }, { id: 2, state: "open", title: "Docs" }, { id: 3, state: "done", title: "New" }],
-    leases: [{ glob: "docs/**", player: "qa" }],
-    players: [{ name: "eng", status: "gone" }, { name: "qa", status: "idle" }, { name: "rev", status: "starting" }],
-  };
-  assert.deepEqual(L.changesSince(seen, now), {
-    cues: 3,
-    stalled: [],
-    done: ["#1 Cart", "#3 New"],
-    held: ["qa holds docs/**"],
-    freed: ["eng let go of src/**"],
-    exited: ["eng"],
-    joined: ["rev"],
-    left: [],
-  });
-  assert.equal(L.changesSince(null, now), null, "a first visit has nothing to compare");
-  assert.equal(L.changesSince(L.viewOf(now), now).cues, 0);
-  assert.equal(L.changeCount(L.changesSince(seen, now)), 9);
-  assert.deepEqual(L.changesSince({ seq: 9, tasks: {}, leases: [], players: { old: "idle" } }, { ...now, players: [] }).left, ["old"]);
-});
-
-test("each machine and ensemble keeps its own last view", () => {
-  assert.equal(L.viewKey(null, "abc"), "maestro.view@/abc");
-  assert.equal(L.viewKey("vps", "abc"), "maestro.view@vps/abc");
 });
 
 test("the full view is shown only when its tab is the shown tab of the shown space", () => {
@@ -524,18 +463,6 @@ test("a baton too old for the panel's flags is named as such", () => {
   assert.equal(L.explainFailure({ code: 1, stderr: "flag provided but not defined: -bogus" }).text, "flag provided but not defined: -bogus");
 });
 
-test("a player card names its role, task, leases and queued cues", () => {
-  const snap = {
-    tasks: [{ id: 1, title: "Cart reducer", state: "claimed", owner: "api" }],
-    leases: [{ player: "api", glob: "src/cart/**" }, { player: "qa", glob: "test/**" }, { player: "api", glob: "docs/**" }],
-  };
-  assert.deepEqual(L.cardFacts({ name: "api", role: "backend", agent: "claude", task: 1, undelivered: 3 }, snap),
-    { sub: "backend · claude", task: "#1 Cart reducer", leases: "src/cart/**, docs/**", queued: "3 cues queued" });
-  assert.deepEqual(L.cardFacts({ name: "pm", agent: "pi", undelivered: 1 }, snap),
-    { sub: "pi", task: null, leases: null, queued: "1 cue queued" });
-  assert.equal(L.cardFacts({ name: "x", agent: "pi", task: 9 }, snap).task, "#9", "a task the snapshot lacks still shows its number");
-});
-
 test("the remove confirmation says what happens to leases, terminal and worktree", () => {
   const live = L.removeNote({ name: "api", mode: "shared", status: "working", terminal: "t1" });
   assert.match(live, /^Remove api from the ensemble\? Its leases are freed\./);
@@ -594,22 +521,26 @@ test("a lease counts down to its end", () => {
 });
 
 test("stage seats stay inside the stage, apart, with the conductor before the players and you in front", () => {
-  const { w: SW, h: SH } = L.SEAT;
   for (const n of [0, 1, 2, 5, 7, 8, 12, 20]) {
     const players = Array.from({ length: n }, (_, i) => `p${i}`);
     const at = L.seatLayout(["conductor", ...players], "conductor", 1100, 620);
     const seats = Object.entries(at);
     assert.equal(seats.length, n + 2, `${n}: every player, the conductor and you`);
     for (const [name, p] of seats) {
+      const { w: SW, h: SH } = L.boxOf(p);
       assert.ok(p.x >= SW / 2 && p.x <= 1100 - SW / 2 && p.y >= SH / 2 && p.y <= 620 - SH / 2, `${n}: ${name} inside`);
+      assert.equal(p.shape, at.you.shape, `${n}: ${name} matches the others`);
     }
     for (let i = 0; i < seats.length; i++) for (let j = i + 1; j < seats.length; j++) {
       const [a, b] = [seats[i][1], seats[j][1]];
-      assert.ok(Math.abs(a.x - b.x) >= SW || Math.abs(a.y - b.y) >= SH, `${n}: ${seats[i][0]} and ${seats[j][0]} overlap`);
+      assert.ok(Math.abs(a.x - b.x) >= L.boxOf(a).w || Math.abs(a.y - b.y) >= L.boxOf(a).h, `${n}: ${seats[i][0]} and ${seats[j][0]} overlap`);
     }
     assert.ok(at.you.y > at.conductor.y, `${n}: you sit in front of the conductor`);
     for (const p of players) assert.ok(at[p].y < at.conductor.y, `${n}: ${p} sits behind the conductor`);
     assert.equal(L.seatShape(n), n >= 8 ? "grid" : "arc");
+    // Circles while the arc has room for them; chips in rows once it does not.
+    if (n <= 5) assert.equal(at.you.shape, "circle", `${n}: circles`);
+    if (n >= 8) assert.equal(at.you.shape, "chip", `${n}: chips`);
   }
 });
 
@@ -617,7 +548,7 @@ test("a narrow stage still keeps seats apart", () => {
   const at = L.seatLayout(["conductor", "a", "b", "c", "d", "e", "f"], "conductor", 520, 420);
   const seats = Object.values(at);
   for (let i = 0; i < seats.length; i++) for (let j = i + 1; j < seats.length; j++) {
-    assert.ok(Math.abs(seats[i].x - seats[j].x) >= L.SEAT.w || Math.abs(seats[i].y - seats[j].y) >= L.SEAT.h);
+    assert.ok(Math.abs(seats[i].x - seats[j].x) >= L.boxOf(seats[i]).w || Math.abs(seats[i].y - seats[j].y) >= L.boxOf(seats[i]).h);
   }
 });
 
@@ -674,10 +605,10 @@ test("an edge bends around the seats between its ends and leaves each seat at it
   });
   for (let i = 0; i <= 40; i++) {
     const p = point(i / 40);
-    for (const o of others) assert.ok(Math.abs(p.x - o.x) > L.SEAT.w / 2 || Math.abs(p.y - o.y) > L.SEAT.h / 2, `crosses a seat at ${i}`);
+    for (const o of others) assert.ok(Math.hypot(p.x - o.x, p.y - o.y) > o.r + 8, `crosses a seat at ${i}`);
   }
   for (const [end, seat] of [[{ x: c.sx, y: c.sy }, at.engineer], [{ x: c.ex, y: c.ey }, at.you]]) {
-    assert.ok(Math.abs(end.x - seat.x) >= L.SEAT.w / 2 || Math.abs(end.y - seat.y) >= L.SEAT.h / 2, "ends outside the seat");
+    assert.ok(Math.hypot(end.x - seat.x, end.y - seat.y) >= seat.r + 8, "ends outside the seat's ring");
   }
   const back = L.edgeCurve(at.you, at.engineer, others);
   assert.ok((c.cx - (c.sx + c.ex) / 2) * (back.cx - (back.sx + back.ex) / 2) <= 0 || c.cx !== back.cx, "the two directions bend apart");
@@ -720,14 +651,6 @@ test("the stage knows who joined and who left since it last looked, and nothing 
   assert.deepEqual(L.rosterChange(["pm"], ["pm"]), { joined: [], left: [] });
 });
 
-test("a count pops when it changes, not when it first shows or stays the same", () => {
-  const prev = new Map([["e:pm>api", 2], ["q:api", 4], ["e:qa>pm", 1]]);
-  const next = new Map([["e:pm>api", 3], ["q:api", 4], ["e:api>pm", 1], ["q:qa", 2]]);
-  assert.deepEqual(L.countChanges(prev, next), ["e:pm>api"]);
-  assert.deepEqual(L.countChanges(null, next), []);
-  assert.deepEqual(L.countChanges(new Map([["q:api", 4]]), new Map([["q:api", 1]])), ["q:api"], "a count going down pops too");
-});
-
 test("a held stage keeps every drawn seat in place and lets newcomers wait", () => {
   const at = { you: { x: 450, y: 520 }, pm: { x: 450, y: 420 }, api: { x: 200, y: 200 }, qa: { x: 700, y: 200 } };
   const held = L.heldSeats(at, ["pm", "qa", "docs"]);
@@ -746,7 +669,7 @@ test("seats leave the caption row free and fill the grid in even rows", () => {
     for (let n = 1; n <= 20; n++) {
       const players = Array.from({ length: n }, (_, i) => `p${i}`);
       const at = L.seatLayout(["conductor", ...players], "conductor", w, h);
-      for (const p of players) assert.ok(at[p].y - L.SEAT.h / 2 >= 40, `${w}x${h} ${n}: ${p} covers the caption row`);
+      for (const p of players) assert.ok(at[p].y - L.boxOf(at[p]).h / 2 >= 40, `${w}x${h} ${n}: ${p} covers the top row`);
       if (L.seatShape(n) === "grid") {
         const rows = rowsOf(at, players);
         assert.ok(Math.max(...rows) - Math.min(...rows) <= 1, `${w}x${h} ${n}: uneven rows ${rows}`);
@@ -784,12 +707,6 @@ test("an edge stays on the stage, bending the other way or crossing fewest seats
   }
 });
 
-test("lease bars clamp remaining time to the current renewal", () => {
-  const l = { since: "2026-12-13T10:00:00Z", expires: "2026-12-13T11:00:00Z" };
-  const start = Date.parse(l.since);
-  assert.deepEqual([-1, 15, 60, 61].map(m => L.leaseShare(l, start + m * 60000)), [1, .75, 0, 0]);
-});
-
 test("need cards show five clean prompt rows, the assigned task and the wait", () => {
   const n = { type: "idle", player: "qa", since_ms: 1000 };
   assert.equal(L.needWait(n, 181000), "waiting 3m");
@@ -810,55 +727,9 @@ test("prompt rows skip blank lines before taking the five latest", () => {
 
 
 
-test("health accounts for every seat and roster chips have one priority", () => {
-  const players = ["working","starting","blocked","done","idle","","gone","error"].map(status => ({status}));
-  assert.deepEqual(L.health(players).map(g => g.count), [2,1,3,2]);
-  assert.equal(L.health(players)[1].color, "attention");
-  const m = { name: "qa", status: "working", undelivered: 3, task: 4, progress: 34 };
-  const s = { tasks: [{ id: 4, title: "Check" }], leases: [{player:"qa", glob:"src/**"}] };
-  assert.equal(L.rosterDetail(m,s).line, "#4 Check · 34%");
-  assert.equal(L.rosterDetail(m,s).chip, "src/**");
-  assert.equal(L.rosterDetail({...m,status:"gone"},s).chip, "Revive");
-  assert.equal(L.rosterDetail(m,{...s,leases:[]}).chip, "3 queued");
-});
-
-test("only consecutive notices fold and notices never answer a question", () => {
-  const posts = [1,2,3,4,6].map(seq => ({ seq, notice: seq !== 1, to: ["pm"], from:"you", text:"task #3" }));
-  posts[0] = {seq:1,from:"pm",to:["you"],text:"@you ship?"};
-  assert.deepEqual(L.cueFilter(posts,"unanswered","you"), [posts[0]]);
-  const groups = L.noticeGroups(posts);
-  assert.deepEqual(groups.map(g => g.length), [1,3,1]);
-  assert.deepEqual(groups.flat(), posts);
-});
-
 test("only a complete first recipient becomes a removable composer chip", () => {
   assert.deepEqual(L.splitRecipient("@qa @ops test"), ["@qa","@ops test"]);
   assert.deepEqual(L.splitRecipient("@q"), ["","@q"]);
-});
-
-test("Overview counts abandoned claims and each seated player's completed share", () => {
-  const snap = {players: [{name:"qa"}, {name:"pm"}, {name:"ops", status:"gone"}], ensemble:{conductor:"pm"},
-    tasks: [["claimed","ops"], ["claimed","left"], ["claimed","you"], ["done","qa"], ["claimed","qa"], ["open"]]
-      .map(([state,owner]) => ({state,owner})), needs_you:[{player:"qa",type:"blocked"}], posts:[]};
-  const {seats, counts, stale} = L.overview(snap, 400);
-  assert.deepEqual(counts, [1,4,1]);
-  assert.equal(stale, 2);
-  assert.equal(seats.qa.share, .5);
-  assert.equal(seats.qa.waiting, true);
-  assert.equal(seats.pm.share, 0);
-  assert.ok(seats.pm.y > seats.qa.y);
-  assert.equal(seats.you, undefined);
-});
-
-test("Overview omits you before capping arrows and counts only fresh incoming cues", () => {
-  const players = Array.from({length:9}, (_,i) => ({name:"p"+i}));
-  const posts = ["you",...players.slice(1).map(m=>m.name),"you"].map((name,i) =>
-    ({seq:i+1, from:"p0", to:[name], at:new Date().toISOString()}));
-  const snap = {players, ensemble:{conductor:"you"}, posts, tasks:[], needs_you:[]};
-  const {edges} = L.overview(snap, 400);
-  assert.equal(edges.length, 6);
-  assert.ok(edges.every(e => e.to !== "you"));
-  assert.equal(L.freshToMe(posts, 1, "you"), 1);
 });
 
 test("Focus keeps the item through insertions and advances in queue order", () => {
@@ -886,18 +757,6 @@ test("Focus finds the last related cue, attachment, two oldest tasks and possibl
   assert.equal(L.focusDetails({type:"error",player:"qa"},tasks,posts).task.id,4);
 });
 
-test("Mini stage routes a cue clear of the label below a seat", () => {
-  const a = {x:300,y:163}, b = {x:38,y:100}, qa = {x:125,y:63};
-  const {qx,qy} = L.miniCurve(a,b,[qa]);
-  for (let i=0; i<=100; i++) {
-    const u=i/100, at = (x,c,y) => x*(1-u)**2 + 2*c*u*(1-u) + y*u*u;
-    assert.ok(Math.abs(at(a.x,qx,b.x)-qa.x)>37 || Math.abs(at(a.y,qy,b.y)-qa.y-32)>9);
-  }
-  assert.equal(L.needColor({type:"blocked"}), "attention");
-  assert.equal(L.needColor({type:"error"}), "ansi1");
-  assert.equal(L.giveLabel(2), "Give #2 to");
-});
-
 test("blocked wait text has at least 4.5:1 contrast on white and black", () => {
   for (const background of ["#ffffff", "#000000"]) {
     const color = L.waitColor({type:"blocked"}, {background, attention:"#e99b14"});
@@ -918,22 +777,9 @@ test("Give excludes the current owner, exited, terminal-less and starting player
   assert.deepEqual(L.giveCandidates(players, "idle").map(m => m.name), ["working","done","blocked","error"]);
 });
 
-test("a lease without a usable start keeps its countdown but has no share", () => {
+test("a lease countdown shows the time left", () => {
   const expires = "2026-12-15T11:00:00Z", now = Date.parse(expires) - 3000000;
-  for (const since of [undefined, 0, "0001-01-01T00:00:00Z", "invalid", expires, "2026-12-15T12:00:00Z"]) {
-    assert.equal(L.leaseShare({since, expires}, now), null, String(since));
-  }
   assert.match(L.leaseLeft(expires, now), /50m/);
-});
-
-test("only working players show progress, with or without a task", () => {
-  const snap = {tasks:[{id:1,title:"Cart"}], leases:[]};
-  for (const status of Object.keys(L.STATUS)) {
-    for (const task of [0,1]) {
-      const {line} = L.rosterDetail({task,status,progress:40}, snap);
-      assert.equal(line.includes("40%"), status === "working", `${status} task ${task}`);
-    }
-  }
 });
 
 test("Focus holds even the last resolved item until the pointer leaves", () => {
@@ -959,9 +805,7 @@ test("stalled tasks use actual quiet time and go first only while stalled", () =
   assert.equal(L.needKey(n),"stalled:4");
   assert.equal(L.taskColumns(tasks,snap.players,[n])[1].items[0].task.id,4);
   assert.equal(L.focusDetails(n,tasks,[]).task.id,4);
-  const changes = L.changesSince(L.viewOf({...snap,needs_you:[]}),snap);
-  assert.deepEqual(changes.stalled,["#4 Test the cart"]);
-  assert.deepEqual(L.changesSince(L.viewOf(snap),snap).stalled,[]);
+  assert.equal(L.taskList(tasks,snap.players,[n])[0].task.id,4);
 });
 
 test("snooze uses the server key and only offers the three timers for unblocked items", () => {
@@ -982,18 +826,6 @@ test("choice buttons reserve the full hit area plus the card gap", () => {
   assert.equal(L.choiceHeight("focus"),30);
   assert.equal(L.choiceHeight("strip"),28);
   assert.equal(L.choiceHeight("card")+L.CHOICE_GAP,31);
-});
-
-test("legacy views have no baseline for stalled tasks", () => {
-  const snap = {tasks:[{id:1,title:"cart"}],players:[],snoozed:[{type:"stalled",task:1,since_ms:7}]};
-  const seen = L.viewOf(snap);
-  delete seen.stalled;
-  assert.deepEqual(L.changesSince(seen,snap).stalled,[]);
-});
-
-test("compact Tasks keeps open and done slots in place", () => {
-  const tasks = ["open","claimed","done","claimed","claimed"].map((state,id)=>({state,id}));
-  assert.deepEqual(L.compactTasks(tasks,new Set([4])).map(t=>t.id),[0,4,2,1,3]);
 });
 
 test("Unanswered retains other questions by the same sender", () => {
@@ -1024,28 +856,6 @@ test("theme tints keep text readable and waiting time escalates at 10 and 30 min
   }
 });
 
-test("health labels count every need while the segments still count players", () => {
-  const players = [{status:"working"},{status:"blocked"},{status:"idle"},{status:"gone"}];
-  const needs = [{type:"blocked"},{type:"post"},{type:"post"},{type:"error"}];
-  const groups = L.health(players,needs);
-  assert.deepEqual(groups.map(g=>g.count),[1,1,1,1]);
-  assert.equal(groups[1].labelCount,4);
-});
-
-test("health keeps playing and attention on distinct theme tokens", () => {
-  const groups=L.health([{status:"working"},{status:"blocked"}],[{type:"blocked"}]);
-  assert.equal(groups[0].color,"working");
-  assert.equal(groups[1].color,"attention");
-  for (const t of [
-    {background:"#ffffff",foreground:"#1b1b1e",working:"#9a6700",blocked:"#c62a2a"},
-    {background:"#18181b",foreground:"#f4f4f5",working:"#e5b567",blocked:"#e06c75"},
-  ]) {
-    assert.notEqual(t[groups[0].color],t[groups[1].color]);
-    const bg=L.tint(t.background,t.blocked,.09);
-    assert.ok(L.contrast(L.readable(t.blocked,bg,t.foreground),bg)>=4.5);
-  }
-});
-
 test("errors keep their red waiting time before during and after 10–30 minutes", () => {
   for (const t of [
     {background:"#ffffff",foreground:"#1b1b1e",attention:"#9a6700",ansi1:"#c62a2a"},
@@ -1056,17 +866,6 @@ test("errors keep their red waiting time before during and after 10–30 minutes
     assert.equal(color,L.readable(t.ansi1,t.background,t.foreground));
     assert.ok(L.contrast(color,t.background)>=4.5);
   }
-});
-
-test("Overview waiting rings mark replies and permission rather than every need", () => {
-  const s={ensemble:{conductor:"pm"},tasks:[],players:["qa","pm","design","docs","engineer"].map(name=>({name,status:"idle"})),posts:[],needs_you:[
-    {type:"blocked",player:"qa"},{type:"post",from:"pm"},{type:"idle",player:"design"},
-    {type:"error",player:"docs"},{type:"stalled",player:"engineer"},
-  ]};
-  const {seats}=L.overview(s,400);
-  assert.equal(seats.qa.waiting,true);
-  assert.equal(seats.pm.waiting,true);
-  for (const name of ["design","docs","engineer"]) assert.equal(seats[name].waiting,false);
 });
 
 test("actual paper and graphite keep attention orange and overdue errors red", () => {
@@ -1147,5 +946,93 @@ test("attention reuses a palette result and recomputes for each changed token", 
     attentionColor({...tokens,[key]:value});
     attentionColor(tokens);
     assert.equal(probe.mock.callCount(),after,"both palettes remain cached");
+  }
+});
+
+test("full screen hides the shown siblings on the way to the active tab, never inside a stack", () => {
+  const tree = { id: "root", type: "row", children: [
+    { id: "sidebar", type: "block" },
+    { id: "work", type: "column", children: [
+      { id: "tabs", type: "block" },
+      { id: "body", type: "row", children: [
+        { id: "margin", type: "block", hidden: true },
+        { id: "sheet", type: "stack", children: [{ id: "main", type: "block", content: { tab: "active" } }, { id: "chat", type: "block" }] },
+        { id: "maestro", type: "block" },
+      ] },
+      { id: "bottom", type: "block" },
+    ] },
+  ] };
+  assert.deepEqual(L.chromeIds(tree), ["sidebar", "tabs", "bottom", "maestro"]);
+  assert.deepEqual(L.chromeIds({ id: "root", type: "row", children: [{ id: "x", type: "block" }] }), [], "no active tab: nothing to hide");
+});
+
+test("agents get Herdr's program icon, and agy is Antigravity", () => {
+  const programs = [{ key: "codex", icon: "icons/codex.svg", tint: false }, { key: "antigravity", icon: "icons/antigravity.svg", tint: true }];
+  assert.deepEqual(L.agentIcon("codex", programs), { path: "icons/codex.svg", tint: false });
+  assert.deepEqual(L.agentIcon("agy", programs), { path: "icons/antigravity.svg", tint: true });
+  assert.deepEqual(L.agentIcon("claude", null), { path: "icons/claude.svg", tint: true });
+  assert.equal(L.agentIcon("", programs), null);
+});
+
+test("the Tasks list puts work in progress first, stalled or stale on top, then open, then done", () => {
+  const tasks = [{ id: 1, state: "done" }, { id: 2, state: "open" }, { id: 3, state: "claimed", owner: "a" }, { id: 4, state: "claimed", owner: "gone" }];
+  const players = [{ name: "a", status: "working" }, { name: "gone", status: "gone" }];
+  assert.deepEqual(L.taskList(tasks, players).map((r) => r.task.id), [4, 3, 2, 1]);
+});
+
+test("long seat names keep their start and their end", () => {
+  assert.equal(L.middle("codex-fw", 18), "codex-fw");
+  assert.equal(L.middle("migration-batch-3-secret-send", 18), "migration…ret-send");
+  assert.equal(L.middle("migration-batch-3-secret-send", 18).length, 18);
+  assert.equal(L.middle("前端審查員與測試負責人", 6), "前端審…責人");
+});
+
+test("notices never answer a question", () => {
+  const posts = [1,2,3,4,6].map(seq => ({ seq, notice: seq !== 1, to: ["pm"], from:"you", text:"task #3" }));
+  posts[0] = {seq:1,from:"pm",to:["you"],text:"@you ship?"};
+  assert.deepEqual(L.cueFilter(posts,"unanswered","you"), [posts[0]]);
+});
+
+test("an edge from a circle seat goes around its own name", () => {
+  const at = L.seatLayout(["conductor", "a", "b"], "conductor", 1500, 850);
+  const c = L.edgeCurve(at.conductor, at.you, [at.a, at.b], { w: 1500, h: 850 });
+  for (let i = 0; i <= 40; i++) {
+    const t = i / 40;
+    const p = { x: (1 - t) ** 2 * c.sx + 2 * (1 - t) * t * c.cx + t * t * c.ex, y: (1 - t) ** 2 * c.sy + 2 * (1 - t) * t * c.cy + t * t * c.ey };
+    const s = at.conductor;
+    const onLabel = Math.abs(p.x - s.x) < s.lw && p.y > s.y + s.r + 8 && p.y < s.y + s.r + 44;
+    assert.ok(!onLabel, `crosses the conductor's label at ${Math.round(p.x)},${Math.round(p.y)}`);
+  }
+});
+
+test("waits read since_ms, and idle falls back to its RFC 3339 since", () => {
+  const now = Date.parse("2026-12-13T11:00:00Z");
+  const ms = (iso) => Date.parse(iso);
+  assert.equal(L.needWait({ type: "blocked", player: "qa", since_ms: ms("2026-12-13T10:48:00Z") }, now), "waiting 12m");
+  assert.equal(L.needWait({ type: "error", player: "ops", since_ms: 0 }, now), "", "0 means unknown");
+  assert.equal(L.needSince({ type: "idle", player: "d", since: "2026-12-13T10:46:00Z", since_ms: 0 }), ms("2026-12-13T10:46:00Z"));
+  assert.match(L.needText({ type: "idle", player: "d", since_ms: ms("2026-12-13T10:46:00Z") }, now), /resting for 14m/);
+});
+
+test("on an arc no edge to you or the conductor crosses a label or another seat", () => {
+  for (const [W, H] of [[1512, 850], [1100, 620], [1440, 900]]) for (let n = 1; n <= 7; n++) {
+    const names = ["conductor", ...Array.from({ length: n }, (_, i) => `p${i}`)];
+    const at = L.seatLayout(names, "conductor", W, H);
+    if (at.p0.shape !== "circle") continue;
+    for (const k of names) at[k].lw2 = 75; // the widest status line
+    for (const from of names.slice(1)) for (const to of ["you", "conductor"]) {
+      const others = Object.entries(at).filter(([k]) => k !== from && k !== to).map(([, p]) => p);
+      const c = L.edgeCurve(at[from], at[to], others, { w: W, h: H });
+      for (let i = 0; i <= 80; i++) {
+        const t = i / 80;
+        const p = { x: (1 - t) ** 2 * c.sx + 2 * (1 - t) * t * c.cx + t * t * c.ex, y: (1 - t) ** 2 * c.sy + 2 * (1 - t) * t * c.cy + t * t * c.ey };
+        for (const [k, s] of Object.entries(at)) {
+          const dy = s.up ? s.y - s.r - p.y : p.y - s.y - s.r;
+          const half = (s.up ? dy >= 22 : dy < 22) ? s.lw : s.lw2;
+          assert.ok(!(dy > 0 && dy < 40 && Math.abs(p.x - s.x) < half), `${W}x${H} n=${n} ${from}->${to} crosses ${k}'s label`);
+          if (k !== from && k !== to) assert.ok(Math.hypot(p.x - s.x, p.y - s.y) >= s.r, `${from}->${to} crosses ${k}`);
+        }
+      }
+    }
   }
 });

@@ -25,31 +25,6 @@ export function statusOf(status) {
   return STATUS[status] ?? STATUS[""];
 }
 
-// The line a roster row shows after the agent name.
-export function playerLine(m, idleSince, now = Date.now()) {
-  const msg = (m.msg ?? "").trim();
-  switch (m.status) {
-    case "working":
-      return msg || "playing";
-    case "blocked":
-      return "needs you";
-    case "idle":
-      return idleSince ? `resting ${ago(idleSince, now)}` : "resting";
-    case "done":
-      return msg ? `resting: ${msg}` : "resting";
-    case "error":
-      return msg || "error";
-    case "gone":
-      return "exited";
-    case "starting": {
-      const t = Number.isFinite(m.starting_ms) ? m.starting_ms : null;
-      if (t === null) return "starting";
-      return now - t > SLOW_START_MS ? `taking longer than expected (${ago(t, now)})` : `starting ${ago(t, now)}`;
-    }
-    default:
-      return m.terminal ? "no status" : "no terminal";
-  }
-}
 
 export function progressText(p) {
   if (p == null || !Number.isFinite(Number(p))) return "";
@@ -562,22 +537,13 @@ export function validateSnapshot(s) {
 
 // ---- full view ----
 
-export const TABS = ["overview", "cues", "players", "tasks", "leases", "stage"];
+export const TABS = ["stage", "cues", "tasks"];
 
-export function tabLabel(key, snap) {
-  const word = key[0].toUpperCase() + key.slice(1);
-  if (!snap) return word;
-  const tasks = snap.tasks ?? [];
-  const n = {
-    cues: snap.last_seq,
-    players: snap.players?.length,
-    tasks: tasks.length ? `${tasks.filter((t) => t.state === "done").length}/${tasks.length}` : null, // done of all
-    leases: snap.leases?.length,
-  }[key];
-  return n ? `${word} ${n}` : word;
+export function tabLabel(key) {
+  return key[0].toUpperCase() + key.slice(1);
 }
 
-// Keys 1 to 6 pick a tab.
+// Keys 1 to 3 pick a tab.
 export function tabForKey(key) {
   return TABS[Number(key) - 1] ?? null;
 }
@@ -593,52 +559,10 @@ export function needsHead(needs, held = null) {
   return first.reduce((a, b) => (at(b) < at(a) ? b : a));
 }
 
-export function viewKey(hub, ensemble) {
-  return `maestro.view@${hub ?? ""}/${ensemble}`;
-}
 
-// What a later visit compares against: two views, not the events between them.
-export function compactTasks(tasks, stalled) {
-  const claimed = tasks.filter(k => k.state === "claimed");
-  claimed.sort((a,b) => Number(stalled.has(b.id)) - Number(stalled.has(a.id)));
-  let i = 0;
-  return tasks.map(k => k.state === "claimed" ? claimed[i++] : k);
-}
 
 export function stalledTasks(snap) {
   return [...snap.needs_you ?? [], ...snap.snoozed ?? []].filter(n => n.type === "stalled");
-}
-
-export function viewOf(snap) {
-  return {
-    seq: snap.last_seq ?? 0,
-    stalled: Object.fromEntries(stalledTasks(snap).map(n => [n.task, n.since_ms])),
-    tasks: Object.fromEntries((snap.tasks ?? []).map((t) => [t.id, t.state])),
-    leases: (snap.leases ?? []).map((l) => `${l.player} ${l.glob}`),
-    players: Object.fromEntries((snap.players ?? []).map((m) => [m.name, m.status])),
-  };
-}
-
-export function changesSince(seen, snap) {
-  if (!seen) return null;
-  const now = viewOf(snap);
-  const lease = (k, verb) => { const i = k.indexOf(" "); return `${k.slice(0, i)} ${verb} ${k.slice(i + 1)}`; };
-  const was = seen.players ?? {};
-  return {
-    stalled: (snap.tasks ?? []).filter(k => seen.stalled && now.stalled[k.id] != null && seen.stalled[k.id] !== now.stalled[k.id])
-      .map(k => `#${k.id} ${k.title}`),
-    cues: Math.max(0, now.seq - (seen.seq ?? 0)),
-    done: (snap.tasks ?? []).filter((t) => t.state === "done" && seen.tasks?.[t.id] !== "done").map((t) => `#${t.id} ${t.title}`),
-    held: now.leases.filter((k) => !(seen.leases ?? []).includes(k)).map((k) => lease(k, "holds")),
-    freed: (seen.leases ?? []).filter((k) => !now.leases.includes(k)).map((k) => lease(k, "let go of")),
-    exited: Object.keys(now.players).filter((n) => now.players[n] === "gone" && n in was && was[n] !== "gone"),
-    joined: Object.keys(now.players).filter((n) => !(n in was)),
-    left: Object.keys(was).filter((n) => !(n in now.players)),
-  };
-}
-
-export function changeCount(c) {
-  return c ? c.cues + c.stalled.length + c.done.length + c.held.length + c.freed.length + c.exited.length + c.joined.length + c.left.length : 0;
 }
 
 // The tab that holds the full view: layout blocks and overlays are not panes, so a pane is a tab.
@@ -689,19 +613,6 @@ export function olderWindow(have) {
   return have < 200 ? 200 : have * 2;
 }
 
-// The lines a Players card shows under the name: role and agent, task, leases, cues waiting for delivery.
-export function cardFacts(m, snap) {
-  const task = m.task ? snap.tasks.find((k) => k.id === m.task) : null;
-  const leases = snap.leases.filter((l) => l.player === m.name).map((l) => l.glob);
-  const n = m.undelivered ?? 0;
-  return {
-    sub: [m.role, m.agent].filter(Boolean).join(" · "),
-    task: m.task ? (task ? `#${task.id} ${task.title}` : `#${m.task}`) : null,
-    leases: leases.length ? leases.join(", ") : null,
-    queued: n > 0 ? `${n} cue${n > 1 ? "s" : ""} queued` : null,
-  };
-}
-
 // What Remove… does, said before it happens. The snapshot can't tell who started the terminal.
 export function removeNote(m) {
   const parts = [`Remove ${m.name} from the ensemble? Its leases are freed.`];
@@ -744,12 +655,6 @@ export function taskActions(task) {
   return task.state === "done" ? ["reopen"] : [];
 }
 
-export function leaseShare({ since, expires }, now = Date.now()) {
-  if (typeof since !== "string" || since === "0001-01-01T00:00:00Z") return null;
-  const end = Date.parse(expires), duration = end - Date.parse(since);
-  return duration > 0 ? Math.max(0, Math.min(1, (end - now) / duration)) : null;
-}
-
 // Time left on a lease: two units, seconds padded once minutes show.
 export function leaseLeft(expires, now = Date.now()) {
   const s = Math.floor((Date.parse(expires) - now) / 1000);
@@ -763,17 +668,24 @@ export function leaseLeft(expires, now = Date.now()) {
 
 // ---- stage ----
 
-export const SEAT = { w: 136, h: 56 };
+// Up to 7 players sit on an arc as circles with their name below; 8 or more sit in rows as chips.
+export const SEAT = { w: 136, h: 56 }; // a chip
+export const CIRCLE = { w: 150, h: 136 }; // a circle seat and its two label lines, centred on the circle
+export const RADIUS = { conductor: 42, player: 34, you: 28, chip: 16 };
 const GAP = 16;
 
-// Up to 7 players sit on an arc; 8 or more in rows.
 export function seatShape(players) {
   return players >= 8 ? "grid" : "arc";
 }
 
+export function boxOf(p) {
+  return p?.shape === "circle" ? CIRCLE : SEAT;
+}
+
 function apart(points) {
   for (let i = 0; i < points.length; i++) for (let j = i + 1; j < points.length; j++) {
-    if (Math.abs(points[i].x - points[j].x) < SEAT.w && Math.abs(points[i].y - points[j].y) < SEAT.h) return false;
+    const a = points[i], b = points[j];
+    if (Math.abs(a.x - b.x) < (boxOf(a).w + boxOf(b).w) / 2 && Math.abs(a.y - b.y) < (boxOf(a).h + boxOf(b).h) / 2) return false;
   }
   return true;
 }
@@ -785,37 +697,52 @@ export function unzoomed(size, zoom) {
 }
 
 // Seat centres: you at the front, the conductor behind you, the players behind the conductor.
+// Circles when the players fit on an arc, chips in rows otherwise; every point says which, and its radius.
 export function seatLayout(names, conductor, w, h) {
-  const at = {};
-  const you = { x: w / 2, y: h - SEAT.h / 2 - 8 };
-  const conductorY = you.y - SEAT.h - 24;
   const players = names.filter((n) => n !== conductor);
-  if (names.includes(conductor)) at[conductor] = { x: w / 2, y: conductorY };
-  at.you = you;
-  const top = 40 + SEAT.h / 2; // the caption and the History button sit above the seats
-  let spots = null;
-  if (seatShape(players.length) === "arc" && players.length) {
-    const rx = (w - SEAT.w) / 2 - 8, ry = conductorY - top;
-    spots = players.map((_, i) => {
-      const a = Math.PI + (Math.PI * (i + 1)) / (players.length + 1);
-      return { x: w / 2 + rx * Math.cos(a), y: conductorY + ry * Math.sin(a) };
-    });
-    if (!apart([...spots, ...Object.values(at)])) spots = null;
+  // The conductor sits mid-stage when the arc fits round it, lower when that gives the arc more height.
+  if (seatShape(players.length) === "arc") for (const mid of [0.45, 0]) {
+    const at = place(names, conductor, players, w, h, CIRCLE, "circle", mid);
+    if (at) return at;
   }
-  if (!spots) {
-    // A roughly 2:1 block in even rows, spread over the room the stage has and centred in it.
-    const n = players.length, bottom = conductorY - SEAT.h - GAP;
-    const maxCols = Math.max(1, Math.floor((w - GAP) / (SEAT.w + GAP)));
-    const maxRows = Math.max(1, Math.floor((bottom - top) / (SEAT.h + 12)) + 1);
-    const rows = Math.min(maxRows, Math.ceil(n / Math.min(maxCols, Math.ceil(Math.sqrt(n * 2)))));
-    const dy = rows > 1 ? Math.min((bottom - top) / (rows - 1), SEAT.h * 3) : 0;
-    const y0 = top + (bottom - top - dy * (rows - 1)) / 2;
-    spots = [];
-    for (let r = 0; r < rows; r++) {
-      const k = Math.floor(n / rows) + (r < n % rows ? 1 : 0);
-      const dx = k > 1 ? Math.min((w - SEAT.w - 16) / (k - 1), SEAT.w * 2) : 0;
-      for (let c = 0; c < k; c++) spots.push({ x: w / 2 + (c - (k - 1) / 2) * dx, y: y0 + r * dy });
-    }
+  return place(names, conductor, players, w, h, SEAT, "chip");
+}
+
+function place(names, conductor, players, w, h, box, shape, mid = 0) {
+  const seat = (x, y, role) => ({ x, y, shape, r: shape === "chip" ? RADIUS.chip : RADIUS[role] });
+  const at = {};
+  const you = seat(w / 2, h - box.h / 2 - 8, "you");
+  const top = 40 + box.h / 2; // keep the stage's top row clear
+  // `mid` lifts the conductor that share of the way up from you; chips keep it just above you.
+  const conductorY = shape === "chip" ? you.y - box.h - 24 : you.y - Math.max(box.h + 8, (you.y - top) * mid);
+  if (names.includes(conductor)) at[conductor] = seat(w / 2, conductorY, "conductor");
+  at.you = you;
+  if (shape === "circle") {
+    const rx = (w - box.w) / 2 - 8, ry = conductorY - top;
+    const spots = players.map((_, i) => {
+      const a = Math.PI + (Math.PI * (i + 1)) / (players.length + 1);
+      return seat(w / 2 + rx * Math.cos(a), conductorY + ry * Math.sin(a), "player");
+    });
+    if (!apart([...spots, ...Object.values(at)])) return null;
+    players.forEach((n, i) => { at[n] = spots[i]; });
+    // Seats above the conductor carry their label on top, so edges leaving downward miss it.
+    for (const p of spots) if (p.y < conductorY - box.h / 2) p.up = true;
+    // Half the width of the name under each circle (13 px semibold is about 7.6 px a letter).
+    for (const n of Object.keys(at)) at[n].lw = Math.min(CIRCLE.w / 2, Math.max(middle(n, 22).length * 3.8, 14) + 4);
+    return at;
+  }
+  // A roughly 2:1 block in even rows, spread over the room the stage has and centred in it.
+  const n = players.length, bottom = conductorY - box.h - GAP;
+  const maxCols = Math.max(1, Math.floor((w - GAP) / (box.w + GAP)));
+  const maxRows = Math.max(1, Math.floor((bottom - top) / (box.h + 12)) + 1);
+  const rows = Math.min(maxRows, Math.ceil(n / Math.min(maxCols, Math.ceil(Math.sqrt(n * 2)))));
+  const dy = rows > 1 ? Math.min((bottom - top) / (rows - 1), box.h * 3) : 0;
+  const y0 = top + (bottom - top - dy * (rows - 1)) / 2;
+  const spots = [];
+  for (let r = 0; r < rows; r++) {
+    const k = Math.floor(n / rows) + (r < n % rows ? 1 : 0);
+    const dx = k > 1 ? Math.min((w - box.w - 16) / (k - 1), box.w * 2) : 0;
+    for (let c = 0; c < k; c++) spots.push(seat(w / 2 + (c - (k - 1) / 2) * dx, y0 + r * dy, "player"));
   }
   players.forEach((n, i) => { at[n] = spots[i]; });
   return at;
@@ -863,12 +790,24 @@ export function motionOf(v) {
   return MOTIONS.includes(v) ? v : "full";
 }
 
-function inSeat(p, seat, pad = 0) {
-  return Math.abs(p.x - seat.x) < SEAT.w / 2 + pad && Math.abs(p.y - seat.y) < SEAT.h / 2 + pad;
+// A circle seat is its ring and the label under it; a chip is its box. `ends` asks for the ring alone.
+function inSeat(p, seat, pad = 0, ends = false) {
+  if (seat.shape !== "circle") {
+    const b = boxOf(seat);
+    return Math.abs(p.x - seat.x) < b.w / 2 + pad && Math.abs(p.y - seat.y) < b.h / 2 + pad;
+  }
+  if (Math.hypot(p.x - seat.x, p.y - seat.y) < seat.r + 8 + pad) return true;
+  // The label is two rows beside the ring, under it or (up) over it: the name (lw wide each side),
+  // then the status line (lw2); dy runs from the ring outward.
+  const dy = seat.up ? seat.y - seat.r - p.y : p.y - seat.y - seat.r;
+  if (ends || dy <= 0 || dy >= 44 + pad) return false;
+  const half = (seat.up ? dy >= 22 : dy < 22) ? seat.lw : seat.lw2 ?? seat.lw;
+  return Math.abs(p.x - seat.x) < (half ?? CIRCLE.w / 2) + pad;
 }
 
 // A quadratic curve from seat a to seat b, bent to its left (so a reverse edge bends the other way),
-// more when a seat in `others` is in the way, and trimmed to start and end at the seats' borders.
+// more when a seat in `others` is in the way (a graze beats a wide detour),
+// and trimmed to start and end at the seats' borders.
 export function edgeCurve(a, b, others, box = null) {
   const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
   const nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len;
@@ -877,8 +816,8 @@ export function edgeCurve(a, b, others, box = null) {
     y: (1 - t) ** 2 * a.y + 2 * (1 - t) * t * c.y + t * t * b.y,
   });
   // Left bends, so the two directions of a pair part; a right one only where the left leaves the stage.
-  const bends = [0.05, 0.12, 0.2, 0.3, 0.45, 0.6];
-  let c = null, best = null;
+  const bends = [0.05, 0.12, 0.2, 0.3, 0.45, 0.6, 0.8];
+  let best = null;
   for (const k of [...bends, ...bends.map((x) => -x)]) {
     // A quadratic reaches half its control offset at the middle, so k is twice the visible bend.
     const cand = { x: (a.x + b.x) / 2 + nx * k * 2 * len, y: (a.y + b.y) / 2 + ny * k * 2 * len };
@@ -886,17 +825,17 @@ export function edgeCurve(a, b, others, box = null) {
     for (let i = 1; i < 60; i++) {
       const p = at(cand, i / 60);
       if (box && (p.x < 0 || p.x > box.w || p.y < 0 || p.y > box.h)) { off = true; break; }
-      if (inSeat(p, a, 4) || inSeat(p, b, 4)) continue;
-      if (others.some((o) => inSeat(p, o, 6))) hits++;
+      if (inSeat(p, a, 4, true) || inSeat(p, b, 4, true)) continue;
+      if (others.some((o) => inSeat(p, o, 6)) || inSeat(p, a, 4) || inSeat(p, b, 4)) hits++; // its own ends' labels too
     }
-    if (!off && !hits && k > 0) { c = cand; break; }
-    const score = (off ? 1e6 : 0) + (k < 0 ? 1e3 : 0) + hits * 10 + Math.abs(k);
+    // A brief graze costs less than a wide detour across the stage.
+    const score = (off ? 1e6 : 0) + (k < 0 ? 3 : 0) + hits * 2 + Math.abs(k) * 10;
     if (!best || score < best.score) best = { cand, score };
   }
-  c ??= best.cand;
+  const c = best.cand;
   let t0 = 0, t1 = 1;
-  while (t0 < 0.5 && inSeat(at(c, t0), a, 6)) t0 += 0.005;
-  while (t1 > 0.5 && inSeat(at(c, t1), b, 6)) t1 -= 0.005;
+  while (t0 < 0.5 && inSeat(at(c, t0), a, 6, true)) t0 += 0.005;
+  while (t1 > 0.5 && inSeat(at(c, t1), b, 6, true)) t1 -= 0.005;
   const s = at(c, t0), e = at(c, t1);
   // The control point of the curve between t0 and t1.
   const w0 = (1 - t0) * (1 - t1), w1 = (1 - t0) * t1 + t0 * (1 - t1), w2 = t0 * t1;
@@ -958,75 +897,13 @@ export function rosterChange(prev, names) {
   return { joined: names.filter((n) => !was.has(n)), left: prev.filter((n) => !now.has(n)) };
 }
 
-// The counts that changed value; a count that just appeared shows without a pop.
-export function countChanges(prev, next) {
-  if (!prev) return [];
-  return [...next].filter(([k, v]) => prev.has(k) && prev.get(k) !== v).map(([k]) => k);
-}
 
-export function health(players,needs) {
-  const counts = [0, 0, 0, 0];
-  for (const { status } of players) {
-    const i = status === "working" || status === "starting" ? 0 : status === "blocked" ? 1
-      : status === "gone" || status === "error" ? 3 : 2;
-    counts[i]++;
-  }
-  return ["working", "blocked", "idle", "error"].map((key, i) => ({
-    labelCount: i === 1 && needs ? needs.length : counts[i],
-    ...STATUS[key], color: key === "blocked" ? "attention" : STATUS[key].color, word: ["playing", "need you", "resting", "exited/error"][i], count: counts[i],
-  }));
-}
 
-export function rosterDetail(m, snap, idle) {
-  const task = snap.tasks.find(k => k.id === m.task);
-  const glob = snap.leases.find(l => l.player === m.name)?.glob;
-  const progress = m.status === "working" ? progressText(m.progress) : "";
-  const line = task ? `#${task.id} ${task.title}` : playerLine(m, idle);
-  const chip = m.status === "gone" ? "Revive" : glob || (m.undelivered ? `${m.undelivered} queued` : "");
-  return { line: [line, progress].filter(Boolean).join(" · "), chip, glob };
-}
 
-export function noticeGroups(posts) {
-  const groups = [];
-  for (const p of posts) {
-    const prev = groups.at(-1)?.at(-1);
-    if (p.notice && prev?.notice && prev.seq + 1 === p.seq) groups.at(-1).push(p);
-    else groups.push([p]);
-  }
-  return groups;
-}
 
 export function splitRecipient(text) {
   const match = /^(@[\w.-]+)\s+/.exec(text);
   return match ? [match[1], text.slice(match[0].length)] : ["", text];
-}
-
-export function freshToMe(posts, seq, me) {
-  return cueFilter(posts.filter(p => p.seq > seq), "me", me).length;
-}
-
-export function overview(s, width) {
-  const columns = taskColumns(s.tasks, s.players).reverse();
-  const counts = columns.map(c => c.items.length);
-  const stale = columns[1].items.filter(item => item.stale).length;
-  const conductor = s.ensemble.conductor;
-  const arc = s.players.filter(m => m.name !== conductor && m.name !== "you");
-  const seats = Object.create(null);
-  const waiting = new Set(s.needs_you.filter(n => n.type === "blocked" || n.type === "post").map(n => n.from ?? n.player));
-  for (const m of s.players) {
-    if (m.name === "you") continue;
-    const i = arc.indexOf(m);
-    const u = arc.length < 2 ? 0 : i * 2 / (arc.length - 1) - 1;
-    const owned = s.tasks.filter(k => k.owner === m.name);
-    seats[m.name] = {
-      x: i < 0 ? width / 2 : width / 2 + u * (width / 2 - 38),
-      y: i < 0 ? 163 : 34 + 66 * u * u,
-      share: owned.filter(k => k.state === "done").length / (owned.length || 1),
-      waiting: waiting.has(m.name), gone: m.status === "gone",
-    };
-  }
-  const edges = stageEdges(s, {cap: Infinity}).filter(e => seats[e.from] && seats[e.to]).slice(0, 6);
-  return { seats, edges, counts, stale };
 }
 
 export function focusItem(items, previous = [], current, action) {
@@ -1157,25 +1034,6 @@ export function giveCandidates(players, owner) {
   return players.filter(m => m.name !== owner && m.status && m.status !== "gone" && m.status !== "starting");
 }
 
-export function miniCurve(a, b, others) {
-  const dx = b.x - a.x, dy = b.y - a.y;
-  let best, score = Infinity;
-  for (const bend of [.16, -.16, .32, -.32, .5, -.5, 0]) {
-    const qx = a.x + dx / 2 - dy * bend, qy = a.y + dy / 2 + dx * bend;
-    let hits = 0;
-    for (let i = 1; i < 50; i++) {
-      const u = i / 50, v = 1 - u;
-      const x = v*v*a.x + 2*u*v*qx + u*u*b.x, y = v*v*a.y + 2*u*v*qy + u*u*b.y;
-      if (y < 0 || y > 210 || x < 0) hits += 10;
-      if (others.some(p => Math.abs(x-p.x) < 40 && Math.abs(y-p.y-32) < 13)) hits += 3;
-      if (others.some(p => Math.hypot(x-p.x, y-p.y) < 24)) hits++;
-    }
-    if (hits < score) { best = {qx,qy}; score = hits; }
-    if (!hits) break;
-  }
-  return best;
-}
-
 export const CHOICE_GAP = 3;
 
 export function choiceHeight(where) {
@@ -1196,4 +1054,50 @@ export function cueRows(posts) {
     for (let i = 0; i < (p.options?.length ?? 0); i += 2) rows.push({p, offset:i});
   }
   return rows;
+}
+
+// ---- full screen ----
+
+// The layout blocks to hide so the active tab fills the window: the shown siblings of every block
+// on the way from the root to it. A stack shows one child at a time, so its siblings stay.
+export function chromeIds(tree) {
+  const path = [];
+  const walk = (n, trail) => {
+    if (!n || typeof n !== "object") return false;
+    if (n.content?.tab === "active") { path.push(...trail, n); return true; }
+    return (n.children ?? []).some((c) => walk(c, [...trail, n]));
+  };
+  walk(tree, []);
+  const ids = [];
+  for (let i = 0; i < path.length - 1; i++) {
+    if (path[i].type === "stack") continue;
+    for (const c of path[i].children ?? []) if (c !== path[i + 1] && c.id && !c.hidden) ids.push(c.id);
+  }
+  return ids;
+}
+
+// ---- seats ----
+
+// Herdr's program icon for an agent baton knows: its program table names agy "antigravity".
+const PROGRAM = { agy: "antigravity" };
+export function agentIcon(agent, programs) {
+  const key = PROGRAM[agent] ?? agent;
+  const p = programs?.find((x) => x.key === key);
+  if (p?.icon) return { path: p.icon, tint: !!p.tint };
+  return key ? { path: `icons/${key}.svg`, tint: true } : null;
+}
+
+// One row per task for the Tasks list: work in progress first (stalled or stale on top), then open, then done.
+export function taskList(tasks, players, needs = []) {
+  const [open, claimed, done] = taskColumns(tasks, players, needs);
+  claimed.items.sort((a, b) => Number(!!(b.stalled || b.stale)) - Number(!!(a.stalled || a.stale)));
+  return [...claimed.items, ...open.items, ...done.items];
+}
+
+// A long name cut in the middle: names a conductor picks often differ at the end (batch-1, batch-2).
+export function middle(name, max) {
+  const chars = [...String(name ?? "")];
+  if (chars.length <= max) return chars.join("");
+  const tail = Math.floor((max - 1) / 2), head = max - 1 - tail;
+  return chars.slice(0, head).join("") + "…" + chars.slice(chars.length - tail).join("");
 }

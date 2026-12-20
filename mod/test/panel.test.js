@@ -4,7 +4,7 @@ import { registerHooks } from "node:module";
 
 // Load the real panel handlers without a desktop window.
 const stubs = {
-  "gpui-kit": "export class View {} export const div = () => chain, PathBuilder = null;",
+  "gpui-kit": "export class View {} export const div = () => chain, svg = () => chain, image = () => chain, PathBuilder = null;",
   "gpui-base": "export const v_flex = () => chain, h_flex = v_flex, InputState=0, Input={new:()=>chain}, ScrollHandle=0, VirtualListScrollHandle=0, v_virtual_list=0, Scrollbar=0, Popover={new:id=>{trace?.push(['popover',id]);return chain;}};",
   herdr: "export const exec=0, appHome=0, checking=0, run=0, theme=0, panes=0, terminalRows=0, props=0, nextCommand=0, window=0;",
 };
@@ -50,11 +50,12 @@ test("Focus Enter revives an exited player and opens a live error terminal", () 
   assert.equal(live.opened, "docs");
 });
 
-test("an empty inspector preserves the blocked card's terminal refresh", () => {
+test("a closed stage card preserves the blocked card's terminal refresh", () => {
   const p = panel("blocked","blocked");
   p.preview = () => ["permission?"];
   p.terminalLines(p.snap.players[0]);
-  p.inspectorView({});
+  Object.assign(p.snap, {leases:[], needs_you:[]});
+  p.stageCard({}, p.snap.players[0]);
   assert.equal(p.previewing, true);
 });
 
@@ -211,57 +212,6 @@ test("recommended buttons are solid with an inverted badge", () => {
       {seq:1,options:["A","B"],recommend:1},where));
     assert.deepEqual(events.filter(([method])=>method==="bg").map(e=>e[1]),["paper","ink","plain"]);
   }
-});
-
-test("Overview explains why stall detection is off", () => {
-  const p = panel("post","working");
-  Object.assign(p.snap,{posts:[],needs_you:[],leases:[]});
-  p.miniStage = () => null;
-  p.bar = () => base.v_flex();
-  for (const active of [false,true]) {
-    p.snap.ensemble.activity_tracking = active;
-    const events = rendered(() => p.overviewView({},true));
-    assert.equal(events.some(([method,text])=>method==="child" && typeof text==="string" && text.includes("courier")),!active);
-    assert.ok(!events.some(([key,v])=>key==="child" && typeof v==="string" && v.includes("Restart the courier")));
-  }
-});
-
-test("sidebar Tasks toggles per ensemble and leaves typing and full view alone", t => {
-  const saved = new Map();
-  globalThis.localStorage = {getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)};
-  t.after(()=>{delete globalThis.localStorage;});
-  const p = panel("post","working");
-  p.focusMode = false;
-  p.snap.tasks = [{id:1,state:"done"},{id:2,state:"open"},{id:3,state:"claimed",owner:"docs",quiet_ms:1}];
-  p.snap.needs_you = [{type:"stalled",task:3}];
-  p.field = () => null;
-  let focused = false;
-  p.handle = {is_focused:()=>focused,focus(){}};
-  const press = () => p.onKey({key:"t"},cx);
-  press();
-  assert.equal(saved.size,0);
-  focused = true;
-  press();
-  assert.equal(saved.size,1);
-  const labels = () => rendered(()=>p.sidebarTasks({})).filter(([key])=>key==="child").map(e=>e[1]);
-  for (const label of ["TASKS · 1/3 · open 1 ⌄","Give","Add task","docs · claimed"]) assert.ok(labels().includes(label), label);
-  assert.ok(labels().some(v=>typeof v==="string" && v.startsWith("quiet ")));
-  const height = () => Math.max(...rendered(()=>p.sidebarTasks({})).filter(([key])=>key==="h").map(e=>e[1]));
-  const normal = height();
-  p.giveFor = {task:3,where:"need:stalled:3"};
-  assert.equal(height(),normal,"stalled Give belongs to Needs you");
-  p.giveFor = {task:2,where:"sidebar"};
-  assert.equal(height(),normal,"native Give popup needs no space in the task list");
-  p.giveFor = null;
-  p.snap.ensemble.id = "other";
-  assert.ok(labels().includes("TASKS · 1/3 · open 1 ›"));
-  p.snap.ensemble.id = "abc";
-  assert.ok(labels().includes("Give"));
-  press();
-  assert.ok(!labels().includes("Give"));
-  p.full = true;
-  press();
-  assert.ok(!labels().includes("Give"));
 });
 
 test("inline reply submits its own post even after selection moved", () => {
@@ -425,14 +375,6 @@ test("idle headers do not show an action spinner", () => {
   }
 });
 
-test("lease meters retain the working color when attention uses blocked", () => {
-  const p=panel("idle","idle"), now=Date.now();
-  const events=drawn(()=>p.leaseMeter({working:"gold",amber:"red"},{since:new Date(now-1000).toISOString(),expires:new Date(now+1000).toISOString()}));
-  assert.ok(events.some(([m,v])=>m === "bg" && v === "gold"));
-  assert.ok(!events.some(([m,v])=>m === "bg" && v === "red"));
-});
-
-
 test("an ask menu anchors outside the scroll mask below permission cards", () => {
   const p=panel("post","working"), n={type:"post",key:"post:4",seq:4,from:"pm",text:"@you Ship?",since_ms:7};
   p.focusMode=false; p.needMenu=n.key; p.replyFields=new Map([[4,{}]]);
@@ -471,7 +413,7 @@ test("native menus stay closed through down notify rebuild and the new trigger c
     [()=>p.header({}),"popover-ensembles","ensemble-switcher",()=>{p.drawer="ensembles";},()=>p.drawer === "ensembles"],
     [()=>p.needRow({}, {key:n.key,item:n}),"popover-need-idle:docs","need-more-idle:docs",()=>{p.needMenu=n.key;},()=>p.needMenu === n.key],
     [()=>p.snoozeButton({},n,"test"),"popover-snooze-testidle:docs","snooze-testidle:docs",()=>{p.snoozeMenu={key:n.key,since_ms:n.since_ms};},()=>p.snoozeOpen(n)],
-    [()=>p.tasksView({}),"popover-give-sidebar-2","give-task-2",()=>{p.giveFor={task:2,where:"sidebar"};},()=>p.giveFor?.task === 2],
+    [()=>p.taskListView({}),"popover-give-tasks-2","tg-2",()=>{p.giveFor={task:2,where:"tasks"};},()=>p.giveFor?.task === 2],
   ];
   for (const [draw,id,trigger,open,isOpen] of cases) {
     p.drawer=p.needMenu=p.snoozeMenu=p.giveFor=null;
@@ -562,8 +504,28 @@ test("selecting a tab releases menus even when the same tab is selected", () => 
 test("stale task cards use attention rather than error ink", () => {
   const p=panel("idle","gone"), t={attention:"orange",blocked:"blocked",ansi1:"red"};
   p.snap.tasks=[{id:6,title:"Accessibility",state:"claimed",owner:"docs"}];
-  const events=drawn(()=>p.taskBoard(t));
+  const events=drawn(()=>p.taskListView(t));
   assert.ok(events.some(([m,v])=>m === "border_color" && v === "orange"));
   assert.ok(events.some(([m,v])=>m === "text_color" && v === "orange"));
   assert.ok(!events.some(([m,v])=>["border_color","text_color"].includes(m) && v === "blocked"));
+});
+
+test("Esc out of a full view opened as a tab stays out until the tab is shown again", () => {
+  const p = panel("idle","idle");
+  p.full = true; p.focusMode = false; p.from = null; p.targetAt = 0;
+  let shown = true, fills = 0, gives = 0;
+  p.fullShown = () => shown;
+  p.fillWindow = () => { fills++; p.hidden = {ids:[], os:false}; };
+  p.giveBack = () => { gives++; p.hidden = null; };
+  p.handle = {is_focused: () => true, focus() {}};
+  const cx = {notify() {}, stop_propagation() {}, spawn() {}};
+  p.fullTick(cx);
+  assert.equal(fills, 1);
+  p.onKey({key:"escape"}, cx);
+  assert.equal(gives, 1);
+  p.fullTick(cx); p.fullTick(cx);
+  assert.equal(fills, 1, "the next tick leaves the chrome alone");
+  shown = false; p.fullTick(cx);
+  shown = true; p.fullTick(cx);
+  assert.equal(fills, 2, "shown anew, it fills the window again");
 });
