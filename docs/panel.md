@@ -41,7 +41,7 @@ Use two to four single-line choices of up to 80 characters each. Include
 the person can make, such as spending money or approving an irreversible step.
 
 Click a choice or press its number (1–4) in Focus, on a selected question,
-or while hovering over the Needs you strip. Otherwise, 1–6 switch tabs in
+or while hovering over the Needs you strip. Otherwise, 1–3 switch tabs in
 full view. A solid button with a contrasting badge marks the recommended choice. Press `r` to write a reply.
 
 The panel runs `baton answer N K` for choice K of post N. You can append
@@ -65,7 +65,7 @@ can still deliver messages without erasing the tracking data. The snapshot
 sets `ensemble.activity_tracking` only while a registered courier is live.
 Otherwise it still reports `quiet_ms` and skips stall alerts.
 
-If Overview says tracking is off, run `baton status` or `baton doctor`.
+To check whether tracking is on, run `baton status` or `baton doctor`.
 Both print the exact command to start a courier. If older couriers are
 running, the command stops them first.
 
@@ -82,8 +82,7 @@ the threshold in `since_ms`. The quiet duration starts at the last activity.
 
 Press Enter to draft a status request. Review it before sending. In Focus,
 check the terminal and last cue, press `g` to reassign or `j` to skip.
-Tasks puts stalled work first in In progress with an orange border.
-Overview counts stalled tasks and lists new stalls since the last visit.
+Tasks highlights stalled claims and shows how long each has been quiet.
 
 ## Snooze
 
@@ -102,28 +101,16 @@ next snapshot and the next ensemble write removes their stored deadlines.
 
 ## Sidebar
 
-The header names the conductor and hub. The bar shows each status group’s
-share of the ensemble. Symbols and counts below it identify the groups.
-Player rows show the current task, then the first lease, queue length or
-Revive action. Progress appears only while the player is working.
+Select a player to reveal their actions and address a cue to them.
+You can also type `@name ` in the composer. Remove the recipient chip to
+change who gets the cue.
 
-Below Players, **Tasks 1/5 · open 2 ›** means one of five tasks is done
-and two are open. Click the row or press `t` with the sidebar focused to
-expand or collapse the list. The panel remembers the choice for each
-ensemble on each hub. Type a title and press Enter to add an open task.
-Choose **Give** to assign it. Claimed tasks show their owner and stalled
-tasks show how long they have been quiet.
-
-The **Tasks** filter under Cues shows task-related posts. Other filters
-include All, To me and Unanswered. Expand a group of consecutive
-`notice: true` posts to see each update. When you scroll up, **N new ↓**
-takes you back to the latest cue. Type `@name ` to set the recipient chip.
-The panel drops blank rows from terminal previews and scrolls the selected
-card into view with its action.
+The sidebar shows up to three recent cues. Select one to open it in
+**Cues**, or choose **All cues** to browse the board.
 
 ## Focus
 
-Press `f` outside a text field or choose Focus in the sidebar or Overview.
+Press `f` outside a text field or choose Focus in the sidebar or full view.
 Work through Needs you in order. Each item shows its wait, task, latest cue
 and queued count. The dots mark your position. Press `j` to skip or `Esc`
 to return to the previous view. While editing a reply or task, the first
@@ -152,63 +139,30 @@ after three seconds. New items wait there until you open Focus again.
 | Answer the conductor | "Needs you" post → `r` (reply field gets `@pm `) → type → Enter |
 | Give an idle agent work | Its "Needs you" row → Enter: "Give #N" hands it the oldest open task (`baton task give N NAME`); with none open, the task field opens → type → Enter |
 | Tell everyone something | `/` → `@all …` → Enter |
-| See what an agent is doing | Click it → the inspector shows its terminal preview, task, leases and diff |
+| See what an agent is doing | Stage → select a seat → More → terminal preview, file leases and Show diff |
 | Start an ensemble | Empty panel → "Start an ensemble": repository, title, goal, conductor (you, or a new agent that adds the players) |
-| Add a player | "+" in the roster → agent, role, workspace (Shared checkout, Own worktree or Read-only); the name is suggested from the role, and the player starts in the ensemble's repository |
+| Add a player | ⋯ → Add player → agent, role, workspace (Shared checkout, Own worktree or Read-only); the name is suggested from the role, and the player starts in the ensemble's repository |
 | Pass the baton | Player menu → "Pass the baton" |
 | Answer a post while away | The system notification for a post to you → click → the composer has `@sender ` |
 | Close an ensemble | ⋯ → "Close ensemble…" → confirm; runs `baton close --cleanup` and shows what it stopped and which worktrees to remove |
 
 ## Layout
 
-The mod places itself as a sidebar. It works at two widths.
-
-**Narrow (under 640 px)**, one column:
-
-```text
-┌ Checkout revamp · pm conducts ────── ⋯ ┐
-│ NEEDS YOU (2)                           │
-│ ! qa wants permission: run npm test  ⏎  │
-│ @ pm: ship the cart behind a flag?   r  │
-├ PLAYERS ──────────────────────────── + ┤
-│ ◐ pm ♪      claude  planning tasks      │
-│ ◐ engineer  codex   cart reducer   40%  │
-│ ! qa        agy     needs you           │
-│ ○ design    pi      resting 12m         │
-│ ◌ docs      pi      starting 20s        │
-├ CUES ── All · To me · Tasks ────────────┤
-│ 10:41 pm → engineer  the cart is yours  │
-│ 10:44 engineer → pm  reducer done, #12… │
-├─────────────────────────────────────────┤
-│ @engineer ▏                    send ⏎   │
-└─────────────────────────────────────────┘
-```
-
-**Wide (640 px and up)**, three columns: needs you and the players on the left, the cues in the middle, and the inspector for the selected player on the right (terminal preview, current task, leases, `git diff --stat`, and actions: open terminal, pass the baton, kill, revive, remove).
+The sidebar stacks Needs you, players, recent cues and the composer in
+one column. Choose **Full screen** in the header or **⋯ → Open full view**
+to open a herdr tab for the current machine and ensemble. Press Esc to
+close a selection or return from full screen.
 
 ### Full view
 
-⤢ in the header, or ⋯ → Open full view, opens the same mod in a herdr tab with props `{view: "full", hub, ensemble}`. There is one full view: opening it again brings that tab forward and points it at the sidebar's machine and ensemble, through the shared value `maestro.target`.
+Use `1` for **Stage**, `2` for **Cues** and `3` for **Tasks**. In
+`keys.json`, use `maestro.tab-stage`, `maestro.tab-cues` and
+`maestro.tab-tasks`. If you had shortcuts for Overview, Players or Leases,
+point them at Stage. The Needs you strip shows the most urgent item.
 
-```text
-┌ Checkout revamp · pm conducts ──────────────── on vps  ⋯ ┐
-│ Overview · Cues 6 · Players 7 · Tasks 1/3 · Leases 1 · Stage │
-│ NEEDS YOU (4) ! qa wants permission: run npm test  Open ⏎  3 more ▾ │
-├──────────────────────────────────────────────────────────┤
-│ the selected tab                                          │
-└──────────────────────────────────────────────────────────┘
-```
-
-- Keys `1` to `6` pick a tab; `maestro.tab-overview` … `maestro.tab-stage` do the same from keys.json. Tasks counts done of all.
-- The Needs you strip shows the oldest item of the most urgent kind and its one action, which Enter runs when nothing is selected. It holds its item while the pointer is on it. "N more" opens the whole list.
-- Overview shows the top prompt and links to Focus. **While you were away** compares the last saved view for this machine and ensemble with the current snapshot. It counts completed tasks, new cues (including how many of the loaded cues reached you), arrivals and exits. You can revive an exited player or give their work to someone else. Changes that came and went between views are invisible.
-- Goal splits tasks into done, in progress and open, and flags claims whose owner left or exited. Latest cues shows three posts. Leases uses the same countdown and remaining share as the Leases tab.
-- The small stage omits you and puts the conductor in front. A ring shows the fraction of each player’s tasks done. Dashed orange marks players waiting for you. Dashed gray marks exited players. Up to six recent cue arrows connect seats. **Stage →** opens the full stage.
+- Stage shows players as circular seats and draws arrows between senders and recipients. Click a seat or use the arrow keys to see the player's task and actions. Choose **More** for a terminal preview, **Show diff** and file leases. **Break…** asks for confirmation before releasing a lease.
 - Cues: filters All, To me, Unanswered (direct questions still awaiting a reply or a targeted answer, ignoring `@all`), Tasks (cues that name `task #N`) and one player. The list is virtual, one header line and one text line a cue, plus any choices, so thousands stay cheap; the reader on the right shows the selected cue in full, with Read all and Reply. "Load older" asks `baton log -n 200`, then 400 and so on, and keeps the row you were reading in place. When the snapshot's newest cues skip past what the view holds, it reads the gap with `baton log --since N -n 0`.
-- Players: one card per player with its status, role and agent, task, leases, and "N cues queued" while cues wait for delivery. Selecting a card opens the inspector on the right: the terminal preview (a `baton peek` every 3 s for the selected player only, when herdr does not draw that terminal), its task and leases, `diff --stat` on request, and the actions Open terminal, Give task…, Pass the baton, Revive, Kill and Remove…. Remove… first says what happens: the player leaves and its leases are freed; a terminal baton started ends, one bound with `--terminal` keeps running, and a worktree stays with its branch. "+ Add player" opens the same form as the sidebar.
-- Tasks: a field to add an open task, and three columns, Open, In progress and Done. Each card shows its owner and the owner's status; a claimed task whose owner exited or left the ensemble is outlined and says nobody works on it. Open and claimed tasks offer Give to… (the players still running), claimed ones Drop (back to Open, with no owner), done ones Reopen (back to their owner). Narrower than 640 px, the tab shows the sidebar's task list.
-- Leases: each lock with its holder's status and name and a countdown to its end, redrawn every second. Clicking the holder opens its card in Players. Break… asks first, then runs `baton lease break --glob`, which tells the holder on the board.
-- Stage: you at the front, the conductor behind you, the players behind the conductor on an arc (up to 7) or in rows (8 or more). Each seat shows its status mark and word, ♪ and "conductor" for the conductor, and "N queued" while cues wait for delivery. Arrows run from sender to recipient: first a dashed "needs you" arrow from each player blocked on you, then one arrow per pair with the number of cues in the last 30 minutes (posts to `@all` draw none), 12 at most. With 8 or more players only the selected player's arrows show, besides the dashed ones. Arrows curve around the seats between their ends, and the two directions of a pair bend apart. Clicking a seat, or j/k and the arrow keys, selects it and opens the inspector beside the stage; seats keep their places while the pointer is over one.
+- Tasks lists open, claimed and completed work. Enter a title at the bottom to add a task. Choose **Give…** to assign it, **Give to…** to change the owner, **Drop** to return it to the open list or **Reopen** to resume completed work.
 - Cue history: History on the Stage replays the cues. The first time it opens for an ensemble the panel reads the whole log once (`baton log -n 0 --json`); after that the snapshot and its `--since` gap fill keep it current. Seats come from today's players and anyone else who sent or got a cue (a dashed seat for one no longer here), and show no status, since baton keeps no past statuses. Arrows count the cues in the 30 minutes before the moment shown. Below the stage, the log is drawn as 60 equal time spans; clicking one moves there and lists its cues beside the stage, and clicking a cue moves to it. Play steps cue by cue at 1, 4 or 16 cues a second, flying each one with full motion; ◀ Cue and Cue ▶ step by hand. Playback stops when the Stage is hidden. Back to live, or Esc, returns to the live stage without flying what the replay skipped.
 - Motion (⋯ → Settings): Full, Reduced or Off. Full flies a dot from sender to recipient for each new cue while the Stage is shown (three at most per pair per refresh), breathes the halo of a playing player and pulses the dashed halo of one that needs you; seats spring to new places. A player who joins fades in and springs up into its seat; one removed fades out where it sat while the others move. While the pointer is on the Stage or its inspector, no seat moves: a player who left keeps a dashed seat, one who joined waits in the caption, and both changes play 0.6 s after the pointer leaves. When an arrow's count or a seat's queued count changes, a ring opens out of the number and fades; a number that just appeared does not pop. Reduced keeps the springs, fades and rings and drops the pulses and dots; Off moves nothing. All of it runs as native transitions, springs and loops, not as renders. A Stage that was hidden flies nothing on return: it shows the state as it is.
 - The full view polls only while its tab is the shown tab of the shown space, and it raises no notifications or badge: the sidebar does. With the full view in front, the sidebar leaves `maestro.compose` and `maestro.help` to it.
@@ -300,23 +254,9 @@ snooze and secondary actions; `s`, then `1`/`2`/`3`, still snoozes a selected ne
 Waiting time turns orange after 10 minutes and red after 30. Card tints derive
 from theme colors, and their text is adjusted to at least 4.5:1 contrast.
 
-The sidebar header keeps the title, ensemble switcher, conductor and machine
-in one block, with 32 px full-view and menu buttons. Its health bar is 6 px
-high with 2 px gaps. Segments count players; the need-you label counts every
-active need, including asks and errors, to match the card list.
-
-Sidebar cues omit sequence numbers, keep option labels at body size, and fold
-consecutive notices into one dim expandable line. The new-cue pill floats above
-the list's lower edge while the reader stays scrolled up. The composer places
-its removable recipient chip inside the field and uses a filled Send button.
-
-Overview uses underline tabs and a single orange Needs you strip. Options,
-inline replies and snooze stay in the expanded card list and Focus. Four tiles
-show tasks done, cues, joined players and exits since the last visit; exits use
-a red theme tint. Goal segments are green, amber and grey, with abandoned
-claims and stalled counts beside the totals. Latest cues shows three compact
-single-line rows; each opens that cue in Cues. The Ensemble legend explains
-completion rings and dashed waiting/exited seats.
+The sidebar keeps the latest cues above the composer. In full view,
+the header highlights the active tab. The Needs you strip stays above
+the tab content so you can act on a request without switching tabs.
 
 Focus uses one header with inline progress segments, a padded context column,
 and a 270 px action column. Actions are 42 px high with separate key hints and
@@ -328,9 +268,9 @@ Header menus, card menus, snooze choices, task handoffs and the ensemble
 switcher share the theme's popover surface, 8 px corners and 32 px rows. Each
 row has an icon slot, label and right-aligned key hint. Dividers separate
 groups; destructive actions appear last in red. Header and card menus, snooze
-choices, Tasks/Overview Give triggers and the ensemble switcher use native
+choices, Give buttons in Tasks and the ensemble switcher use native
 popovers anchored to their trigger, above the scroll mask. Pressing the trigger
 again, pressing outside, or Escape closes the popover. Escape also clears the
 script menu state; entering Focus or selecting a tab discards hidden menus.
 Inline Give choices in a stalled card belong to that card, so the same task
-cannot also open a Give surface in Tasks or Overview.
+cannot also open a Give surface in Tasks.

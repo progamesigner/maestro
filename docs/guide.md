@@ -161,12 +161,12 @@ Start with `baton doctor`. It checks `hc`, the core, the mod, the ensemble, the 
 Open it from the command palette (any "Maestro:" command) or with `herdr-app do pane.split --direction right --mod maestro`.
 
 Start with **Needs you** to find blocked players, questions and lease
-conflicts. Select a player to see its terminal preview, task, leases and
-diff. Type `@name` followed by a message to send a cue. Press `?` for
-keyboard shortcuts.
+conflicts. Select a player to address a cue to them, or type `@name`
+followed by a message. Press `?` for keyboard shortcuts.
 
-The panel uses a single column below 640 px. Wider windows show the
-ensemble, board and player details side by side.
+Choose **Full screen** to open **Stage** (`1`), **Cues** (`2`) or **Tasks**
+(`3`). On Stage, select a player and choose **More** to see their terminal
+preview, file leases and **Show diff** action.
 
 By default, the panel follows the machine hosting your current space.
 Pick a specific machine in **Settings → Hub** to keep watching it when
