@@ -1964,13 +1964,15 @@ export default class MaestroPanel extends View {
       : n.type === "idle" ? this.mark(t, "idle") : this.mark(t, m?.status === "gone" ? "gone" : "error");
   }
 
-  arrow(kids, e, color, z, sx, sy, qx, qy, ex, ey) {
+  // Points are shares of the stage: numbers would be scaled by the zoom, which not every Herdr does alike.
+  arrow(kids, e, color, w, h, sx, sy, qx, qy, ex, ey) {
+    const at = (x, y) => [`${(x / w) * 100}%`, `${(y / h) * 100}%`];
     const tl = Math.hypot(ex - qx, ey - qy) || 1, ux = (ex - qx) / tl, uy = (ey - qy) / tl; // direction at the arrow
-    let line = PathBuilder.stroke((e.blocked ? 2 : 1.25 + Math.min(e.count, 6) * 0.25) * z);
-    if (e.blocked) line = line.dash_array([5 * z, 4 * z]);
-    kids.push(window.paint_path(line.move_to(sx * z, sy * z).curve_to(ex * z, ey * z, qx * z, qy * z).build(), color).absolute().top(0).left(0).size_full());
+    let line = PathBuilder.stroke((e.blocked ? 2 : 1.25 + Math.min(e.count, 6) * 0.25));
+    if (e.blocked) line = line.dash_array([5, 4]);
+    kids.push(window.paint_path(line.move_to(...at(sx, sy)).curve_to(...at(ex, ey), ...at(qx, qy)).build(), color).absolute().top(0).left(0).size_full());
     const head = [[ex, ey], [ex - ux * 9 - uy * 4.5, ey - uy * 9 + ux * 4.5], [ex - ux * 9 + uy * 4.5, ey - uy * 9 - ux * 4.5]];
-    kids.push(window.paint_path(PathBuilder.fill().add_polygon(head.map(([x, y]) => [x * z, y * z]), true).build(), color).absolute().top(0).left(0).size_full());
+    kids.push(window.paint_path(PathBuilder.fill().add_polygon(head.map(([x, y]) => at(x, y)), true).build(), color).absolute().top(0).left(0).size_full());
   }
 
   stalledChoices(t,n) {
@@ -2165,7 +2167,21 @@ export default class MaestroPanel extends View {
     return m.status === "working" ? (L.progressText(m.progress) || "working") : "resting";
   }
 
+  stageBox() {
+    return div().id("stage").relative().flex_1().min_w(0).h_full().overflow_hidden()
+      .on_hover((h, cx) => this.holdStage("stage", h, cx))
+      .on_size_change((px, cx) => {
+        const size = L.unzoomed(px, herdr.settings?.()?.zoom);
+        if (Math.abs(size.width - this.stageW) <= 1 && Math.abs(size.height - this.stageH) <= 1) return;
+        this.stageW = size.width;
+        this.stageH = size.height;
+        this.heldAt = null; // seats held at the old size would sit in the wrong room
+        cx.notify();
+      });
+  }
+
   stageView(t) {
+    if (!this.stageW) return this.stageBox(); // seats wait for the real size, or they jump on opening
     const s = this.snap;
     // Drawn means shown: cues after this one fly, even if they arrive with the next refresh.
     if (this.flightSeen == null && this.motion === "full") this.flightSeen = s.posts.length ? s.posts[s.posts.length - 1].seq : 0;
@@ -2178,7 +2194,7 @@ export default class MaestroPanel extends View {
       : held ? held.keys.map((key) => ({ key, item: this.player(key) ?? null }))
       : this.stable("ensemble", s.players, (m) => m.name);
     const conductor = s.ensemble.conductor;
-    const W = this.stageW || 900, H = this.stageH || 560;
+    const W = this.stageW, H = this.stageH;
     const at = held ? this.heldAt : L.seatLayout(rows.map((r) => r.key), conductor, W, H);
     // The status line under a circle is often wider than its name; edges go around both rows.
     if (!held) for (const r of rows) {
@@ -2192,7 +2208,6 @@ export default class MaestroPanel extends View {
     const now = hist ? hist.at : Date.now();
     const all = L.stageEdges(src, { now });
     const edges = players < 8 ? all : selName ? L.stageEdges(src, { now, only: selName }) : all.filter((e) => e.blocked);
-    const z = herdr.settings?.()?.zoom ?? 1; // elements scale with zoom, paint_path takes raw pixels
     const still = this.motion === "off";
     const kids = [];
     for (const e of edges) {
@@ -2201,7 +2216,7 @@ export default class MaestroPanel extends View {
       const others = Object.entries(at).filter(([n]) => n !== e.from && n !== e.to).map(([, p]) => p);
       const { sx, sy, cx: qx, cy: qy, ex, ey } = L.edgeCurve(a, b, others, { w: W, h: H });
       const color = e.blocked ? t.attention : e.to === selName || e.from === selName ? t.accent : t.muted;
-      this.arrow(kids, e, color, z, sx, sy, qx, qy, ex, ey);
+      this.arrow(kids, e, color, W, H, sx, sy, qx, qy, ex, ey);
     }
     this.seatAt = at;
     this.seatFor = `${this.stageW}x${this.stageH}`;
@@ -2266,16 +2281,7 @@ export default class MaestroPanel extends View {
     }
     const note = held?.waiting.length ? `${held.waiting.join(", ")} joined` : hist ? `History at ${new Date(hist.at).toTimeString().slice(0, 5)}` : "";
     const card = !hist && selName && this.player(selName) ? this.stageCard(t, this.player(selName)) : null;
-    const stage = div().id("stage").relative().flex_1().min_w(0).h_full().overflow_hidden()
-      .on_hover((h, cx) => this.holdStage("stage", h, cx))
-      .on_size_change((px, cx) => {
-        const size = L.unzoomed(px, herdr.settings?.()?.zoom);
-        if (Math.abs(size.width - this.stageW) <= 1 && Math.abs(size.height - this.stageH) <= 1) return;
-        this.stageW = size.width;
-        this.stageH = size.height;
-        this.heldAt = null; // seats held at the old size would sit in the wrong room
-        cx.notify();
-      })
+    const stage = this.stageBox()
       .children(s.players.length ? kids : [div().p(14).text_size(12.5).text_color(t.dim).child("No players yet. Add one from ⋯.")])
       .when(!!note, (el) => el.child(div().absolute().left(16).top(12).text_size(11.5).text_color(t.dim).child(note)))
       .when(!!card, (el) => el.child(card));

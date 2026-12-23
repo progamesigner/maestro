@@ -4,9 +4,9 @@ import { registerHooks } from "node:module";
 
 // Load the real panel handlers without a desktop window.
 const stubs = {
-  "gpui-kit": "export class View {} export const div = () => chain, svg = () => chain, image = () => chain, PathBuilder = null;",
+  "gpui-kit": "export class View {} export const div = () => chain, svg = () => chain, image = () => chain, PathBuilder = {stroke:()=>chain, fill:()=>chain};",
   "gpui-base": "export const v_flex = () => chain, h_flex = v_flex, InputState=0, Input={new:()=>chain}, ScrollHandle=0, VirtualListScrollHandle=0, v_virtual_list=0, Scrollbar=0, Popover={new:id=>{trace?.push(['popover',id]);return chain;}};",
-  herdr: "export const exec=0, appHome=0, checking=0, run=0, theme=0, panes=0, terminalRows=0, props=0, nextCommand=0, window=0;",
+  herdr: "export let calls=[]; export let tree=null; export const kept={}; export const reset=t=>{calls=[];tree=t;for(const k in kept) delete kept[k];}; export const layout=()=>tree; export const shared=k=>kept[k]; export const setShared=(k,v)=>{kept[k]=v;}; export const spaces=()=>[]; export const run=(name,args)=>{calls.push([name,args?.id ?? args?.props?.view]);}; export const exec=0, appHome=0, checking=0, theme=0, panes=()=>[], terminalRows=0, props=0, nextCommand=0, window=0;",
 };
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -26,6 +26,7 @@ const hooks = registerHooks({
 const {default: Panel} = await import("../main.js");
 const {capture} = await import("gpui-kit");
 const base = await import("gpui-base");
+const app = await import("herdr");
 hooks.deregister();
 
 const cx = {notify() {}, stop_propagation() {}};
@@ -512,6 +513,7 @@ test("stale task cards use attention rather than error ink", () => {
 
 test("Esc out of a full view opened as a tab stays out until the tab is shown again", () => {
   const p = panel("idle","idle");
+  app.reset(null);
   p.full = true; p.focusMode = false; p.from = null; p.targetAt = 0;
   let shown = true, fills = 0, gives = 0;
   p.fullShown = () => shown;
@@ -528,4 +530,27 @@ test("Esc out of a full view opened as a tab stays out until the tab is shown ag
   shown = false; p.fullTick(cx);
   shown = true; p.fullTick(cx);
   assert.equal(fills, 2, "shown anew, it fills the window again");
+});
+
+test("arrows are placed as shares of the stage, so no zoom can shift them off the seats", () => {
+  const p = panel("idle","idle"), made = [];
+  globalThis.window = {paint_path: () => made};
+  const events = drawn(() => { try { p.arrow([], {count:1}, "grey", 200, 100, 20, 10, 100, 50, 180, 90); } catch {} });
+  delete globalThis.window;
+  assert.deepEqual(events.find(([m]) => m === "move_to"), ["move_to", "10%"]);
+  assert.deepEqual(events.find(([m]) => m === "curve_to"), ["curve_to", "90%"]);
+});
+
+const theme = new Proxy({}, {get: (_t, k) => k === "is_dark" ? true : "#22262c"});
+
+test("the stage draws no seats until it knows its size, so they never jump on opening", () => {
+  const p = panel("idle","idle");
+  Object.assign(p.snap, {needs_you:[], posts:[], leases:[]});
+  Object.assign(p, {motion:"off", order:{ensemble:null}, hovered:{ensemble:new Set()}, leftAt:{}, rendered:{}, stageHolders:new Set(),
+    entering:new Set(), leaving:new Map(), flights:[]});
+  p.snap.ensemble.conductor = "docs";
+  const seats = () => drawn(() => p.stageView(theme)).filter(([m, id]) => m === "id" && String(id).startsWith("seat-")).length;
+  assert.equal(seats(), 0);
+  p.stageW = 900; p.stageH = 560;
+  assert.equal(seats(), 2, "the player and you");
 });
