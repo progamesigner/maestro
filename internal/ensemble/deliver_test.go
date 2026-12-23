@@ -281,6 +281,52 @@ func TestDonePlayerWhoStartsWorkingGetsNothing(t *testing.T) {
 	}
 }
 
+// TestBackgroundWorkDoesNotHoldPosts: Claude Code reports working after its turn as long as a shell or monitor
+// it started runs on, which can be hours. Its prompt is free, so posts go in.
+func TestBackgroundWorkDoesNotHoldPosts(t *testing.T) {
+	s, core, c := newEnsemble(t)
+	ctx := context.Background()
+	for _, tc := range []struct {
+		app, state, msg string
+		want            int
+	}{
+		{"claude-code", "working", "1 monitor still running", 1},
+		{"claude-code", "working", "2 shells, 1 monitor still running", 1},
+		{"claude-code", "working", "Running the tests", 0},
+		{"claude-code", "working", "", 0},
+		{"claude-code", "blocked", "1 shell still running", 0},
+		{"another-agent", "working", "1 shell still running", 0},
+	} {
+		s.Post(ctx, c, "pm", "@qa check this")
+		before := len(core.SentTo("t3"))
+		core.Report("t3", hc.AgentStatus{App: tc.app, State: tc.state, Msg: tc.msg}, t0)
+		d := s.Deliver(ctx, c, "qa")
+		if got := len(core.SentTo("t3")) - before; got != tc.want || d.Err != nil {
+			t.Errorf("%s %s %q: typed %d times, want %d (%+v)", tc.app, tc.state, tc.msg, got, tc.want, d)
+		}
+		core.SetStatus("t3", "idle")
+		if d := s.Deliver(ctx, c, "qa"); d.Posts != 1-tc.want {
+			t.Errorf("%s %s %q: %d posts were left, want %d", tc.app, tc.state, tc.msg, d.Posts, 1-tc.want)
+		}
+	}
+}
+
+// TestBackgroundPlayerWhoStartsATurnWaits: the core sees working before and after, so Deliver looks again.
+func TestBackgroundPlayerWhoStartsATurnWaits(t *testing.T) {
+	s, core, c := newEnsemble(t)
+	ctx := context.Background()
+	s.Post(ctx, c, "pm", "@qa check this")
+	core.Report("t3", hc.AgentStatus{App: "claude-code", State: "working", Msg: "1 shell still running"}, t0)
+	core.BeforeGet = func(name string) {
+		if strings.HasPrefix(name, segmentDoc(c.ID, 1)) {
+			core.Report("t3", hc.AgentStatus{App: "claude-code", State: "working", Msg: "Reading files"}, t0)
+		}
+	}
+	if d := s.Deliver(ctx, c, "qa"); d.Posts != 0 || len(core.SentTo("t3")) != 0 {
+		t.Fatalf("delivery = %+v; typed into a player that had started a turn", d)
+	}
+}
+
 // TestSlowSendKeepsThePlayer: a real send can wait about a minute for a person's draft. Another deliverer that
 // arrives meanwhile must still find the player claimed, on the first send and on later, renewed ones.
 func TestSlowSendKeepsThePlayer(t *testing.T) {

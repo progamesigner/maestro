@@ -131,7 +131,7 @@ func (c *Core) Status(_ context.Context, terminal string) (string, error) {
 	if !c.knownLocked(terminal) {
 		return "", c.missingLocked(terminal)
 	}
-	return c.Statuses[terminal], nil
+	return c.termLocked(terminal).Status.Word(), nil
 }
 
 // Send answers as the real core does: invalid_params for an if other than idle or working, kind finished

@@ -4,14 +4,34 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"regexp"
 )
 
 // AgentStatus is one OSC 7501 record.
 type AgentStatus struct {
+	App      string `json:"app,omitempty"`
 	State    string `json:"state"`
 	Kind     string `json:"kind,omitempty"`
 	Msg      string `json:"msg,omitempty"`
 	Progress *int   `json:"progress,omitempty"`
+}
+
+// Background is Maestro's own word for an agent whose turn is over while a shell, monitor or agent it started
+// runs on. The core and the agent still call it working.
+const Background = "background"
+
+// stillRunning is the whole message Claude Code reports then, such as "1 shell still running".
+var stillRunning = regexp.MustCompile(`^\d+ [^\n]+ still running$`)
+
+// Word returns the state, or Background when only background work keeps the agent working; "" for no record.
+func (s *AgentStatus) Word() string {
+	if s == nil {
+		return ""
+	}
+	if s.State == "working" && s.App == "claude-code" && stillRunning.MatchString(s.Msg) {
+		return Background
+	}
+	return s.State
 }
 
 // Terminal is what herdr-core knows about one terminal.

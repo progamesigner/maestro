@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/progamesigner/maestro/internal/hc"
 )
 
 // Delivery is what happened when Maestro tried to reach one player.
@@ -21,7 +23,9 @@ type Delivery struct {
 
 // Deliverable reports whether Maestro may type into a terminal with this status.
 // A blocked agent is waiting for the person, so Maestro never types into it.
-func Deliverable(status string) bool { return status == "idle" || status == "done" }
+func Deliverable(status string) bool {
+	return status == "idle" || status == "done" || status == hc.Background
+}
 
 // longestSend bounds one terminal.send on the real core: up to 60 s waiting for a person to send or clear a
 // draft, then about 5 s to see whether a turn starts.
@@ -64,7 +68,7 @@ func (c *cursorState) setClaim(name string, cl claim) {
 	c.Claims[name] = cl
 }
 
-// Deliver types a player's undelivered posts into its terminal while it is idle or done.
+// Deliver types a player's undelivered posts into its terminal while it is idle, done or in the background.
 // It first claims the player in the cursor document; while the claim lasts no other deliverer types into the
 // player, so the courier and writers racing on one player deliver posts in order. It sends, then moves the
 // cursor past what went in, and keeps going until nothing new is left. A failed send leaves the cursor where it
@@ -198,17 +202,21 @@ func (s *Store) Deliver(ctx context.Context, c *Ensemble, name string) Delivery 
 }
 
 // send types text into a terminal whose status was just seen. The core checks idle or working itself when the
-// text goes in; it cannot check done, so for done the status is read again before the call. The real send then
+// text goes in; it cannot check done or tell Background from a turn, so for those the status is read again before
+// the call. The real send then
 // waits for quiet (3 s, up to 60 s while a person types), and a prompt submitted in that wait gets the post
 // typed into a working agent; the core still refuses a blocked one. herdr-core accepting if: done would close it.
 func (s *Store) send(ctx context.Context, terminal, text, status string) error {
-	if status != "done" {
+	if status == "idle" {
 		return s.Core.Send(ctx, terminal, text, status)
 	}
 	if now, err := s.Core.Status(ctx, terminal); err != nil {
 		return err
-	} else if now != "done" {
-		return fmt.Errorf("%s is %q now, not done", terminal, now)
+	} else if now != status {
+		return fmt.Errorf("%s is %q now, not %s", terminal, now, status)
+	}
+	if status == hc.Background {
+		return s.Core.Send(ctx, terminal, text, "working")
 	}
 	return s.Core.Send(ctx, terminal, text, "")
 }

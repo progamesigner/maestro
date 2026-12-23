@@ -33,7 +33,7 @@ func (d Doc) Exists() bool {
 type Core interface {
 	DocGet(ctx context.Context, name string) (Doc, error)
 	DocSet(ctx context.Context, name string, value any, version uint64) (uint64, error)
-	// Status returns the agent status word of a terminal (idle, working, done, blocked, error), or "" when it reports none.
+	// Status returns the agent status word of a terminal (idle, working, done, blocked, error or Background), or "" when it reports none.
 	// It fails for a terminal that has finished.
 	Status(ctx context.Context, terminal string) (string, error)
 	// Send types text into a terminal only if its status is exactly ifStatus.
@@ -173,10 +173,8 @@ func (c *Client) DocSet(_ context.Context, name string, value any, version uint6
 
 func (c *Client) Status(_ context.Context, terminal string) (string, error) {
 	var res struct {
-		State  string `json:"state"`
-		Status *struct {
-			State string `json:"state"`
-		} `json:"status"`
+		State  string       `json:"state"`
+		Status *AgentStatus `json:"status"`
 	}
 	if err := c.Call("terminal.get", map[string]any{"terminal": terminal}, &res); err != nil {
 		return "", err
@@ -184,10 +182,7 @@ func (c *Client) Status(_ context.Context, terminal string) (string, error) {
 	if res.State == "finished" {
 		return "", &Error{Message: "terminal " + terminal + " has finished", Kind: "finished"}
 	}
-	if res.Status == nil {
-		return "", nil
-	}
-	return res.Status.State, nil
+	return res.Status.Word(), nil
 }
 
 func (c *Client) Send(_ context.Context, terminal, text, ifStatus string) error {

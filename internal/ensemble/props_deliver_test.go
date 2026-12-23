@@ -44,7 +44,7 @@ type crash struct{}
 var (
 	propPlayers   = []string{"pm", "engineer", "qa"}
 	propTerminals = map[string]string{"pm": "t1", "engineer": "t2", "qa": "t3"}
-	propStatuses  = []string{"idle", "working", "blocked", "done", "gone"}
+	propStatuses  = []string{"idle", "working", "blocked", "done", "gone", hc.Background}
 	propTargets   = []string{"pm", "engineer", "qa", "all", "you"}
 )
 
@@ -110,7 +110,11 @@ func (sc *schedule) setStatus(player, st string) {
 		sc.core.Kill(context.Background(), term)
 		return
 	}
-	sc.core.SetStatus(term, st)
+	if st == hc.Background {
+		sc.core.Report(term, hc.AgentStatus{App: "claude-code", State: "working", Msg: "1 shell still running"}, sc.now)
+		return
+	}
+	sc.core.Report(term, hc.AgentStatus{State: st}, sc.now)
 }
 
 // sendCore checks every send and lets the schedule interleave with it. Once a deliverer has crashed, it
@@ -149,7 +153,8 @@ func (sc sendCore) Send(ctx context.Context, terminal, text, ifStatus string) er
 		return errDead
 	}
 	// herdr-core takes only idle or working as a condition; a done player is sent to without one.
-	if ifStatus != "idle" && !(ifStatus == "" && sc.Core.Statuses[terminal] == "done") {
+	word, _ := sc.Core.Status(ctx, terminal)
+	if ifStatus != "idle" && !(ifStatus == "" && word == "done") && !(ifStatus == "working" && word == hc.Background) {
 		t.Fatalf("sent to %s (%s) on condition %q", terminal, sc.Core.Statuses[terminal], ifStatus)
 	}
 	expiry, mode := sc.sc.expiry, byte(0)
@@ -288,6 +293,8 @@ var deliverySeeds = [][]byte{
 	{1, 1 | 3<<2, 0, 0b00010, 2, 1},
 	// engineer idle; while #1 is typed a writer posts #2 and tries to deliver it: #2 must not go first.
 	{1, 1, 0, 0b00010, 1 << 2, 0, 0b00010},
+	// engineer has only background work left; a post goes in, and while it is typed a writer posts #2.
+	{1, 1 | 5<<2, 0, 0b00010, 1 << 2, 0, 0b00010, 2, 1},
 	// engineer idle; #1 waits a minute for a person's draft while a writer posts #2 and delivers: the writer
 	// must find engineer still claimed.
 	{1, 1, 0, 0b00010, 2<<2 | 2, 0, 0b00010, 2, 1},

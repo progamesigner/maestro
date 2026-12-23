@@ -34,7 +34,7 @@ func Couriers(ctx context.Context, t hc.Terminals, id string) ([]hc.Terminal, er
 	return out, nil
 }
 
-// Courier delivers posts to the ensemble's players whenever they become idle or done, until the ensemble closes or
+// Courier delivers posts to the ensemble's players whenever they become idle, done or background, until the ensemble closes or
 // ctx ends. It acts on events and also re-checks everyone every sweep (or every Store.Poll, if shorter) and
 // after missed events. Each attempt is passed to report, including those that delivered nothing. Couriers may
 // run side by side: Deliver moves each cursor with a versioned write, so no post goes in twice.
@@ -106,8 +106,8 @@ func (s *Store) Courier(ctx context.Context, ev hc.Events, id, terminal string, 
 				}
 			}
 		}
-		if !Deliverable(t.StatusWord()) {
-			report(Delivery{Player: name, Status: t.StatusWord()})
+		if word := t.Status.Word(); !Deliverable(word) {
+			report(Delivery{Player: name, Status: word})
 			return
 		}
 		report(s.Deliver(ctx, c, name))

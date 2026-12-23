@@ -41,6 +41,18 @@ func TestDonePlayerGetsPosts(t *testing.T) {
 	c.WaitScreen(eng.Addr, "> [maestro #1 from pm] @engineer you are done, here is more")
 }
 
+// TestBackgroundWorkDoesNotHoldPosts: Claude Code reports working while a shell it started runs on after its turn.
+func TestBackgroundWorkDoesNotHoldPosts(t *testing.T) {
+	c, pm, eng := ensemble(t)
+	courier(t, c)
+	eng.Set("working")
+	mustContain(t, "cue", c.Do(pm.Addr, "cue", "@engineer when your turn is over"), "engineer (working)")
+	eng.Set("working app=claude-code msg=1 shell still running")
+	c.WaitScreen(eng.Addr, "> [maestro #1 from pm] @engineer when your turn is over")
+	mustContain(t, "cue", c.Do(pm.Addr, "cue", "@engineer one more"), "#2")
+	c.WaitScreen(eng.Addr, "> [maestro #2 from pm] @engineer one more")
+}
+
 // TestCourierDeliversWhenPlayerTurnsDone is the courier's side of the same path.
 func TestCourierDeliversWhenPlayerTurnsDone(t *testing.T) {
 	c, pm, eng := ensemble(t)
