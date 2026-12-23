@@ -5,7 +5,7 @@ import { registerHooks } from "node:module";
 // Load the real panel handlers without a desktop window.
 const stubs = {
   "gpui-kit": "export class View {} export const div = () => chain, svg = () => chain, image = () => chain, PathBuilder = {stroke:()=>chain, fill:()=>chain};",
-  "gpui-base": "export const v_flex = () => chain, h_flex = v_flex, InputState=0, Input={new:()=>chain}, ScrollHandle=0, Popover={new:id=>{trace?.push(['popover',id]);return chain;}};",
+  "gpui-base": "export const v_flex = () => chain, h_flex = v_flex, InputState=0, Input={new:()=>chain}, TextareaState=0, Textarea={new:()=>chain}, ScrollHandle=0, Popover={new:id=>{trace?.push(['popover',id]);return chain;}};",
   herdr: "export let calls=[]; export let tree=null; export const kept={}; export const reset=t=>{calls=[];tree=t;for(const k in kept) delete kept[k];}; export const layout=()=>tree; export const shared=k=>kept[k]; export const setShared=(k,v)=>{kept[k]=v;}; export const spaces=()=>[]; export const run=(name,args)=>{calls.push([name,args?.id ?? args?.props?.view]);}; export const exec=0, appHome=0, checking=0, theme=0, panes=()=>[], terminalRows=0, props=0, nextCommand=0, window=0;",
 };
 const hooks = registerHooks({

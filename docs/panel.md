@@ -199,7 +199,7 @@ Under Cues, a cue's header shows `via t7`, the terminal it was sent from, while 
 
 ### Empty and error states
 
-- No ensemble: a short explanation and a start form. When an agent conducts, the panel runs one `baton init --conductor A --title T --goal G --json`, which starts that agent alone and posts the goal to it; the goal is required then, and the conductor adds the players it wants. When you conduct, it runs `baton init --title T [--goal G]`, and you add players yourself.
+- No ensemble: a short explanation and a start form, which **⋯ → Start an ensemble** also opens. **Change** under Repository opens Settings, where you pick the machine. When an agent conducts, the panel runs one `baton init --conductor A --title T --goal G --json`, which starts that agent alone and posts the goal to it; the goal is required then, and the conductor adds the players it wants. When you conduct, it runs `baton init --title T [--goal G]`, and you add players yourself.
 - Several ensembles: a switcher in the header.
 - `baton` missing or the core unreachable: one line saying which, with the command that fixes it. The panel never shows a stack trace. A missing `baton` fails to start. Any other failure exits 1 with `baton: …` on stderr, the core included; there is no separate exit code, so the panel shows that line. It then runs `baton doctor --json`, with the same `--ensemble` as the snapshot, once for that failure, and lists under the line every check that fails or warns, with its fix; a long list scrolls. It asks again only for a new failure, and drops an answer about an earlier one.
 

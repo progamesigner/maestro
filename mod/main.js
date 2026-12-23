@@ -3,7 +3,7 @@
 // The same mod is the full view when a tab opens it with props {view: "full", hub, ensemble}.
 
 import { View, div, svg, image, PathBuilder } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, ScrollHandle, Popover } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, ScrollHandle, Popover } from "gpui-base";
 import { exec, appHome, checking, run, theme, panes, terminalRows, props as hostProps, nextCommand, window as appWindow } from "herdr";
 import * as herdr from "herdr";
 import * as L from "./logic.js";
@@ -95,9 +95,9 @@ export default class MaestroPanel extends View {
       if (!this.recipient && L.splitRecipient(this.composer.value())[0]) this.setDraft(this.composer.value());
       cx.notify();
     });
-    this.titleIn = this.input("Title, e.g. Checkout revamp", (cx) => this.startEnsemble(cx));
-    this.goalIn = this.input("Goal: what the ensemble should get done", (cx) => this.startEnsemble(cx));
-    this.repoIn = this.input("Repository: a folder on that machine, e.g. ~/src/shop", (cx) => this.startEnsemble(cx));
+    this.titleIn = this.input("Checkout revamp", (cx) => this.startEnsemble(cx));
+    this.goalIn = this.watch(TextareaState.new({ placeholder: "What the ensemble should get done", rows: 3 }));
+    this.repoIn = this.input("~/src/shop", (cx) => this.startEnsemble(cx));
     this.roleIn = this.input("Role, e.g. engineer", (cx) => this.addPlayer(cx));
     this.roleIn.on("change", (_e, cx) => cx.notify());
     this.nameIn = this.input("Name (suggested from the role)", (cx) => this.addPlayer(cx));
@@ -301,10 +301,14 @@ export default class MaestroPanel extends View {
   }
 
   input(placeholder, submit) {
-    const s = InputState.new({ placeholder });
+    const s = this.watch(InputState.new({ placeholder }));
+    s.on("submit", (_e, cx) => submit(cx));
+    return s;
+  }
+
+  watch(s) {
     s.on("focus", (_e, cx) => { this.typing++; cx.notify(); });
     s.on("blur", (_e, cx) => { this.typing = Math.max(0, this.typing - 1); cx.notify(); });
-    s.on("submit", (_e, cx) => submit(cx));
     return s;
   }
 
@@ -985,8 +989,8 @@ export default class MaestroPanel extends View {
     const many = (s?.ensembles?.length ?? 0) > 1;
     const menu = () => this.drawerPopover(t,"menu",this.iconBtn(t,"hdr-menu","⋯","More",() => {}));
     const switcher = () => this.drawerPopover(t,"ensembles",div().id("ensemble-switcher").cursor_pointer().text_size(11).text_color(t.muted).child(`▾ ${s.ensembles.length}`));
-    if (!ensemble) return h_flex().id("hdr").px(10).h(34).gap(6).items_center().border_b(1).border_color(t.border).flex_none()
-      .child(div().flex_1().text_size(13).font_semibold().child("Maestro"))
+    if (!ensemble) return h_flex().id("hdr").pl(20).pr(16).pt(14).pb(8).gap(8).items_center().flex_none()
+      .child(div().flex_1().text_size(15).font_semibold().child("Maestro"))
       .when(this.busy,el => el.child(this.busyStatus(t))).child(menu());
     const title = h_flex().id("hdr-title").gap(6).min_w(0).items_center().tooltip(about)
       .child(div().truncate().text_size(15).font_semibold().child(ensemble.title))
@@ -1092,7 +1096,7 @@ export default class MaestroPanel extends View {
         .when(!!this.snap?.ensemble,el => el.child(entry("mi-add","+","Add player","",() => { this.drawer = "add"; this.roleIn.focus(); })))
         .child(entry("mi-start","+","Start an ensemble","",() => { this.drawer = "start"; }))
         .child(this.menuDivider(t))
-        .child(entry("mi-settings","⚙","Settings","",() => { this.batonIn.set_value(localStorage.getItem(this.batonKey()) ?? ""); this.drawer = "settings"; }))
+        .child(entry("mi-settings","⚙","Settings","",() => this.openSettings()))
         .child(entry("mi-help","?","Keyboard shortcuts","?",() => { this.drawer = "help"; }))
         .child(entry("mi-refresh","↻","Refresh now","",cx => cx.spawn(async cx => this.refresh(cx))))
         .when(!!this.snap?.ensemble,el => el.child(this.menuDivider(t)).child(entry("mi-close","×","Close ensemble…","",() => {
@@ -1149,7 +1153,6 @@ export default class MaestroPanel extends View {
           .child(this.btn(t, "set-cancel", "Cancel", (cx) => { this.drawer = null; cx.notify(); }, { always: true })));
     }
     if (d === "add") return this.addView(t, box);
-    if (d === "start") return box("dr-start", this.startForm(t));
     return null;
   }
 
@@ -1169,31 +1172,61 @@ export default class MaestroPanel extends View {
   }
 
   startForm(t) {
-    const f = this.form;
-    return v_flex().gap(8)
-      .child(div().text_size(12).text_color(t.muted).child(`Machine: ${this.hub ?? "this computer"} (change it in ⋯ → Settings)`))
-      .child(this.field(t, this.repoIn, false))
-      .child(this.field(t, this.titleIn, false))
-      .child(this.field(t, this.goalIn, false))
-      .child(div().text_size(11.5).text_color(t.muted)
-        .child(f.conductor === "me" ? "Goal is optional when you conduct." : "Goal is required: the conductor's first cue carries it. It adds the players it needs."))
-      .child(h_flex().gap(8).items_center().child(div().w(64).text_size(12).text_color(t.muted).child("Conductor"))
-        .child(this.chips(t, "conductor", ["me", "agent"], f.conductor, (v) => { f.conductor = v; }, (v) => (v === "me" ? "You" : "An agent"))))
-      .when(f.conductor !== "me", (el) => el.child(h_flex().gap(8).items_center().child(div().w(64).text_size(12).text_color(t.muted).child("Agent"))
-        .child(this.chips(t, "agent", AGENTS, f.agent, (v) => { f.agent = v; }))))
-      .child(h_flex().child(this.btn(t, "start-go", "Start an ensemble", (cx) => this.startEnsemble(cx), { solid: true, h: 26 })));
+    const f = this.form, agentLeads = f.conductor !== "me";
+    const label = (text, note) => h_flex().gap(5).text_size(13).child(div().font_semibold().text_color(t.foreground).child(text))
+      .when(!!note, (el) => el.child(div().text_color(t.muted).child(note)));
+    const box = (el) => el.w_full().px(12).rounded(9).border(1).border_color(t.input ?? t.border).bg(t.background).text_size(13).text_color(t.foreground);
+    const part = (id, text) => {
+      const on = id === f.conductor;
+      return div().id(`conductor-${id}`).flex_1().h_full().flex().items_center().justify_center().rounded(7).cursor_pointer()
+        .text_size(13).text_color(on ? t.foreground : t.muted).when(on, (el) => el.bg(t.selected).font_semibold())
+        .role("button").accessibility_label(`${text} conducts`).on_click((_e, cx) => { f.conductor = id; cx.notify(); }).child(text);
+    };
+    const tile = (a) => {
+      const on = a === f.agent, icon = L.agentIcon(a, this.programs) ?? { path: ICON("agent"), tint: true };
+      return v_flex().id(`agent-${a}`).flex_1().h(76).gap(8).items_center().justify_center().rounded(10).border(1).cursor_pointer()
+        .border_color(on ? t.accent : t.border).bg(on ? L.tint(t.surface ?? t.background, t.accent, 0.12) : t.raised)
+        .hover((st) => st.border_color(on ? t.accent : t.muted)).role("button").accessibility_label(a)
+        .on_click((_e, cx) => { f.agent = a; cx.notify(); })
+        .child(icon.tint ? svg(icon.path).size(22).text_color(on ? t.foreground : t.muted) : image(icon.path).w(22).h(22))
+        .child(div().text_size(12).text_color(on ? t.foreground : t.muted).child(a));
+    };
+    return v_flex().w_full().gap(20)
+      .child(v_flex().gap(6).child(label("Repository"))
+        .child(box(Input.new(this.repoIn)).h(40).font_family("JetBrains Mono"))
+        .child(h_flex().gap(4).text_size(12).text_color(t.muted).child(div().child(`on ${this.hub ?? "this computer"} ·`))
+          .child(div().id("start-machine").cursor_pointer().text_color(t.accent).role("button").child("Change")
+            .on_click((_e, cx) => { this.openSettings(); cx.notify(); }))))
+      .child(v_flex().gap(6).child(label("Title")).child(box(Input.new(this.titleIn)).h(40)))
+      .child(v_flex().gap(6).child(label("Who conducts"))
+        .child(h_flex().h(40).p(3).gap(3).rounded(10).border(1).border_color(t.border).bg(t.background)
+          .child(part("agent", "An agent")).child(part("me", "You"))))
+      .when(agentLeads, (el) => el.child(h_flex().gap(8).children(AGENTS.map(tile))))
+      .child(v_flex().gap(6).child(label("Goal", agentLeads ? "· becomes the first cue" : "· optional"))
+        .child(box(Textarea.new(this.goalIn)).h(84).py(8)))
+      .child(this.btn(t, "start-go", "Start ensemble", (cx) => this.startEnsemble(cx), { solid: true, h: 44, size: 13 })
+        .w_full().justify_center().rounded(10).font_semibold());
   }
 
+  openSettings() {
+    this.batonIn.set_value(localStorage.getItem(this.batonKey()) ?? "");
+    this.drawer = "settings";
+  }
+
+  // The start form: the whole panel with no ensemble open, or over an open one from the ⋯ menu.
   emptyView(t) {
-    const s = this.snap;
-    return v_flex().id("empty").flex_1().min_h(0).max_w(560).p(14).gap(10).overflow_y_scrollbar()
-      .child(div().text_size(15).font_semibold().text_color(t.foreground).child("No ensemble yet"))
-      .child(div().text_size(12.5).line_height("18px").text_color(t.muted)
-        .child("An ensemble is a few coding agents on one board. They cue each other with @name, and this panel tells you when one needs you. You can conduct it, or let an agent conduct."))
-      .when(s.ensembles.length > 0, (el) => el.child(v_flex().gap(4)
-        .child(div().text_size(10.5).font_semibold().text_color(t.dim).child("OPEN ENSEMBLES"))
-        .children(s.ensembles.map((c) => this.btn(t, `open-${c.id}`, c.title, (cx) => { this.ensembleId = c.id; cx.spawn(async (cx) => this.refresh(cx)); })))))
-      .child(this.startForm(t));
+    const s = this.snap, over = !!s.ensemble;
+    return v_flex().id("empty").flex_1().min_h(0).w_full().when(this.full, (el) => el.items_center()).overflow_y_scrollbar()
+      .child(v_flex().w_full().max_w(520).px(20).pt(12).pb(20).gap(20)
+        .child(v_flex().gap(6)
+          .child(h_flex().items_center().child(div().flex_1().text_size(20).line_height("26px").font_semibold().text_color(t.foreground).child("Start an ensemble"))
+            .when(over, (el) => el.child(this.iconBtn(t, "start-close", "✕", "Close", () => { this.drawer = null; }))))
+          .child(div().text_size(13).line_height("20px").text_color(t.muted)
+            .child("A few coding agents on one board. This panel tells you when one needs you.")))
+        .when(!over && s.ensembles.length > 0, (el) => el.child(v_flex().gap(6)
+          .child(div().text_size(13).font_semibold().text_color(t.foreground).child("Open ensembles"))
+          .children(s.ensembles.map((c) => this.btn(t, `open-${c.id}`, c.title, (cx) => { this.ensembleId = c.id; cx.spawn(async (cx) => this.refresh(cx)); }, { h: 34, size: 13 }).rounded(8)))))
+        .child(this.startForm(t)));
   }
 
   // Nothing moves under the pointer: a list keeps its order while a row of it is hovered,
@@ -2486,14 +2519,14 @@ export default class MaestroPanel extends View {
     if (!s && !this.err) body = div().p(14).text_size(12.5).text_color(t.dim).child("Reading the ensemble…");
     else if (!s) body = div().p(14).text_size(12.5).text_color(t.dim).child("The view will fill in once baton answers.");
     else if (!s.ensemble && this.err) body = div().p(14).text_size(12.5).text_color(t.dim).child("The ensemble shows here again once baton answers.");
-    else if (!s.ensemble) body = this.emptyView(t);
+    else if (!s.ensemble || this.drawer === "start") body = this.emptyView(t);
     else if (this.focusMode) body = this.focusView(t);
     else {
       const strip = this.strip(t);
       body = v_flex().flex_1().min_h(0).when(!!strip, el => el.child(strip))
         .when(s.snoozed?.length > 0, el => el.child(this.snoozedView(t))).child(this.tabBody(t, narrow));
     }
-    const drawer = !["menu","ensembles"].includes(this.drawer) && (s || ["settings","help"].includes(this.drawer)) ? this.drawerView(t) : null;
+    const drawer = !["menu","ensembles","start"].includes(this.drawer) && (s || ["settings","help"].includes(this.drawer)) ? this.drawerView(t) : null;
     return v_flex().id("maestro-root").relative().size_full().bg(t.surface ?? t.background).text_color(t.foreground)
       .track_focus(this.handle)
       .on_key_down((e, cx) => this.onKey(e, cx))
@@ -2530,7 +2563,7 @@ export default class MaestroPanel extends View {
     if (!s && !this.err) body = div().p(14).text_size(12.5).text_color(t.dim).child("Reading the ensemble…");
     else if (!s) body = div().p(14).text_size(12.5).text_color(t.dim).child("The panel will fill in once baton answers.");
     else if (!s.ensemble && this.err) body = div().p(14).text_size(12.5).text_color(t.dim).child("The ensemble shows here again once baton answers.");
-    else if (!s.ensemble) body = this.emptyView(t);
+    else if (!s.ensemble || this.drawer === "start") body = this.emptyView(t);
     else if (this.focusMode) body = this.focusView(t);
     else {
       body = v_flex().flex_1().min_h(0)
@@ -2540,7 +2573,7 @@ export default class MaestroPanel extends View {
         .child(this.composerView(t));
     }
     // Menu, Settings and keys work before baton answers, so a wrong hub or baton path can be fixed.
-    const drawer = !["menu","ensembles"].includes(this.drawer) && (s || ["settings","help"].includes(this.drawer)) ? this.drawerView(t) : null;
+    const drawer = !["menu","ensembles","start"].includes(this.drawer) && (s || ["settings","help"].includes(this.drawer)) ? this.drawerView(t) : null;
     return v_flex().id("maestro-root").relative().size_full().bg(t.surface ?? t.background).text_color(t.foreground)
       .track_focus(this.handle)
       .on_key_down((e, cx) => this.onKey(e, cx))
