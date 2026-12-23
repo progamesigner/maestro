@@ -1046,6 +1046,69 @@ export function choiceLines(p, answers) {
   }));
 }
 
+// A line cut after each sentence; joined again it is the same line.
+function sentences(line) {
+  return line.split(/(?<=[。！？][」』）”]*)(?![」』）”])(?=.)|(?<=(?<!\b(?:e\.g|i\.e|vs|etc|\d+))[.!?]["')\]]*)(?=\s)/u);
+}
+
+const LIST_ITEM = /^\s*([-*•]|\d+[.)])\s+(.*)$/;
+
+// A cue as its first sentence, which says what it is about, and the rest.
+export function leadOf(text) {
+  const all = (stripMentions(text) || String(text ?? "")).trim();
+  let lead = "";
+  for (const part of sentences(all.split("\n", 1)[0])) {
+    lead += part;
+    if (columns(lead) >= 10) break;
+  }
+  return { lead: lead.trim(), rest: all.slice(lead.length).trim() };
+}
+
+// Text as short paragraphs: its own lines, with a long one split between sentences. `tight` marks a line
+// that followed the one above without a blank line, `mark` the bullet or number of a list item.
+export function paragraphs(text, most = 200) {
+  const out = [];
+  let tight = false;
+  for (const line of String(text ?? "").split("\n")) {
+    if (!line.trim()) { tight = false; continue; }
+    const item = line.match(LIST_ITEM);
+    let part = "";
+    const push = () => {
+      out.push({ mark: "", text: part.trimEnd(), tight });
+      part = "";
+      tight = false;
+    };
+    if (item) {
+      out.push({ mark: item[1], text: item[2].trimEnd(), tight });
+    } else {
+      for (const next of sentences(line)) {
+        if (part && columns(part + next) > most) { push(); part = next.trimStart(); } else part += next;
+      }
+      push();
+    }
+    tight = true;
+  }
+  return out;
+}
+
+// Width in half-width columns, where a CJK character or an emoji takes two.
+const WIDE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{1f300}-\u{1faff}]/u;
+export function columns(text) {
+  let n = 0;
+  for (const c of String(text ?? "")) n += WIDE.test(c) ? 2 : 1;
+  return n;
+}
+
+export function clip(text, most) {
+  let used = 0, out = "";
+  for (const c of String(text ?? "")) {
+    used += columns(c);
+    if (used > most) return out.trimEnd() + "…";
+    out += c;
+  }
+  return out;
+}
+
 const TASK_YOURS = /\btask #\d+ is yours\b/;
 
 // The Cues tab as blocks: a time line at the start and after a pause or a new day, each cue,

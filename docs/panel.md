@@ -112,7 +112,8 @@ text shows it. Start with `@name` to write to someone else, or select the
 chip of a recipient you picked to remove it. When you conduct, start with a
 name or select a player first.
 
-Up to three recent cues follow the players, fewer in a short sidebar. Select
+Up to three recent cues follow the players, fewer in a short sidebar. Each shows
+its first sentence, and the start of the rest when that sentence is short. Select
 one to open it in **Cues**, or choose **All cues** to browse the board.
 
 ## Focus
@@ -169,7 +170,7 @@ Use `1` for **Stage**, `2` for **Cues** and `3` for **Tasks**. In
 point them at Stage. The Needs you strip shows the most urgent item.
 
 - Stage shows players as circular seats and draws arrows between senders and recipients. Click a seat or use the arrow keys to see the player's task and actions. Choose **More** for a terminal preview, **Show diff** and file leases. **Break…** asks for confirmation before releasing a lease.
-- Cues: filters All, To me, Unanswered (direct questions still awaiting a reply or a targeted answer, ignoring `@all`), Tasks (cues that name `task #N`) and one player. Each cue shows its whole text, in one centered column. A line with the time marks the start, a pause of 30 minutes or more and a new day. Notices in a row from one sender fold into one line, such as "pm gave out 3 tasks"; select it to open them. A question shows its choices side by side: you can answer there while it waits, and afterwards the chosen one is marked. Selecting a cue opens the reader on the right, with Read all and Reply. The list draws the newest 200 cues; "Load older" adds 200 at a time, asking `baton log` when the panel has no more, and puts the cue that was first at the top. When the snapshot's newest cues skip past what the view holds, it reads the gap with `baton log --since N -n 0`.
+- Cues: filters All, To me, Unanswered (direct questions still awaiting a reply or a targeted answer, ignoring `@all`), Tasks (cues that name `task #N`) and one player. Each cue shows its whole text, in one centered column: its first sentence stands out, and a long text is split into short paragraphs between sentences without changing a word. A line with the time marks the start, a pause of 30 minutes or more and a new day. Notices in a row from one sender fold into one line, such as "pm gave out 3 tasks"; select it to open them. A question shows its choices side by side: you can answer there while it waits, and afterwards the chosen one is marked. Selecting a cue opens the reader on the right, with Read all, Reply, the cue's number and the terminal it was sent from. The list draws the newest 200 cues; "Load older" adds 200 at a time, asking `baton log` when the panel has no more, and puts the cue that was first at the top. When the snapshot's newest cues skip past what the view holds, it reads the gap with `baton log --since N -n 0`.
 - Tasks lists open, claimed and completed work. Enter a title at the bottom to add a task. Choose **Give…** to assign it, **Give to…** to change the owner, **Drop** to return it to the open list or **Reopen** to resume completed work.
 - Cue history: History on the Stage replays the cues. The first time it opens for an ensemble the panel reads the whole log once (`baton log -n 0 --json`); after that the snapshot and its `--since` gap fill keep it current. Seats come from today's players and anyone else who sent or got a cue (a dashed seat for one no longer here), and show no status, since baton keeps no past statuses. Arrows count the cues in the 30 minutes before the moment shown. Below the stage, the log is drawn as 60 equal time spans; clicking one moves there and lists its cues beside the stage, and clicking a cue moves to it. Play steps cue by cue at 1, 4 or 16 cues a second, flying each one with full motion; ◀ Cue and Cue ▶ step by hand. Playback stops when the Stage is hidden. Back to live, or Esc, returns to the live stage without flying what the replay skipped.
 - Motion (⋯ → Settings): Full, Reduced or Off. Full flies a dot from sender to recipient for each new cue while the Stage is shown (three at most per pair per refresh), breathes the halo of a playing player and pulses the dashed halo of one that needs you; seats spring to new places. A player who joins fades in and springs up into its seat; one removed fades out where it sat while the others move. While the pointer is on the Stage or its inspector, no seat moves: a player who left keeps a dashed seat, one who joined waits in the caption, and both changes play 0.6 s after the pointer leaves. When an arrow's count or a seat's queued count changes, a ring opens out of the number and fades; a number that just appeared does not pop. Reduced keeps the springs, fades and rings and drops the pulses and dots; Off moves nothing. All of it runs as native transitions, springs and loops, not as renders. A Stage that was hidden flies nothing on return: it shows the state as it is.
@@ -191,7 +192,7 @@ Each player shows a symbol, a color and a word, so color is never the only signa
 
 The conductor has a baton mark (♪) next to its name. A player with undelivered cues shows a small count.
 
-Under Cues, a cue's header shows `via t7`, the terminal it was sent from, while the post is selected or under the pointer. The sender's name is self-declared, so `via` is how you check it.
+Under Cues, the reader names the terminal a cue was sent from. The sender's name is self-declared, so the terminal is how you check it.
 
 ### Keyboard
 

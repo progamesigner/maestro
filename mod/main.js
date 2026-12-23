@@ -1787,9 +1787,36 @@ export default class MaestroPanel extends View {
     cx.notify();
   }
 
+  // Who sent a cue, as the circle beside it.
+  cueFace(t, p, r) {
+    return p.from === this.snap.me ? this.avatar(t, null, r, true) : this.avatar(t, this.player(p.from) ?? { status: "gone" }, r);
+  }
+
+  // Sender, recipients and time on one line; the time keeps its place at the right.
+  cueHead(t, p) {
+    const me = this.snap.me, mine = p.from === me;
+    return h_flex().gap(5).items_center().text_size(12).text_color(t.muted)
+      .child(div().flex_none().font_semibold().text_color(mine ? t.accent : t.foreground).child(mine ? "you" : p.from))
+      .child(div().flex_none().text_color(t.dim).child("→"))
+      .child(div().flex_1().min_w(0).truncate().child(L.recipients(p, me)))
+      .child(div().flex_none().text_color(t.dim).child(L.clock(p.at)));
+  }
+
+  // A cue's whole text: the first sentence stands out when more follows, and long text breathes in paragraphs.
+  cueText(t, p, size = 13) {
+    const { lead, rest } = L.leadOf(p.text), line = `${Math.round(size * 1.6)}px`;
+    const strong = !!rest && L.columns(lead) <= 160;
+    const text = (el) => el.text_size(size).line_height(line).text_color(strong ? L.tint(t.surface ?? t.background, t.foreground, 0.78) : t.foreground);
+    return v_flex().w_full().min_w(0).max_w(720)
+      .when(strong, (el) => el.child(text(div()).font_bold().text_color(t.foreground).child(lead)))
+      .children(L.paragraphs(strong ? rest : L.stripMentions(p.text) || p.text).map((b, i) => {
+        const row = text(b.mark ? h_flex().items_start().gap(8) : div()).mt(i || strong ? (b.tight ? 2 : 8) : 0);
+        return b.mark ? row.child(div().flex_none().min_w(14).text_color(t.muted).child(/\d/.test(b.mark) ? b.mark : "•")).child(div().flex_1().min_w(0).child(b.text)) : row.child(b.text);
+      }));
+  }
+
   // The last cues, right under the players; the rest are a click away in full screen.
   latestCues(t) {
-    const me = this.snap.me;
     // A short sidebar drops the oldest first: a cue takes about 74 px, the link and padding 40.
     const last = this.posts.slice(-Math.max(1, Math.min(3, Math.floor(((this.latestH || 300) - 40) / 74))));
     return v_flex().id("latest").flex_1().min_h(last.length ? 114 : 40).px(16).pt(14).gap(14)
@@ -1800,13 +1827,16 @@ export default class MaestroPanel extends View {
         this.latestH = h;
         cx.notify();
       })
-      .children(last.map((p) => v_flex().id(`latest-${p.seq}`).flex_none().gap(2).cursor_pointer()
-        .on_click((_e, cx) => { this.select({ kind: "post", key: p.seq }); this.openFull("cues"); cx.notify(); })
-        .child(h_flex().gap(5).text_size(12)
-          .child(div().flex_none().font_semibold().text_color(p.from === me ? t.accent : t.foreground).child(p.from === me ? "you" : p.from))
-          .child(div().flex_none().text_color(t.dim).child("→"))
-          .child(div().min_w(0).truncate().text_color(t.muted).child(L.recipients(p, me))))
-        .child(div().text_size(13).line_height("20px").max_h(40).overflow_hidden().text_color(t.foreground).child(L.stripMentions(p.text) || p.text))))
+      .children(last.map((p) => {
+        const { lead, rest } = L.leadOf(p.text), line = Math.floor((this.width - 72) / 7); // columns of 13 px text beside the circle
+        const short = L.columns(lead) <= line;
+        return h_flex().id(`latest-${p.seq}`).flex_none().gap(12).items_start().cursor_pointer()
+          .on_click((_e, cx) => { this.select({ kind: "post", key: p.seq }); this.openFull("cues"); cx.notify(); })
+          .child(div().pt(3).pl(3).flex_none().child(this.cueFace(t, p, 11)))
+          .child(v_flex().flex_1().min_w(0).gap(2).child(this.cueHead(t, p))
+            .child(div().text_size(13).line_height("20px").max_h(40).overflow_hidden().text_color(t.foreground).child(L.clip(lead, line * 2 - 6)))
+            .when(short && !!rest, (el) => el.child(div().truncate().text_size(12).line_height("18px").text_color(t.muted).child(rest.replace(/\s+/g, " ")))));
+      }))
       .child(h_flex().flex_none().child(div().id("all-cues").text_size(12).text_color(t.muted)
         .cursor_pointer().hover((st) => st.text_color(t.foreground))
         .on_click((_e, cx) => { this.openFull("cues"); cx.notify(); }).child(this.posts.length ? "All cues ›" : "No cues yet.")));
@@ -2070,20 +2100,14 @@ export default class MaestroPanel extends View {
   }
 
   cueBlock(t, p) {
-    const me = this.snap.me, mine = p.from === me;
     const sel = this.sel?.kind === "post" && this.sel.key === p.seq;
     const waits = [...this.snap.needs_you, ...(this.snap.snoozed ?? [])].some((n) => n.type === "post" && n.seq === p.seq);
     const bg = sel ? t.selected : waits ? t.raised : t.surface ?? t.background;
     return h_flex().id(`cue-${p.seq}`).p(10).gap(12).items_start().rounded(10).border(1).cursor_pointer()
       .bg(bg).border_color(waits ? t.accent : bg).hover((st) => st.bg(sel ? t.selected : t.hover))
       .on_click((_e, cx) => { this.select(sel ? null : { kind: "post", key: p.seq }); this.handle.focus(); cx.notify(); })
-      .child(div().pt(3).pl(3).flex_none().child(mine ? this.avatar(t, null, 14, true) : this.avatar(t, this.player(p.from) ?? { status: "gone" }, 14)))
-      .child(v_flex().flex_1().min_w(0).gap(4)
-        .child(h_flex().gap(5).items_center().text_size(12).text_color(t.muted)
-          .child(div().flex_none().font_semibold().text_color(mine ? t.accent : t.foreground).child(mine ? "you" : p.from))
-          .child(div().flex_none().child("→"))
-          .child(div().min_w(0).truncate().child(`${L.recipients(p, me)} · ${L.clock(p.at)}`)))
-        .child(div().text_size(13).line_height("20px").text_color(t.foreground).child(L.stripMentions(p.text) || p.text))
+      .child(div().pt(3).pl(3).flex_none().child(this.cueFace(t, p, 14)))
+      .child(v_flex().flex_1().min_w(0).gap(4).child(this.cueHead(t, p)).child(this.cueText(t, p))
         .when(!!p.att, (el) => el.child(div().text_size(12).text_color(t.accent).child(`Read all · ${L.size(p.size)}`)))
         .when(!!p.options, (el) => el.child(this.cueChoices(t, p, waits))));
   }
@@ -2114,22 +2138,27 @@ export default class MaestroPanel extends View {
     const to = p.from === me ? (p.to[0] ?? "all") : p.from;
     const open = this.expanded.has(p.seq);
     const via = L.viaText(p);
-    return v_flex().id("reader").flex_1().min_h(0).p(12).gap(6).overflow_y_scrollbar()
-      .child(h_flex().gap(6).items_center().text_size(12)
-        .child(div().font_semibold().text_color(t.foreground).child(p.from === me ? "you" : p.from))
-        .child(div().text_color(t.dim).child("→"))
-        .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(L.recipients(p, me)))
-        .child(div().text_color(t.dim).child(`#${p.seq} · ${L.clock(p.at)}`)))
-      .when(!!via, (el) => el.child(div().text_size(11).text_color(t.dim).child(via)))
-      .child(div().text_size(13).line_height("19px").text_color(t.foreground).child(L.stripMentions(p.text) || p.text))
+    const fact = (label, value) => h_flex().gap(8).text_size(12).child(div().w(64).flex_none().text_color(t.dim).child(label))
+      .child(div().flex_1().min_w(0).text_color(t.muted).child(value));
+    return v_flex().id("reader").flex_1().min_h(0).p(20).gap(16).overflow_y_scrollbar()
+      .child(h_flex().gap(12).items_center()
+        .child(div().p(3).flex_none().child(this.cueFace(t, p, 16)))
+        .child(v_flex().flex_1().min_w(0).gap(1)
+          .child(div().truncate().text_size(14).font_semibold().text_color(p.from === me ? t.accent : t.foreground).child(p.from === me ? "you" : p.from))
+          .child(div().truncate().text_size(12).text_color(t.muted).child(`to ${L.recipients(p, me)}`)))
+        .child(this.iconBtn(t, "reader-close", "✕", "Close (Esc)", () => { this.sel = null; })))
+      .child(this.cueText(t, p, 14))
       .children(L.choiceLines(p,this.answers).map(choice => this.choiceRow(t,choice,true)))
       .when(!!p.att, (el) => el.child(h_flex().child(this.btn(t, `read-${p.seq}`, open ? "Hide" : `Read all · ${L.size(p.size)}`, (cx) => this.readBody(p.seq, cx), { always: true, h: 22 }))))
       .when(!!p.att && open, (el) => el.child(div().p(8).rounded(5).bg(t.background).border(1).border_color(t.border)
         .text_size(12).line_height("17px").text_color(t.foreground).child(this.bodies[p.seq] ?? "")))
-      .child(h_flex().gap(6).pt(4)
-        .child(this.btn(t, "reader-reply", `Reply to ${to === me ? "you" : to}  r`, (cx) => this.compose(to, cx), { solid: true, always: true }))
+      .child(h_flex().gap(8).pt(4).flex_wrap()
+        .child(this.btn(t, "reader-reply", `Reply to ${to === me ? "you" : to}`, (cx) => this.compose(to, cx), { solid: true, always: true, h: 34, size: 13, tip: "Reply · R" }).px(14).rounded(8))
         .when(to !== "all" && to !== me && this.snap.players.some((m) => m.name === to), (el) =>
-          el.child(this.btn(t, "reader-only", `Only ${to}'s cues`, (cx) => { this.pickCueView(`p:${to}`); cx.notify(); }, { always: true }))));
+          el.child(this.btn(t, "reader-only", `Only ${to}'s cues`, (cx) => { this.pickCueView(`p:${to}`); cx.notify(); }, { always: true, h: 34, size: 13 }).px(14).rounded(8))))
+      .child(v_flex().gap(4).pt(14).border_t(1).border_color(t.border)
+        .child(fact("Cue", `#${p.seq}`)).child(fact("Sent", `${L.clock(p.at)} · ${L.ago(p.at)} ago`))
+        .when(!!via, (el) => el.child(fact("Terminal", via.replace(/^via /, "")))));
   }
 
   showTab(key) {

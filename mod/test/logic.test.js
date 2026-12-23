@@ -1072,3 +1072,35 @@ test("every cue is in exactly one block, in order, whatever mix of notices and t
     assert.deepEqual(L.cueBlocks(posts).flatMap((b) => b.posts.map((p) => p.seq)), posts.map((p) => p.seq));
   }
 });
+
+test("a cue leads with its first sentence, without losing a character", () => {
+  assert.deepEqual(L.leadOf("@pm #56 read-only review done, keep B. The eight parameters are still readable."),
+    { lead: "#56 read-only review done, keep B.", rest: "The eight parameters are still readable." });
+  assert.deepEqual(L.leadOf("@pm @qa 審查完成，建議保留 B。八個參數仍可讀。"), { lead: "審查完成，建議保留 B。", rest: "八個參數仍可讀。" });
+  assert.deepEqual(L.leadOf("Main is v0.3.1 now, e.g. on every hub. Pull it."), { lead: "Main is v0.3.1 now, e.g. on every hub.", rest: "Pull it." });
+  assert.deepEqual(L.leadOf("Plan\n1. first\n2. second"), { lead: "Plan", rest: "1. first\n2. second" });
+  assert.deepEqual(L.leadOf("@all"), { lead: "@all", rest: "" });
+  for (const text of ["ok", "a。b", "Wait... what? Yes!", "收到。", "x. y. z.", "one\n\ntwo. three"]) {
+    const { lead, rest } = L.leadOf(text);
+    assert.equal((lead + rest).replace(/\s/g, ""), text.replace(/\s/g, ""), text);
+  }
+});
+
+test("a long line becomes short paragraphs, and lists keep their marks", () => {
+  const four = "The first sentence is here. The second one follows it. A third one comes next. The fourth one ends it.";
+  assert.deepEqual(L.paragraphs(four, 60).map((p) => p.text),
+    ["The first sentence is here. The second one follows it.", "A third one comes next. The fourth one ends it."]);
+  assert.deepEqual(L.paragraphs("Plan:\n- one. Two.\n2) three\n\nDone"), [
+    { mark: "", text: "Plan:", tight: false }, { mark: "-", text: "one. Two.", tight: true },
+    { mark: "2)", text: "three", tight: true }, { mark: "", text: "Done", tight: false }]);
+  assert.deepEqual(L.paragraphs("他說「好。」然後離開。再見。", 14).map((p) => p.text), ["他說「好。」", "然後離開。", "再見。"]);
+  const long = "word ".repeat(200).trim();
+  assert.equal(L.paragraphs(long)[0].text, long, "one long sentence stays whole");
+});
+
+test("clipped text fits its columns and shows that it was cut", () => {
+  assert.equal(L.clip("ship it", 7), "ship it");
+  assert.equal(L.clip("ship it now", 7), "ship it…");
+  assert.equal(L.clip("建議保留", 4), "建議…");
+  assert.equal(L.clip("建議", 4), "建議");
+});
