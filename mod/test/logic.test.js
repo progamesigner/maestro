@@ -142,6 +142,19 @@ test("only a baton that cannot start passes on to the next path", async () => {
   await assert.rejects(other, (e) => !e.missing && !e.timeout && /cannot be reached/.test(e.message));
 });
 
+test("a hub without baton on its PATH passes on to ~/.local/bin/baton", async () => {
+  const calls = [];
+  const run = async (path) => {
+    calls.push(path);
+    if (path === "baton") throw new Error("cannot start baton: No such file or directory (os error 2)");
+    return { code: 0, stdout: "ok", stderr: "" };
+  };
+  assert.equal((await L.runFirst(L.batonCandidates({ hub: "m1" }), run)).path, ".local/bin/baton");
+  assert.deepEqual(calls, ["baton", ".local/bin/baton"]);
+  assert.equal(L.execFailure(new Error("cannot start baton: program not found")), "missing");
+  assert.equal(L.execFailure(new Error("cannot start baton: boom (os error 32)")), "other");
+});
+
 test("a baton that Windows cannot find or open counts as missing", () => {
   const dir = "C:\\Users\\A B\\.config\\herdr-app/mods/maestro/bin/baton";
   for (const n of [2, 3, 5]) {
