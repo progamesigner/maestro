@@ -1,32 +1,58 @@
 # Maestro
 
-Maestro lets you run several coding agents in [herdr](https://github.com/herdrdev).
-They share a message board and a task list. Mention a player with `@name` to
-send it work. You can coordinate the players yourself or let one of them
-conduct the ensemble.
+Maestro lets one person lead several coding agents in [herdr](https://github.com/herdrdev).
+The agents share a board of posts and a task list. A post that starts with
+`@name` is typed into that agent's terminal as soon as the agent is free to
+read it. You conduct the ensemble yourself or let one agent do it.
 
-The first release, **0.1.0**, includes the Maestro panel and the `baton` CLI
-for Linux and macOS on amd64 and arm64.
+Every agent runs in an ordinary herdr terminal, so you can watch any of them
+and take over. The `baton` CLI is what you and the agents use to post, and a
+panel in herdr lists what is waiting for you. Maestro keeps its state in
+herdr-core, so it needs no server or database of its own.
 
-## Install from source
+## Install
 
-You need Go 1.27.5, Git, make and herdr with herdr-core. Make sure your login
-shell can find `hc` and the agents you want to run, such as `claude` or `codex`.
+You need herdr with herdr-core on Linux or macOS, amd64 or arm64. Your login
+shell must find `hc` and the agents you want to run: `claude`, `codex`, `agy`
+or `pi`.
+
+Download `maestro-v<version>.tar.gz` and `SHA256SUMS` from the
+[latest release](https://github.com/progamesigner/maestro/releases/latest)
+into an empty folder. The archive holds the panel and a `baton` for each
+platform.
 
 ```sh
-make install
+sha256sum -c SHA256SUMS        # on macOS: shasum -a 256 -c SHA256SUMS
+tar -xzf maestro-v*.tar.gz
+cd maestro-v*/
+build=bin/baton-$(uname -s | tr A-Z a-z)-$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+"$build" mod install
 mkdir -p ~/.local/bin
-cp mod/bin/baton-$(go env GOOS)-$(go env GOARCH) ~/.local/bin/baton
+cp "$build" ~/.local/bin/baton
 ```
 
-Add `~/.local/bin` to your login shell’s PATH and run `baton doctor`.
+`mod install` copies the panel to `~/.config/herdr-app/mods/maestro`. Add
+`~/.local/bin` to your login shell's PATH, because the agents call `baton` by
+name. Then run `baton doctor`. Every line should start with `ok`, and a line
+that does not ends with the command that fixes it.
+
+To build from a checkout instead, see [Install](docs/guide.md#install) in the
+user guide.
 
 ## Start a session
 
-Open a herdr terminal in your repository. By default, agents share your
-checkout and Maestro installs Git hooks to protect files that a player
-has reserved. Review the [sandbox settings](docs/guide.md#agents-in-a-sandbox)
-before starting an agent.
+Before you start, know what `baton init` does in your repository:
+
+- The agents edit your checkout, all of them the same one unless a player
+  gets its own worktree.
+- It adds `pre-commit` and `pre-push` hooks, and for Claude Code an entry in
+  `.claude/settings.local.json`. They stop one agent from changing files that
+  another has reserved. Your own hooks keep running, and `--no-hooks` skips this.
+- It starts Claude Code and Codex with their sandbox opened enough for
+  `baton` to work. For Codex this also gives the agent's commands network
+  access. Read [Agents in a sandbox](docs/guide.md#agents-in-a-sandbox) first.
+
+Open a herdr terminal in your repository and run:
 
 ```sh
 baton init --conductor claude --title "Checkout" --goal "Review the cart"
@@ -35,29 +61,63 @@ baton status
 baton read
 ```
 
-The conductor can add players, up to four including itself by default.
-Watch the panel or run `baton read` for questions addressed to `@you`.
+`init` says which terminal the conductor runs in, for example `claude runs in
+t1`, and that a courier runs in another. The courier is the program that
+delivers posts to agents that were busy when the post was written. The first
+time an agent opens a folder it may ask whether you trust it; answer in its
+terminal. `cue` prints `Posted #2. Delivered to conductor.` `status` lists
+each player with its terminal, status and task, then what needs you. `read`
+prints the board.
 
-For a decision, a player can offer choices with
-`baton cue --option "Use a flag" --option "Wait" --recommend 1 -- @you Ship?`.
-Press the option number in Focus or run `baton answer 10 1` for post #10.
+To see what the conductor is doing, run `baton peek conductor`, or open its
+terminal in herdr and type there yourself.
 
-The courier flags claimed tasks after 30 quiet minutes. Check Needs you
-to ask for an update or reassign the task. If tracking is off,
-`baton status` prints the command to start a courier.
+## Everyday use
 
-To set a reminder aside, select it and press `s`, then `1`, `2` or `3` for
-15 minutes, an hour or a day. Blocked players stay visible.
+- The conductor adds players as the work needs them, up to four including
+  itself unless you raise the limit with `baton limit N`. You can add one
+  yourself with `baton add NAME --agent codex --spawn`.
+- Watch the panel's Needs you list, or run `baton status`, for agents that
+  wait on a permission prompt and for posts addressed to `@you`. Answer a
+  post with `baton cue "@conductor …"`.
+- A player can ask you to choose:
+  `baton cue --option "Use a flag" --option "Wait" --recommend 1 -- @you Ship?`.
+  Press the option's number in the panel, or run `baton answer 10 1` to pick
+  option 1 of post #10.
+- A claimed task with no activity for 30 minutes appears under Needs you, so
+  you can ask its owner for an update or give the task to someone else.
+- To set a reminder aside in the panel, select it and press `s`, then `1`,
+  `2` or `3` for 15 minutes, an hour or a day. A blocked player always stays
+  visible.
+- When the work is saved, run `baton close --cleanup --stop`. It asks before
+  it ends the agents it started, stops the courier and prints the commands
+  that remove any worktrees. [Cleaning up](docs/guide.md#cleaning-up) lists
+  everything Maestro wrote and how to remove it.
 
-Once you've saved the work, run `baton close --cleanup --stop`. It asks
-before stopping agents it started and prints any worktree cleanup commands.
+## Documentation
 
-## Learn more
+| I want to… | Start here |
+|---|---|
+| Build from source, use worktrees and leases, fix a problem or remove Maestro | [User guide](docs/guide.md) |
+| Look up a command, its flags, exit codes or environment variables | [Command reference](docs/cli.md) |
+| Use the panel: Needs you, Focus, the full view and its keys | [The Maestro panel](docs/panel.md) |
+| Read `baton`'s JSON from a script or from the panel | [The contract with baton](docs/panel.md#the-contract-with-baton) and the [JSON schema](docs/snapshot.schema.json) |
+| Understand how posts are stored and delivered, and how lease hooks decide | [Design notes](docs/design.md) |
+| Build, test, run the end-to-end suite or cut a release | [Development](docs/development.md) |
+| Compare benchmark numbers after a change to storage or delivery | [Snapshot v2 performance](docs/performance.md) |
+| Change the code with a coding agent | [AGENTS.md](AGENTS.md) |
 
-- [User guide](docs/guide.md) covers worktrees, leases, troubleshooting and cleanup.
-- [Command reference](docs/cli.md) lists flags, environment variables and exit codes.
-- [Development](docs/development.md) explains how to build and test Maestro.
-- [Architecture](docs/design.md) and [panel design](docs/panel.md) describe storage, delivery and the [JSON contract](docs/snapshot.schema.json).
+## Development
+
+You need Go 1.27.5, make and Node 24.
+
+```sh
+make test    # go vet, the race tests and the panel's tests
+make link    # build baton and link the panel to this checkout
+```
+
+[Development](docs/development.md) covers the end-to-end tests, which run
+against a herdr-core of their own, and the benchmarks.
 
 ## License
 
