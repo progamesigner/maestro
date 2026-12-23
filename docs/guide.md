@@ -5,9 +5,11 @@
 - herdr with herdr-core, and `hc` on your PATH, or `BATON_HC` set to its path. `baton` was tested with hc 0.1.23.
 - To start agents with `--spawn`, their CLIs on the PATH that herdr-core gives new terminals: `claude`, `codex`, `agy` or `pi`. herdr-core takes that PATH from your login shell.
 - git, for worktree mode and the lease hooks.
-- Go 1.27.5, to build `baton`.
+- Go 1.27.5 and make, only when you build `baton` from a checkout.
 
 ## Install
+
+The [README](../README.md#install) shows how to install a release. To build from a checkout instead:
 
 ```sh
 make            # static builds for linux and darwin, amd64 and arm64, into mod/bin/
@@ -18,7 +20,7 @@ cp mod/bin/baton-$(go env GOOS)-$(go env GOARCH) ~/.local/bin/baton
 
 Make sure `~/.local/bin` is on your PATH, also in the login shell that herdr-core takes its PATH from: agents call `baton` by name.
 
-`make` stamps each build with `git describe`, which `baton version` prints.
+`make` stamps each build with `v` and the version in the `VERSION` file, which `baton version` prints. A plain `go build` has no stamp and prints the version Go derived for the module.
 
 `make install` runs `baton mod install`. That copies the `mod/` folder to `~/.config/herdr-app/mods/maestro/` (under `$XDG_CONFIG_HOME` when that is set) and puts the build for this machine at `bin/baton`. `make link` does the same with `--link`, so a new `make` takes effect without reinstalling. `baton mod uninstall` removes the folder, or only the link. Both commands touch only what `mod install` made.
 
@@ -65,8 +67,8 @@ The ensemble's state lives in herdr-core shared documents named `maestro-*`, not
 ### Delivery
 
 1. A player runs `baton cue "@engineer the bag UI is yours"`. `@all` or `baton tutti` addresses everyone.
-2. `baton` types the post into each recipient that is idle or done right now: `hc send --if idle` for an idle one, and for a done one a plain send right after reading its status again, since the core cannot check done.
-3. The courier delivers everything else. It is a terminal that `baton init` starts and herdr shows like any other. When a recipient becomes idle or done, the courier types what it has not received yet. It never types into a player that is blocked on a prompt; `baton status` shows that player as blocked, and you answer it in its terminal. It reads the status just before typing, so an agent that turns blocked in that instant, well under a second, can still get the post.
+2. `baton` types the post into each recipient that is idle or done right now. For an idle one it asks herdr-core to send only if the agent is still idle. The core cannot check done, so for a done one `baton` reads the status again and then sends.
+3. The courier delivers everything else. It is a terminal that `baton init` starts and herdr shows like any other. When a recipient becomes idle or done, the courier types what it has not received yet. It never types into a player that is blocked on a prompt, and herdr-core refuses such a send as well; `baton status` shows that player as blocked, and you answer it in its terminal. A done agent that starts a new turn in the instant after its status was read can get the post while it works.
 
 Each player receives posts in order. If the sender crashes after typing a
 post but before recording delivery, the courier may send it again. Once

@@ -1,7 +1,7 @@
 # Snapshot v2 performance
 
-This comparison uses commit `93f036a` as the baseline and the v2 worktree
-as the candidate. Both ran on Linux amd64 with Go 1.27.5 and one Go CPU.
+This comparison uses commit `93f036a` as the baseline and the snapshot
+version 2 code as the candidate. Both ran on Linux amd64 with Go 1.27.5 and one Go CPU.
 The [benchmarks](../internal/ensemble/bench_test.go) use an in-memory core.
 They exclude external processes, the network and panel rendering.
 

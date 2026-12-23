@@ -10,7 +10,6 @@ An ensemble runs without you most of the time. The agents post to each other, ta
 2. **A post is addressed to you** (`@you`): the conductor or a player needs a decision.
 3. **An agent is idle or done with nothing queued**: paid capacity doing nothing. Not urgent, but it adds up.
 4. **Something went wrong**: an agent exited, errored, or a commit was refused over a lease.
-
 5. **A claimed task has stalled**. Check in with the owner or reassign the work.
 
 Everything else, such as who is working on what and what was said, is for awareness. You look at it when you choose to, not when it changes.

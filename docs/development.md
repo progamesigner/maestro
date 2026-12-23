@@ -1,6 +1,6 @@
 # Development
 
-`baton` uses only the Go standard library and builds as a static binary for Linux and macOS:
+`baton` uses only the Go standard library and builds as a static binary for Linux and macOS. You need Go 1.27.5, make and, for the panel's tests, Node 24:
 
 ```sh
 make dist       # four static binaries, stamped from VERSION
