@@ -1049,3 +1049,27 @@ test("on an arc no edge to you or the conductor crosses a label or another seat"
     }
   }
 });
+
+test("cues group into time lines, cues and one line per run of notices from a sender", () => {
+  const at = (h, m) => new Date(2026, 11, 20, h, m).toISOString();
+  const post = (seq, from, time, more = {}) => ({ seq, from, to: ["ui"], at: time, text: `@ui cue ${seq}`, ...more });
+  const yours = (seq, time) => post(seq, "pm", time, { notice: true, text: `@ui task #${seq} is yours: Cart. When it is done, run baton task done ${seq}.` });
+  const blocks = L.cueBlocks([post(1, "you", at(15, 11)), yours(2, at(15, 12)), yours(3, at(15, 12)), post(4, "ui", at(15, 13)),
+    post(5, "ui", at(16, 0), { notice: true }), post(6, "pm", at(16, 0), { notice: true })]);
+  assert.deepEqual(blocks.map((b) => [b.type, b.posts.map((p) => p.seq)]),
+    [["time", []], ["cue", [1]], ["notices", [2, 3]], ["cue", [4]], ["time", []], ["notices", [5]], ["notices", [6]]]);
+  assert.equal(blocks[0].label, "15:11");
+  assert.equal(L.noticeText(blocks[2].posts, "you"), "pm gave out 2 tasks");
+  assert.equal(L.noticeText(blocks[5].posts, "you"), "ui → ui: cue 5");
+  assert.equal(new Set(blocks.map((b) => b.key)).size, blocks.length, "keys are unique");
+  const next = L.cueBlocks([post(1, "you", at(23, 59)), post(2, "you", new Date(2026, 11, 21, 0, 1).toISOString())]);
+  assert.equal(next[2].label, "12/21 00:01", "a new day says so");
+});
+
+test("every cue is in exactly one block, in order, whatever mix of notices and times", () => {
+  for (let run = 0; run < 200; run++) {
+    const posts = Array.from({ length: run % 30 }, (_, i) => ({ seq: i + 1, from: "ab"[(run * 7 + i * i) % 2], to: ["x"], text: "t",
+      notice: (run + i * 3) % 4 < 2, at: (run + i) % 11 ? new Date(1e12 + i * ((run % 5) * 2e7)).toISOString() : "bad" }));
+    assert.deepEqual(L.cueBlocks(posts).flatMap((b) => b.posts.map((p) => p.seq)), posts.map((p) => p.seq));
+  }
+});

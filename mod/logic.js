@@ -1046,14 +1046,35 @@ export function choiceLines(p, answers) {
   }));
 }
 
-// Two choices fit one virtual row. Navigation still counts posts.
-export function cueRows(posts) {
-  const rows = [];
+const TASK_YOURS = /\btask #\d+ is yours\b/;
+
+// The Cues tab as blocks: a time line at the start and after a pause or a new day, each cue,
+// and a run of notices from one sender as one line.
+export function cueBlocks(posts, pause = 30 * 60000) {
+  const blocks = [];
+  let last = null;
   for (const p of posts) {
-    rows.push({p, offset: -1});
-    for (let i = 0; i < (p.options?.length ?? 0); i += 2) rows.push({p, offset:i});
+    const at = new Date(p.at);
+    if (!Number.isNaN(at.getTime())) {
+      const newDay = !!last && last.toDateString() !== at.toDateString();
+      if (!last || newDay || at - last >= pause) {
+        const day = newDay ? `${at.getMonth() + 1}/${at.getDate()} ` : "";
+        blocks.push({ type: "time", key: `t${p.seq}`, posts: [], label: day + clock(p.at) });
+      }
+      last = at;
+    }
+    const prev = blocks[blocks.length - 1];
+    if (!p.notice) blocks.push({ type: "cue", key: `c${p.seq}`, posts: [p] });
+    else if (prev?.type === "notices" && prev.posts[0].from === p.from) prev.posts.push(p);
+    else blocks.push({ type: "notices", key: `n${p.seq}`, posts: [p] });
   }
-  return rows;
+  return blocks;
+}
+
+export function noticeText(posts, me) {
+  const [p] = posts, from = p.from === me ? "you" : p.from;
+  if (posts.length === 1) return `${from} → ${recipients(p, me)}: ${stripMentions(p.text).replace(/\s+/g, " ")}`;
+  return posts.every((x) => TASK_YOURS.test(x.text ?? "")) ? `${from} gave out ${posts.length} tasks` : `${posts.length} notices from ${from}`;
 }
 
 // ---- full screen ----

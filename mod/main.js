@@ -3,7 +3,7 @@
 // The same mod is the full view when a tab opens it with props {view: "full", hub, ensemble}.
 
 import { View, div, svg, image, PathBuilder } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, ScrollHandle, VirtualListScrollHandle, v_virtual_list, Scrollbar, Popover } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, ScrollHandle, Popover } from "gpui-base";
 import { exec, appHome, checking, run, theme, panes, terminalRows, props as hostProps, nextCommand, window as appWindow } from "herdr";
 import * as herdr from "herdr";
 import * as L from "./logic.js";
@@ -13,7 +13,7 @@ const AGENTS = ["claude", "codex", "agy", "pi"];
 const MODES = ["shared", "worktree", "readonly"];
 const MODE_LABEL = { shared: "Shared checkout", worktree: "Own worktree", readonly: "Read-only" };
 const ROW = 26;
-const CUE_H = 46;
+const CUES_SHOWN = 200; // cues drawn at once; "Load older" adds as many
 const ICON = (name) => `mods/${MOD}/icons/${name}.svg`;
 const KEYS = [
   ["1 … 4", "answer the selected ask, Focus ask or hovered strip"],
@@ -37,6 +37,8 @@ export default class MaestroPanel extends View {
     this.loadingOlder = false;
     this.shownCues = [];
     this.cueRows = [];
+    this.cueCount = CUES_SHOWN;
+    this.openNotices = new Set();
     this.stripOpen = false;
     this.stripHeld = null; // the strip's item while the pointer is on it
     this.wasShown = false;
@@ -79,7 +81,7 @@ export default class MaestroPanel extends View {
     this.handle = cx.focus_handle();
     this.ensembleScroll = ScrollHandle.new();
     this.needsScroll = ScrollHandle.new();
-    this.cueScroll = VirtualListScrollHandle.new();
+    this.cueScroll = ScrollHandle.new();
 
     this.peeks = new Map();
     this.peekWant = new Set();
@@ -421,6 +423,8 @@ export default class MaestroPanel extends View {
       this.expanded = new Set();
       this.unseen = 0;
       this.scrollToEnd = true;
+      this.cueCount = CUES_SHOWN;
+      this.openNotices.clear();
       this.diff = null;
       this.peeks.clear();
       this.replyTo = this.replyIn = null;
@@ -498,7 +502,7 @@ export default class MaestroPanel extends View {
     if (!this.full) return true;
     const s = this.cueScroll;
     const c = s.content_size(), v = s.viewport_size(), o = s.offset();
-    return c.height <= v.height + 1 || o.y + v.height >= c.height - 4;
+    return c.height <= v.height + 1 || o.y + v.height >= c.height - 8; // the list ends in 6 px of padding
   }
 
   // Runs baton commands one after another, then snapshots at once.
@@ -790,7 +794,7 @@ export default class MaestroPanel extends View {
     const at = list.findIndex((x) => x.kind === this.sel?.kind && x.key === this.sel?.key);
     const next = list[at < 0 ? (by > 0 ? 0 : list.length - 1) : Math.max(0, Math.min(list.length - 1, at + by))];
     this.select(next);
-    if (next.kind === "post") return this.cueScroll.scroll_to_item(this.cueRows.findIndex(r => r.p.seq === next.key), "center");
+    if (next.kind === "post") return this.cueScroll.scroll_to_item(this.cueRow(next.key));
     const rows = this.rendered[next.kind === "need" ? "needs" : "ensemble"];
     const i = rows.findIndex((r) => r.key === next.key);
     (next.kind === "need" ? this.needsScroll : this.ensembleScroll).scroll_to_item(i);
@@ -1684,10 +1688,6 @@ export default class MaestroPanel extends View {
     return v_flex().gap(6).children(kids);
   }
 
-  optionText(t,p, start = 0, count = 4) {
-    return L.choiceLines(p, this.answers).slice(start,start+count).map(choice => this.choiceRow(t,choice).text_size(12.5));
-  }
-
   // One list: work in progress first, then open, then done. Each row: owner, title, progress, one action.
   taskListView(t) {
     const s = this.snap;
@@ -1803,22 +1803,33 @@ export default class MaestroPanel extends View {
     });
   }
 
-  // Keeps the row at the top of the list in place while older cues land above it.
+  // Shows older cues, asking the log when none are left here, and keeps the oldest one shown in place.
   loadOlder(cx) {
     if (this.loadingOlder) return;
-    const top = this.cueRows[Math.floor(this.cueScroll.offset().y / CUE_H)]?.p.seq;
+    const top = this.shownCues[0]?.seq;
+    const show = (cx) => {
+      this.cueCount += CUES_SHOWN;
+      this.loadingOlder = false;
+      cx.notify();
+      // Scrolling moves as little as it can, so coming up from the end puts that cue at the top.
+      cx.timer.after(50, (cx) => { this.cueScroll.scroll_to_item(this.cueRows.length - 1); cx.notify(); });
+      cx.timer.after(100, (cx) => { const i = this.cueRow(top); if (i >= 0) this.cueScroll.scroll_to_item(i); cx.notify(); });
+    };
+    if (L.cueFilter(this.posts, this.cueView, this.snap?.me).length > this.cueCount) return show(cx);
     this.older = L.olderWindow(Math.max(this.older, this.posts.length));
     this.loadingOlder = true;
     cx.notify();
-    this.readLog(["-n", String(this.older)], cx, () => {
-      this.loadingOlder = false;
-      const i = L.cueRows(L.cueFilter(this.posts, this.cueView, this.snap?.me)).findIndex(r => r.p.seq === top);
-      if (i >= 0) this.cueScroll.scroll_to_item(i, "top");
-    });
+    this.readLog(["-n", String(this.older)], cx, show);
+  }
+
+  // The row a cue is drawn in, inside a run of notices or on its own.
+  cueRow(seq) {
+    return this.cueRows.findIndex((b) => b.posts.some((p) => p.seq === seq));
   }
 
   pickCueView(key) {
     this.cueView = key;
+    this.cueCount = CUES_SHOWN;
     this.scrollToEnd = true;
     this.unseen = 0;
   }
@@ -1826,20 +1837,23 @@ export default class MaestroPanel extends View {
   cuesTab(t, narrow) {
     const s = this.snap;
     const me = s.me;
-    const list = L.cueFilter(this.posts, this.cueView, me);
-    this.shownCues = list;
-    const entries = this.cueRows = L.cueRows(list);
+    const all = L.cueFilter(this.posts, this.cueView, me), list = all.slice(-this.cueCount);
+    const blocks = this.cueRows = L.cueBlocks(list).flatMap((b) => b.type === "notices" && this.openNotices.has(b.key)
+      ? [{ ...b, posts: [] }, ...b.posts.map((p) => ({ type: "cue", key: `c${p.seq}`, posts: [p] }))] : [b]);
+    this.shownCues = blocks.flatMap((b) => b.posts.slice(0, 1));
     if (this.unseen && this.atBottom()) this.unseen = 0;
-    if (this.scrollToEnd && list.length) {
-      this.cueScroll.scroll_to_bottom();
+    if (this.scrollToEnd && blocks.length) {
+      this.cueScroll.scroll_to_item(blocks.length - 1);
       this.scrollToEnd = false;
     }
     const pick = (key) => (_e, cx) => { this.pickCueView(this.cueView === key && key !== "all" ? "all" : key); cx.notify(); };
-    const chip = (key, label) => div().id(`cv-${key}`).px(12).h(30).flex().items_center().rounded(15).cursor_pointer().text_size(12.5)
+    const chip = (key, label) => div().id(`cv-${key}`).px(12).h(30).flex().items_center().rounded(15).cursor_pointer().text_size(13)
       .text_color(this.cueView === key ? t.foreground : t.muted).when(this.cueView === key, (el) => el.bg(t.selected).font_semibold())
       .hover((st) => st.bg(this.cueView === key ? t.selected : t.hover))
       .on_click(pick(key)).child(label);
-    const bar = h_flex().id("cue-bar").px(24).py(10).gap(6).items_center().flex_wrap().flex_none()
+    // Everything in this tab shares one centred column.
+    const column = (el) => h_flex().w_full().flex_none().justify_center().px(24).child(el.w_full().max_w(932));
+    const bar = column(h_flex().id("cue-bar").pt(12).pb(6).gap(6).items_center().flex_wrap()
       .child(chip("all", "All"))
       .child(chip("me", "To me"))
       .child(div().w(1).h(18).mx(6).bg(t.border))
@@ -1848,23 +1862,15 @@ export default class MaestroPanel extends View {
         return div().id(`cv-p:${m.name}`).p(3).rounded(20).cursor_pointer().when(on, (el) => el.bg(t.selected))
           .tooltip(on ? `Showing ${m.name}'s cues` : `Only ${m.name}'s cues`).on_click(pick(`p:${m.name}`)).child(this.avatar(t, m, 12));
       }))
-      .when(this.cueView === "unanswered" || this.cueView === "tasks", (el) => el.child(chip(this.cueView, this.cueView === "tasks" ? "Tasks" : "Unanswered")));
-    const first = this.posts[0]?.seq ?? 1;
-    const older = first > 1
-      ? h_flex().id("older").px(10).h(26).gap(8).items_center().flex_none().border_b(1).border_color(t.border).text_size(11.5).text_color(t.dim)
-        .child(`Showing #${first}–#${s.last_seq}`)
-        .child(this.btn(t, "older-go", this.loadingOlder ? "Loading…" : "Load older", (cx) => this.loadOlder(cx), { always: true, h: 20, size: 11.5 }))
+      .when(this.cueView === "unanswered" || this.cueView === "tasks", (el) => el.child(chip(this.cueView, this.cueView === "tasks" ? "Tasks" : "Unanswered"))));
+    const older = (this.posts[0]?.seq ?? 1) > 1 || all.length > list.length
+      ? column(h_flex().id("older").py(4).justify_center()
+        .child(this.btn(t, "older-go", this.loadingOlder ? "Loading…" : "Load older", (cx) => this.loadOlder(cx), { always: true, h: 26 })))
       : null;
     const rows = list.length
-      ? div().flex_1().min_h(0).relative()
-        .child(v_virtual_list("cue-list", entries.length, CUE_H, i => entries[i].p.seq + ":" + entries[i].offset,
-          range => entries.slice(range.start, range.end).map(({p,offset}) => offset < 0 ? this.cueRow(t,p)
-            : v_flex().h(CUE_H).pl(60).pr(24).text_color(t.muted).text_size(12).children(this.optionText(t,p,offset,2))))
-          // Rows of a virtual list can't hold their own handlers: the list reports the row's key.
-          .on_item_click((key, cx) => { this.select({ kind: "post", key: Number(key.split(":")[0]) }); this.handle.focus(); cx.notify(); })
-          .track_scroll(this.cueScroll).size_full())
-        .child(Scrollbar.vertical("cue-list").absolute().inset_0())
-      : div().flex_1().p(12).text_size(12.5).text_color(t.dim).child(this.cueView === "all" ? "No cues yet. Write one below: @name …" : "No cues match this filter.");
+      ? v_flex().id("cue-list").flex_1().min_h(0).py(6).overflow_y_scrollbar().track_scroll(this.cueScroll)
+        .children(blocks.map((b) => column(b.type === "time" ? this.timeLine(t, b) : b.type === "notices" ? this.noticeLine(t, b) : this.cueBlock(t, b.posts[0]))))
+      : column(div().py(12).text_size(13).text_color(t.dim).child(this.cueView === "all" ? "No cues yet. Write one below." : "No cues match this filter.")).flex_1().items_start();
     const pill = this.unseen > 0 ? h_flex().id("new-pill").justify_center().py(3).cursor_pointer().bg(t.raised).flex_none()
       .border_t(1).border_color(t.border).text_size(12).text_color(t.accent)
       .on_click((_e, cx) => { this.scrollToEnd = true; this.unseen = 0; cx.notify(); })
@@ -1878,24 +1884,54 @@ export default class MaestroPanel extends View {
       .child(v_flex().w(380).h_full().flex_none().border_l(1).border_color(t.border).child(this.readerView(t)));
   }
 
-  cueRow(t, p) {
-    const me = this.snap.me;
+  timeLine(t, b) {
+    const rule = () => div().flex_1().h(1).bg(t.border);
+    return h_flex().gap(10).py(8).items_center().text_size(12).text_color(t.dim).child(rule()).child(div().child(b.label)).child(rule());
+  }
+
+  noticeLine(t, b) {
+    const open = this.openNotices.has(b.key);
+    const first = Number(b.key.slice(1)), sel = this.sel?.kind === "post" && this.sel.key === first && !open;
+    const posts = open ? this.posts.filter((p) => p.seq === first) : b.posts;
+    return h_flex().id(`notices-${b.key}`).h(34).pl(52).pr(10).gap(6).items_center().rounded(8).cursor_pointer()
+      .when(sel, (el) => el.bg(t.selected)).hover((st) => st.bg(sel ? t.selected : t.hover)).text_size(12).text_color(t.muted)
+      .on_click((_e, cx) => { if (!this.openNotices.delete(b.key)) this.openNotices.add(b.key); cx.notify(); })
+      .child(div().flex_none().child(open ? "▾" : "▸"))
+      .child(div().flex_1().min_w(0).truncate().child(open ? `Notices from ${posts[0]?.from ?? "baton"}` : L.noticeText(b.posts, this.snap.me)));
+  }
+
+  cueBlock(t, p) {
+    const me = this.snap.me, mine = p.from === me;
     const sel = this.sel?.kind === "post" && this.sel.key === p.seq;
-    const mine = p.from !== me && (p.to ?? []).includes(me);
-    const who = p.from === me ? null : this.player(p.from);
-    return h_flex().id(`cue-${p.seq}`).h(CUE_H).flex_none().px(24).gap(12).items_center().cursor_pointer()
-      .bg(sel ? t.selected : t.surface ?? t.background).hover((st) => st.bg(sel ? t.selected : t.hover))
-      .border_l(2).border_color(mine ? t.accent : t.surface ?? t.background)
-      .child(p.from === me ? this.avatar(t, null, 12, true) : who ? this.avatar(t, who, 12) : div().size(24).flex_none())
-      .child(v_flex().flex_1().min_w(0).gap(1)
-      .child(h_flex().gap(5).items_center().text_size(11.5)
-        .child(div().flex_none().text_color(t.dim).child(L.clock(p.at)))
-        .child(div().flex_none().font_semibold().text_color(p.from === me ? t.accent : t.foreground).child(p.from === me ? "you" : p.from))
-        .child(div().flex_none().text_color(t.dim).child("→"))
-        .child(div().min_w(0).truncate().text_color(t.muted).child(L.recipients(p, me)))
-        .child(div().flex_1())
-        .when(!!p.att, (el) => el.child(div().flex_none().text_color(t.dim).child(L.size(p.size)))))
-      .child(div().truncate().text_size(12.5).text_color(t.foreground).child(L.stripMentions(p.text) || p.text)));
+    const waits = [...this.snap.needs_you, ...(this.snap.snoozed ?? [])].some((n) => n.type === "post" && n.seq === p.seq);
+    const bg = sel ? t.selected : waits ? t.raised : t.surface ?? t.background;
+    return h_flex().id(`cue-${p.seq}`).p(10).gap(12).items_start().rounded(10).border(1).cursor_pointer()
+      .bg(bg).border_color(waits ? t.accent : bg).hover((st) => st.bg(sel ? t.selected : t.hover))
+      .on_click((_e, cx) => { this.select(sel ? null : { kind: "post", key: p.seq }); this.handle.focus(); cx.notify(); })
+      .child(div().pt(3).pl(3).flex_none().child(mine ? this.avatar(t, null, 14, true) : this.avatar(t, this.player(p.from) ?? { status: "gone" }, 14)))
+      .child(v_flex().flex_1().min_w(0).gap(4)
+        .child(h_flex().gap(5).items_center().text_size(12).text_color(t.muted)
+          .child(div().flex_none().font_semibold().text_color(mine ? t.accent : t.foreground).child(mine ? "you" : p.from))
+          .child(div().flex_none().child("→"))
+          .child(div().min_w(0).truncate().child(`${L.recipients(p, me)} · ${L.clock(p.at)}`)))
+        .child(div().text_size(13).line_height("20px").text_color(t.foreground).child(L.stripMentions(p.text) || p.text))
+        .when(!!p.att, (el) => el.child(div().text_size(12).text_color(t.accent).child(`Read all · ${L.size(p.size)}`)))
+        .when(!!p.options, (el) => el.child(this.cueChoices(t, p, waits))));
+  }
+
+  // A question's choices side by side: buttons while it waits for you, then a record of the answer.
+  cueChoices(t, p, waits) {
+    const choices = L.choiceLines(p, this.answers), chosen = choices.some((c) => c.chosen);
+    return h_flex().pt(4).gap(8).flex_wrap().items_center()
+      .children(choices.map((c) => {
+        const solid = waits ? c.recommended : c.chosen;
+        const text = `${c.number}  ${c.text}${c.recommended ? " ★" : ""}`;
+        if (waits) return this.btn(t, `cue-option-${p.seq}-${c.number}`, text, (cx) => { cx.stop_propagation(); this.answer(p, String(c.number), cx); },
+          { solid, h: 30, tip: c.recommended ? `${c.text} (recommended)` : c.text }).px(12).rounded(7);
+        return div().h(30).px(12).flex().items_center().rounded(7).border(1).border_color(solid ? t.solid : t.border).text_size(12)
+          .text_color(solid ? t.solid_foreground : t.muted).when(solid, (el) => el.bg(t.solid)).child(text);
+      }))
+      .when(!waits && chosen, (el) => el.child(div().text_size(12).text_color(L.readable(t.ansi2, t.surface ?? t.background, t.foreground)).child("✓ answered")));
   }
 
   // The selected cue in full, with its reply.

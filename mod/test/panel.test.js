@@ -5,7 +5,7 @@ import { registerHooks } from "node:module";
 // Load the real panel handlers without a desktop window.
 const stubs = {
   "gpui-kit": "export class View {} export const div = () => chain, svg = () => chain, image = () => chain, PathBuilder = {stroke:()=>chain, fill:()=>chain};",
-  "gpui-base": "export const v_flex = () => chain, h_flex = v_flex, InputState=0, Input={new:()=>chain}, ScrollHandle=0, VirtualListScrollHandle=0, v_virtual_list=0, Scrollbar=0, Popover={new:id=>{trace?.push(['popover',id]);return chain;}};",
+  "gpui-base": "export const v_flex = () => chain, h_flex = v_flex, InputState=0, Input={new:()=>chain}, ScrollHandle=0, Popover={new:id=>{trace?.push(['popover',id]);return chain;}};",
   herdr: "export let calls=[]; export let tree=null; export const kept={}; export const reset=t=>{calls=[];tree=t;for(const k in kept) delete kept[k];}; export const layout=()=>tree; export const shared=k=>kept[k]; export const setShared=(k,v)=>{kept[k]=v;}; export const spaces=()=>[]; export const run=(name,args)=>{calls.push([name,args?.id ?? args?.props?.view]);}; export const exec=0, appHome=0, checking=0, theme=0, panes=()=>[], terminalRows=0, props=0, nextCommand=0, window=0;",
 };
 const hooks = registerHooks({
@@ -592,6 +592,19 @@ test("the stage draws no seats until it knows its size, so they never jump on op
   assert.equal(seats(), 2, "the player and you");
 });
 
+test("a question says it was answered only when a choice was taken", () => {
+  const p = panel("idle","idle"), ask = {seq:3, from:"pm", to:["you"], at:new Date().toISOString(), text:"@you ship?", options:["Yes","No"], recommend:1};
+  Object.assign(p.snap, {me:"you", needs_you:[], snoozed:[]});
+  p.answers = new Map();
+  const texts = () => drawn(() => p.cueBlock(theme, ask)).filter(([m]) => m === "child").map(([, text]) => text);
+  assert.ok(!texts().includes("✓ answered"));
+  p.answers = new Map([[3, 1]]);
+  assert.ok(texts().includes("✓ answered"));
+  p.answers = new Map();
+  p.snap.snoozed = [{type:"post", seq:3}];
+  assert.ok(drawn(() => p.cueBlock(theme, ask)).some(([m, id]) => m === "id" && id === "cue-option-3-1"), "a snoozed question can still be answered");
+});
+
 test("Esc gives the blocks back even before the full view took over their record", () => {
   const p = panel("idle","idle");
   app.reset(TREE);
@@ -619,4 +632,14 @@ test("macOS hiding the window while it goes full screen does not bring the block
   p.fullTick({...cx, spawn() {}});
   delete globalThis.window;
   assert.deepEqual(app.calls, [["layout.show","side"]], "another tab in front does");
+});
+
+test("new cues are followed while the last one is in view, whatever padding is under it", () => {
+  const p = panel("idle","idle");
+  p.full = true;
+  const at = y => ({content_size:() => ({height:1000}), viewport_size:() => ({height:400}), offset:() => ({y})});
+  p.cueScroll = at(594);
+  assert.equal(p.atBottom(), true);
+  p.cueScroll = at(560);
+  assert.equal(p.atBottom(), false);
 });
