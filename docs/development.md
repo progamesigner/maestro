@@ -54,7 +54,8 @@ workflow verifies the tag and uses the Actions API to require successful
 `checks.yaml` results from a `main` push at the same SHA. Tag pushes build and
 verify the four binaries without repeating the full test suite.
 
-The workflow uploads assets to a draft before publishing automatically.
+The workflow uses the tag as the release title, uploads the assets to a draft
+and publishes it automatically.
 Rerunning it resumes a draft; an already published release must have identical
 archive and checksum assets. A moved tag, mismatched version or missing main
 checks fails the release. There is no manual deployment trigger.

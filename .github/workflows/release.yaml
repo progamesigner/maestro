@@ -76,7 +76,7 @@ jobs:
             exit 0
           fi
         else
-          gh release create "$tag" --verify-tag --draft --title "Maestro $tag" --generate-notes --prerelease="$PRERELEASE"
+          gh release create "$tag" --verify-tag --draft --title "$tag" --generate-notes --prerelease="$PRERELEASE"
         fi
         gh release upload "$tag" "dist/$archive" dist/SHA256SUMS --clobber
         gh release edit "$tag" --tag "$tag" --verify-tag --draft=false --prerelease="$PRERELEASE"
