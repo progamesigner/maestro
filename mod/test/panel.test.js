@@ -541,6 +541,43 @@ test("arrows are placed as shares of the stage, so no zoom can shift them off th
   assert.deepEqual(events.find(([m]) => m === "curve_to"), ["curve_to", "90%"]);
 });
 
+const TREE = {id:"root", type:"row", children:[{id:"side"},{id:"work", content:{tab:"active"}}]};
+
+test("Full screen hides the blocks around the tab in the same step that opens it", () => {
+  const p = panel("idle","idle");
+  app.reset(TREE);
+  p.hub = null;
+  globalThis.window = {is_fullscreen: () => true};
+  p.openFull();
+  delete globalThis.window;
+  assert.deepEqual(app.calls, [["tab.new","full"],["layout.hide","side"]]);
+  assert.deepEqual(app.kept["maestro.hidden"].ids, ["side"]);
+});
+
+test("the full view takes over blocks already hidden for it and gives them back on Esc", () => {
+  const p = panel("idle","idle");
+  app.reset(TREE);
+  app.setShared("maestro.hidden", {ids:["side"], os:false, at:Date.now()});
+  Object.assign(p, {full:true, focusMode:false, from:null, targetAt:0, fullShown:() => true});
+  p.fullTick({...cx, spawn() {}});
+  assert.deepEqual(app.calls, [], "nothing is hidden twice");
+  p.exitFull();
+  assert.deepEqual(app.calls, [["layout.show","side"]]);
+});
+
+test("Full screen from the sidebar works again after Esc on the same tab", () => {
+  const p = panel("idle","idle");
+  Object.assign(p, {full:true, focusMode:false, stayOut:true, targetAt:0, fullShown:() => true, hub:null, refresh() {}});
+  app.reset(TREE);
+  app.setShared("maestro.hidden", {ids:["side"], os:false, at:Date.now()});
+  app.setShared("maestro.target", {hub:"", ensemble:"abc", tab:null, at:5});
+  p.useHub = () => {};
+  p.fullTick({...cx, spawn() {}});
+  app.setShared("maestro.target", null);
+  assert.deepEqual(p.hidden.ids, ["side"]);
+  assert.equal(p.stayOut, false);
+});
+
 const theme = new Proxy({}, {get: (_t, k) => k === "is_dark" ? true : "#22262c"});
 
 test("the stage draws no seats until it knows its size, so they never jump on opening", () => {
@@ -553,4 +590,33 @@ test("the stage draws no seats until it knows its size, so they never jump on op
   assert.equal(seats(), 0);
   p.stageW = 900; p.stageH = 560;
   assert.equal(seats(), 2, "the player and you");
+});
+
+test("Esc gives the blocks back even before the full view took over their record", () => {
+  const p = panel("idle","idle");
+  app.reset(TREE);
+  app.setShared("maestro.hidden", {ids:["side"], os:false, at:Date.now()});
+  Object.assign(p, {full:true, hidden:null, from:null});
+  p.exitFull();
+  assert.deepEqual(app.calls, [["layout.show","side"]]);
+  assert.equal(app.kept["maestro.hidden"], null);
+});
+
+test("macOS hiding the window while it goes full screen does not bring the blocks back", () => {
+  const p = panel("idle","idle");
+  app.reset(TREE);
+  let visible = true, front = true;
+  Object.assign(p, {full:true, focusMode:false, hidden:{ids:["side"], os:true, at:Date.now()}, from:null, targetAt:0,
+    fullShown:(seen = visible) => front && seen});
+  visible = false;
+  assert.equal(p.fullTick({...cx, spawn() {}}), true, "nothing to draw meanwhile");
+  assert.deepEqual(app.calls, []);
+  visible = true;
+  p.fullTick({...cx, spawn() {}});
+  assert.deepEqual(app.calls, [], "nor is anything hidden twice");
+  front = false;
+  globalThis.window = {is_fullscreen: () => false};
+  p.fullTick({...cx, spawn() {}});
+  delete globalThis.window;
+  assert.deepEqual(app.calls, [["layout.show","side"]], "another tab in front does");
 });

@@ -150,8 +150,9 @@ after three seconds. New items wait there until you open Focus again.
 
 The sidebar stacks Needs you, players, recent cues and the composer in
 one column. Choose **Full screen** in the header or **⋯ → Open full view**
-to open a herdr tab for the current machine and ensemble. Press Esc to
-close a selection or return from full screen.
+to open a herdr tab for the current machine and ensemble. The tab fills the
+window as it opens: the panel hides the blocks around it and shows them again
+when you leave. Press Esc to close a selection or return from full screen.
 
 ### Full view
 

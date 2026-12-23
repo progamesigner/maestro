@@ -182,11 +182,13 @@ export default class MaestroPanel extends View {
       }
     });
     // Idle times on the roster, and the terminal preview, change without a snapshot.
+    if (this.full) cx.timer.every(150, (cx) => this.fullTick(cx)); // often, so its tab never shows framed first
     cx.timer.every(1000, (cx) => {
-      if (this.full && this.fullTick(cx)) return;
+      if (this.full && !this.fullShown()) return;
       if (!this.full) {
         const left = herdr.shared?.("maestro.hidden");
-        if (left && !this.fullShown()) this.giveBack(left); // a full view that went away without giving back
+        // A full view that went away without giving back; one just asked for gets time to appear.
+        if (left && Date.now() - (left.at ?? 0) > 3000 && !this.fullShown(true)) this.giveBack(left);
       }
       if (!this.full && appWindow()?.visible === false) return; // nothing to draw while hidden; fullTick checked
       if (this.hubChoice == null) this.useHub(L.pickHub(null, herdr.spaces?.()), cx);
@@ -202,9 +204,9 @@ export default class MaestroPanel extends View {
 
   // ---- full view ----
 
-  fullShown() {
+  fullShown(visible = appWindow()?.visible) {
     try {
-      return L.tabShown(L.fullTab(panes(), MOD), herdr.spaces?.(), appWindow()?.visible);
+      return L.tabShown(L.fullTab(panes(), MOD), herdr.spaces?.(), visible);
     } catch {
       return false;
     }
@@ -215,7 +217,7 @@ export default class MaestroPanel extends View {
     return this.full ? this.fullShown() : appWindow()?.visible !== false;
   }
 
-  // Once a second: follow "Full screen" from the sidebar, fill the window while the tab is in front,
+  // Several times a second: follow "Full screen" from the sidebar, fill the window while the tab is in front,
   // and give the window back when it is not. Returns true when there is nothing to draw.
   fullTick(cx) {
     const want = herdr.shared?.("maestro.target");
@@ -226,14 +228,20 @@ export default class MaestroPanel extends View {
       if (hub !== this.hub) this.useHub(hub, cx);
       this.ensembleId = want.ensemble ?? null;
       this.from = want.from ?? this.from;
+      this.stayOut = false;
       if (L.TABS.includes(want.tab)) this.showTab(want.tab);
       cx.spawn(async (cx) => this.refresh(cx));
     }
     const shown = this.fullShown();
     if (shown && !this.wasShown) cx.spawn(async (cx) => this.refresh(cx));
-    if (!shown) this.stayOut = false; // left with Esc: bare again only once it is shown anew
-    if (shown && !this.hidden && !this.stayOut) this.fillWindow();
-    if (!shown && this.hidden) this.giveBack();
+    const front = this.fullShown(true); // macOS hides the window while it goes in or out of full screen
+    if (!front) this.stayOut = false; // left with Esc: bare again only once it is shown anew
+    if (shown && !this.hidden && !this.stayOut) {
+      this.hidden = herdr.shared?.("maestro.hidden") ?? null; // the sidebar hid them when it opened this
+      if (!this.hidden) this.fillWindow();
+      cx.notify();
+    }
+    if (!front && this.hidden) this.giveBack();
     this.wasShown = shown;
     return !shown;
   }
@@ -245,12 +253,13 @@ export default class MaestroPanel extends View {
     for (const id of ids) try { run("layout.hide", { id }); } catch {}
     let os = false;
     try { if (!window.is_fullscreen()) { window.toggle_fullscreen(); os = true; } } catch {}
-    this.hidden = { ids, os };
-    herdr.setShared?.("maestro.hidden", this.hidden);
+    const hidden = { ids, os, at: Date.now() };
+    if (this.full) this.hidden = hidden;
+    herdr.setShared?.("maestro.hidden", hidden);
   }
 
   // Shows what fillWindow hid. Any copy may call it, so a crash or a reload never leaves Herdr bare.
-  giveBack(hidden = this.hidden) {
+  giveBack(hidden = this.hidden ?? herdr.shared?.("maestro.hidden")) {
     for (const id of hidden?.ids ?? []) try { run("layout.show", { id }); } catch {}
     try { if (hidden?.os && window.is_fullscreen()) window.toggle_fullscreen(); } catch {}
     this.hidden = null;
@@ -281,6 +290,7 @@ export default class MaestroPanel extends View {
       } else {
         run("tab.new", { mod: MOD, name: "Maestro", props: { view: "full", hub: target.hub, ensemble: target.ensemble, tab, from } });
       }
+      if (!this.full && !herdr.shared?.("maestro.hidden")) this.fillWindow(); // in the same step, or the tab shows framed first
     } catch (e) {
       this.notice = `Could not open full screen: ${e?.message ?? e}`;
     }
