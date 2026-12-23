@@ -21,6 +21,7 @@ const KEYS = [
   ["Needs you", [[["1", "–", "4"], "Answer the selected question"], [["f"], "Focus on one item at a time"],
     [["s"], "Snooze, then 1, 2 or 3 for 15m, 1h or 1d"]]],
   ["Cues", [[["/"], "Write a cue"], [["r"], "Reply to the selected cue"]]],
+  ["Cue history", [[["←", "→"], "Previous or next cue"], [["Space"], "Play or pause"]], "full"],
   ["Anywhere", [[["j", "k"], "Move through the list"], [["Enter"], "Open the terminal, or do the item's action"],
     [["Esc"], "Stop writing, or close what is open"], [["?"], "Show or hide these keys"]]],
 ];
@@ -878,7 +879,10 @@ export default class MaestroPanel extends View {
     else if (e.key_char === "?") this.drawer = this.drawer === "help" ? null : "help";
     else if (this.answer(this.askTarget(), k, cx)) return cx.stop_propagation();
     else if (this.full && L.tabForKey(k)) this.showTab(L.tabForKey(k));
-    else if (k === "/") { if (this.full && this.tab !== "cues") this.showTab("cues"); this.composer.focus(); }
+    else if (this.full && this.hist && this.tab === "stage" && ["left", "right", "space"].includes(k)) {
+      if (k === "space") this.play(cx);
+      else this.stepCue(k === "right" ? 1 : -1, cx);
+    } else if (k === "/") { if (this.full && this.tab !== "cues") this.showTab("cues"); this.composer.focus(); }
     else if (k === "j" || k === "down" || (k === "right" && this.full && this.tab === "stage")) this.move(1);
     else if (k === "k" || k === "up" || (k === "left" && this.full && this.tab === "stage")) this.move(-1);
     else if (k === "enter") {
@@ -998,11 +1002,11 @@ export default class MaestroPanel extends View {
     return w ? bar.w(w) : bar.w_full();
   }
 
-  iconBtn(t, id, icon, tip, onClick) {
+  iconBtn(t, id, icon, tip, onClick, on = false) {
     return div().id(id).size(32).flex().items_center().justify_center().rounded(8).flex_none().cursor_pointer()
-      .hover((st) => st.bg(t.hover)).role("button").accessibility_label(tip).tooltip(tip)
+      .when(on, (el) => el.bg(t.selected)).hover((st) => st.bg(t.hover)).role("button").accessibility_label(tip).tooltip(tip)
       .on_click((_e, cx) => { onClick(cx); cx.notify(); })
-      .child(icon.endsWith(".svg") ? svg(icon).size(16).text_color(t.muted) : div().text_size(15).text_color(t.muted).child(icon));
+      .child(icon.endsWith(".svg") ? svg(icon).size(16).text_color(on ? t.accent : t.muted) : div().text_size(15).text_color(t.muted).child(icon));
   }
 
   header(t) {
@@ -1029,7 +1033,8 @@ export default class MaestroPanel extends View {
           .bg(t.attention).text_color(L.readable("#000000",t.attention,"#ffffff")).font_semibold().text_size(13)
           .role("button").accessibility_label(`${needs} need${needs > 1 ? "" : "s"} you: focus`).tooltip(`${needs} need${needs > 1 ? "" : "s"} you · F`)
           .on_click((_e,cx) => this.openFocus(cx)).child(`! ${needs}`)))
-        .when(this.tab === "stage" && !this.hist,el => el.child(this.iconBtn(t,"stage-history",ICON("history"),"Cue history",cx => this.openHistory(cx))))
+        .when(this.tab === "stage",el => el.child(this.iconBtn(t,"stage-history",ICON("history"),this.hist ? "Back to live" : "Cue history",
+          cx => this.hist ? this.closeHistory(cx) : this.openHistory(cx),!!this.hist)))
         .child(menu())
         .child(this.stayOut
           ? this.iconBtn(t,"hdr-exit",ICON("expand"),"Full screen",() => { this.stayOut = false; this.fillWindow(); })
@@ -2296,7 +2301,7 @@ export default class MaestroPanel extends View {
   // Cue history replays cues and arrows only: the snapshot keeps no past statuses.
   openHistory(cx) {
     const last = this.posts.length ? Date.parse(this.posts[this.posts.length - 1].at) : Date.now();
-    this.hist = { at: last, playing: false, speed: 1, bucket: null, run: 0 };
+    this.hist = { at: last, playing: false, speed: 1, run: 0, drag: false };
     this.flights = [];
     if (this.histFor !== this.shownEnsemble) {
       // The whole log once; the snapshot and its --since gap fill keep it current after that.
@@ -2314,12 +2319,11 @@ export default class MaestroPanel extends View {
     cx.notify();
   }
 
-  // Moves the replay to a moment: stops playback unless `keep`.
-  seek(at, cx, { bucket = null, keep = false } = {}) {
+  // Moves the replay to a moment and stops playback.
+  seek(at, cx) {
     if (!this.hist) return;
     this.hist.at = at;
-    this.hist.bucket = bucket;
-    if (!keep) this.hist.playing = false;
+    this.hist.playing = false;
     cx.notify();
   }
 
@@ -2329,7 +2333,6 @@ export default class MaestroPanel extends View {
     if (h.playing) { h.playing = false; return cx.notify(); }
     if (!L.nextCueAfter(this.posts, h.at)) h.at = Date.parse(this.posts[0]?.at) - 1; // from the start again
     h.playing = true;
-    h.bucket = null;
     const run = ++h.run;
     const step = (cx) => {
       if (this.hist !== h || !h.playing || h.run !== run) return;
@@ -2345,60 +2348,80 @@ export default class MaestroPanel extends View {
     step(cx);
   }
 
-  historyBar(t) {
-    const h = this.hist;
-    const posts = this.posts;
-    const b = L.historyBuckets(posts, 60);
-    const clock = (ms) => new Date(ms).toTimeString().slice(0, 5);
-    const prev = [...posts].reverse().find((p) => Date.parse(p.at) < h.at);
-    const next = L.nextCueAfter(posts, h.at);
-    const controls = h_flex().gap(6).items_center()
-      .child(this.btn(t, "hist-play", h.playing ? "Pause" : "Play", (cx) => this.play(cx), { solid: true, h: 24 }))
-      .child(this.btn(t, "hist-prev", "◀ Cue", (cx) => prev && this.seek(Date.parse(prev.at), cx), { always: true, h: 24, tip: "Previous cue" }))
-      .child(this.btn(t, "hist-next", "Cue ▶", (cx) => next && this.seek(Date.parse(next.at), cx), { always: true, h: 24, tip: "Next cue" }))
-      .child(this.chips(t, "hist-speed", ["1", "4", "16"], String(h.speed), (v) => { h.speed = Number(v); }, (v) => `${v}×`))
-      .child(div().flex_1())
-      .child(div().text_size(12).text_color(t.muted).child(this.histLoading ? "Reading the whole log…" : `${L.postsUpTo(posts, h.at).length} of ${posts.length} cues · ${clock(h.at)}`))
-      .child(this.btn(t, "hist-live", "Back to live", (cx) => this.closeHistory(cx), { always: true, h: 24 }));
-    if (!b) return v_flex().flex_none().p(10).gap(8).border_t(1).border_color(t.border).child(controls)
-      .child(div().text_size(12).text_color(t.dim).child("No cues yet."));
-    const top = Math.max(...b.buckets.map((x) => x.count), 1);
-    const pos = Math.max(0, Math.min(1, (h.at - b.start) / (b.end - b.start)));
-    const bars = h_flex().relative().h(44).items_end().gap(1)
-      .children(b.buckets.map((x, i) => div().id(`hb-${i}`).flex_1().h_full().flex().items_end().cursor_pointer()
-        .tooltip(`${clock(x.from)}–${clock(x.to)} · ${x.count} cue${x.count === 1 ? "" : "s"}`)
-        .on_click((_e, cx) => this.seek(x.to, cx, { bucket: i }))
-        .child(div().w_full().h(x.count ? Math.max(3, Math.round((40 * x.count) / top)) : 1).rounded(1)
-          .bg(h.bucket === i ? t.accent : x.to <= h.at ? t.muted : t.border))))
-      .child(div().absolute().top(0).bottom(0).left(`${pos * 100}%`).w(2).bg(t.accent));
-    return v_flex().flex_none().px(12).py(8).gap(6).border_t(1).border_color(t.border)
-      .child(controls)
-      .child(bars)
-      .child(h_flex().text_size(11).text_color(t.dim).child(div().child(clock(b.start))).child(div().flex_1()).child(div().child(clock(b.end))));
+  // To the cue before (-1) or after (1) the moment shown.
+  stepCue(by, cx) {
+    const at = this.hist?.at;
+    const p = by > 0 ? L.nextCueAfter(this.posts, at) : [...this.posts].reverse().find((p) => Date.parse(p.at) < at);
+    if (p) this.seek(Date.parse(p.at), cx);
   }
 
-  // The cues of the bucket picked on the timeline; a click moves the replay to that cue.
-  bucketView(t) {
-    const h = this.hist;
-    const b = L.historyBuckets(this.posts, 60)?.buckets[h.bucket];
-    if (!b) return null;
-    const bySeq = new Map(this.posts.map((p) => [p.seq, p]));
-    const clock = (ms) => new Date(ms).toTimeString().slice(0, 5);
-    return v_flex().w(380).h_full().flex_none().border_l(1).border_color(t.border)
-      .child(div().flex_none().px(12).pt(10).pb(6).text_size(10.5).font_semibold().text_color(t.dim)
-        .child(`${clock(b.from)}–${clock(b.to)} · ${b.count} CUE${b.count === 1 ? "" : "S"}`))
-      .child(v_flex().id("bucket-cues").flex_1().min_h(0).overflow_y_scrollbar()
-        .children(b.count ? b.seqs.map((q) => bySeq.get(q)).filter(Boolean).map((p) => v_flex().id(`hc-${p.seq}`).px(12).py(5).gap(1).cursor_pointer()
-          .hover((st) => st.bg(t.hover)).on_click((_e, cx) => this.seek(Date.parse(p.at), cx, { bucket: h.bucket }))
-          .child(h_flex().gap(5).text_size(11.5)
-            .child(div().text_color(t.dim).child(clock(Date.parse(p.at))))
-            .child(div().font_semibold().text_color(t.foreground).child(p.from))
-            .child(div().text_color(t.dim).child("→"))
-            .child(div().min_w(0).truncate().text_color(t.muted).child((p.to ?? []).join(", ")))
-            .child(div().flex_1())
-            .child(div().text_color(t.dim).child(`#${p.seq}`)))
-          .child(div().min_w(0).truncate().text_size(12).text_color(Date.parse(p.at) <= h.at ? t.foreground : t.dim).child(L.clean(p.text ?? "").replace(/\s+/g, " "))))
-          : [div().px(12).text_size(12).text_color(t.dim).child("No cues in this span.")]));
+  // The dock under the replay: play controls, and the log as 60 bars to drag along.
+  historyBar(t) {
+    const h = this.hist, posts = this.posts;
+    const b = L.historyBuckets(posts, 60);
+    const bg = t.raised, blue = (share) => L.tint(bg, t.accent, share);
+    const dock = v_flex().id("history").flex_none().px(24).pt(14).pb(12).gap(12).bg(bg).border_t(1).border_color(t.border);
+    const live = this.btn(t, "hist-live", "Back to live", (cx) => this.closeHistory(cx), { always: true, h: 34, size: 13 }).px(14).rounded(8);
+    if (!b) return dock.child(h_flex().items_center().child(div().flex_1().text_size(13).text_color(t.muted).child("No cues yet.")).child(live));
+    const day = (ms) => { const d = new Date(ms); return `${d.getMonth() + 1}/${d.getDate()}`; };
+    const days = day(b.start) !== day(b.end);
+    const share = (ms) => Math.max(0, Math.min(1, (ms - b.start) / (b.end - b.start)));
+    const round = (id, icon, tip, size, onClick, solid = false) => div().id(id).size(size).flex_none().flex().items_center().justify_center()
+      .rounded(size / 2).cursor_pointer().when(solid, (el) => el.bg(t.solid)).hover((st) => st.bg(solid ? t.solid : t.hover))
+      .role("button").accessibility_label(tip).tooltip(tip).on_click((_e, cx) => onClick(cx))
+      .child(svg(ICON(icon)).size(16).text_color(solid ? t.solid_foreground : t.foreground));
+    const nth = L.postsUpTo(posts, h.at).length;
+    const controls = h_flex().gap(10).items_center()
+      .child(round("hist-prev", "previous", "Previous cue · ←", 34, (cx) => this.stepCue(-1, cx)))
+      .child(round("hist-play", h.playing ? "pause" : "play", h.playing ? "Pause · Space" : "Play · Space", 44, (cx) => this.play(cx), true))
+      .child(round("hist-next", "next", "Next cue · →", 34, (cx) => this.stepCue(1, cx)))
+      .child(div().pl(8).font_family("JetBrains Mono").text_size(22).font_semibold().text_color(t.foreground).child(L.clock(h.at)))
+      .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.muted)
+        .child(this.histLoading ? "Reading the whole log…" : `${days ? `${day(h.at)} · ` : ""}cue ${nth} of ${posts.length}`))
+      .child(div().w(150).flex_none().child(this.segments(t, "hist-speed", [[1, "1×"], [4, "4×"], [16, "16×"]], h.speed, (v) => { h.speed = v; }, (label) => `Play at ${label}`).h(34)))
+      .child(live);
+    const top = Math.max(...b.buckets.map((x) => x.count), 1);
+    const from = share(h.at - 30 * 60000), pos = share(h.at);
+    // Only the pressed strip starts a drag; it then follows the pointer anywhere in the window.
+    const to = (e, cx) => {
+      const w = e.bounds?.width;
+      if (w) this.seek(b.start + Math.max(0, Math.min(1, e.local_position.x / w)) * (b.end - b.start), cx);
+    };
+    const strip = div().id("hist-strip").relative().w_full().h(60).cursor_pointer().role("slider").accessibility_label(`Moment shown: ${L.clock(h.at)}`)
+      .on_mouse_down("left", (e, cx) => { h.drag = true; to(e, cx); })
+      .on_window_mouse_move((e, cx) => {
+        if (!h.drag) return;
+        if (e.pressed_button === "left") to(e, cx);
+        else h.drag = false;
+      })
+      .on_window_mouse_up("left", () => { h.drag = false; })
+      .child(div().absolute().top(0).bottom(0).left(`${from * 100}%`).w(`${(pos - from) * 100}%`).rounded(4).bg(blue(0.16)))
+      .child(h_flex().absolute().inset_0().items_end().gap(2)
+        .children(b.buckets.map((x) => div().flex_1().h(x.count ? Math.max(4, Math.round((52 * x.count) / top)) : 2).rounded(2)
+          .bg(!x.count || x.from > h.at ? t.border : x.to >= h.at - 30 * 60000 ? t.accent : t.dim))))
+      .child(div().absolute().top(-4).bottom(-2).left(`${pos * 100}%`).ml(-1).w(2).rounded(1).bg(t.foreground))
+      .child(div().absolute().top(-8).left(`${pos * 100}%`).ml(-5).size(10).rounded(5).bg(t.foreground));
+    const ticks = h_flex().justify_between().text_size(11).text_color(t.muted)
+      .children([0, 0.25, 0.5, 0.75, 1].map((q) => { const ms = b.start + q * (b.end - b.start); return div().child(`${days ? `${day(ms)} ` : ""}${L.clock(ms)}`); }));
+    return dock.child(controls).child(v_flex().gap(6).pt(4).child(strip).child(ticks));
+  }
+
+  // The cues its arrows count, newest first; a click moves the replay to that cue.
+  historyList(t) {
+    const at = this.hist.at, all = L.historyWindow(this.posts, at), shown = all.slice(0, 100);
+    return v_flex().id("history-cues").w(340).h_full().flex_none().border_l(1).border_color(t.border)
+      .child(h_flex().flex_none().px(16).pt(16).pb(10).gap(8).items_center()
+        .child(div().flex_1().text_size(13).font_semibold().text_color(t.foreground).child(`${L.clock(at - 30 * 60000)} – ${L.clock(at)}`))
+        .child(div().text_size(12).text_color(t.muted).child(`${all.length} cue${all.length === 1 ? "" : "s"}`)))
+      .child(v_flex().id("history-list").flex_1().min_h(0).px(8).pb(8).gap(2).overflow_y_scrollbar()
+        .children(shown.map((p, i) => v_flex().id(`hc-${p.seq}`).flex_none().p(8).gap(3).rounded(8).cursor_pointer()
+          .when(i === 0, (el) => el.bg(t.selected)).hover((st) => st.bg(i === 0 ? t.selected : t.hover))
+          .on_click((_e, cx) => this.seek(Date.parse(p.at), cx))
+          .child(this.cueHead(t, p))
+          .child(i === 0 ? this.cueText(t, p)
+            : div().max_h(40).overflow_hidden().text_size(13).line_height("20px").text_color(t.muted).child(L.clip((L.stripMentions(p.text) || p.text).replace(/\s+/g, " "), 80)))))
+        .when(!all.length, (el) => el.child(div().p(8).text_size(13).line_height("20px").text_color(t.muted).child("No cues in these 30 minutes.")))
+        .when(all.length > shown.length, (el) => el.child(div().p(8).text_size(12).text_color(t.muted).child(`${all.length - shown.length} earlier ones are not listed.`))));
   }
 
   // The line under a seat: what it does now, in the fewest words.
@@ -2451,7 +2474,11 @@ export default class MaestroPanel extends View {
     const src = hist ? { needs_you: [], posts: L.postsUpTo(this.posts, hist.at) } : s;
     const now = hist ? hist.at : Date.now();
     const all = L.stageEdges(src, { now });
-    const edges = players < 8 ? all : selName ? L.stageEdges(src, { now, only: selName }) : all.filter((e) => e.blocked);
+    // The replay's latest cue: its arrows turn blue and its seats get a ring.
+    const cue = hist ? src.posts[src.posts.length - 1] : null;
+    const cueTo = (cue?.to ?? []).includes("all") ? rows.map((r) => r.key).concat("you") : cue?.to ?? [];
+    const inCue = (name) => !!cue && (name === cue.from || cueTo.includes(name));
+    const edges = hist ? L.stageEdges(src, { now, cap: Infinity }).filter((e, i) => e.from === cue?.from && cueTo.includes(e.to) || (selName ? e.from === selName || e.to === selName : i < 12)) : players < 8 ? all : selName ? L.stageEdges(src, { now, only: selName }) : all.filter((e) => e.blocked);
     const still = this.motion === "off";
     const kids = [];
     for (const e of edges) {
@@ -2459,7 +2486,7 @@ export default class MaestroPanel extends View {
       if (!a || !b) continue;
       const others = Object.entries(at).filter(([n]) => n !== e.from && n !== e.to).map(([, p]) => p);
       const { sx, sy, cx: qx, cy: qy, ex, ey } = L.edgeCurve(a, b, others, { w: W, h: H });
-      const color = e.blocked ? t.attention : e.to === selName || e.from === selName ? t.accent : t.muted;
+      const color = e.blocked ? t.attention : (cue ? e.from === cue.from && cueTo.includes(e.to) : e.to === selName || e.from === selName) ? t.accent : t.muted;
       this.arrow(kids, e, color, W, H, sx, sy, qx, qy, ex, ey);
     }
     this.seatAt = at;
@@ -2475,7 +2502,7 @@ export default class MaestroPanel extends View {
       return extra(el.child(body));
     };
     const look = (p, m, name, line, lineColor, sel, you = false) => {
-      const ring = sel ? (el) => el.child(div().absolute().left(-10).top(-10).size(p.r * 2 + 20).rounded(p.r + 10).border(2).border_color(t.accent)) : (el) => el;
+      const ring = sel || inCue(name) ? (el) => el.child(div().absolute().left(-10).top(-10).size(p.r * 2 + 20).rounded(p.r + 10).border(2).border_color(t.accent)) : (el) => el;
       if (p.shape === "circle") {
         const face = ring(div().relative().child(this.avatar(t, m, p.r, you)));
         const label = v_flex().w_full().items_center()
@@ -2523,13 +2550,13 @@ export default class MaestroPanel extends View {
         .transition("left", { duration: f.ms, easing: "ease-out" }).transition("top", { duration: f.ms, easing: "ease-out" })
         .transition("opacity", { duration: 200, delay: f.ms - 100 }));
     }
-    const note = held?.waiting.length ? `${held.waiting.join(", ")} joined` : hist ? `History at ${new Date(hist.at).toTimeString().slice(0, 5)}` : "";
+    const note = held?.waiting.length ? `${held.waiting.join(", ")} joined` : "";
     const card = !hist && selName && this.player(selName) ? this.stageCard(t, this.player(selName)) : null;
     const stage = this.stageBox()
       .children(s.players.length ? kids : [div().p(14).text_size(12.5).text_color(t.dim).child("No players yet. Add one from ⋯.")])
       .when(!!note, (el) => el.child(div().absolute().left(16).top(12).text_size(11.5).text_color(t.dim).child(note)))
       .when(!!card, (el) => el.child(card));
-    const side = hist && hist.bucket != null ? this.bucketView(t) : null;
+    const side = hist && this.width >= L.NARROW ? this.historyList(t) : null;
     return v_flex().flex_1().min_h(0)
       .child(h_flex().flex_1().min_h(0).child(stage).when(!!side, (el) => el.child(side)))
       .when(!!hist, (el) => el.child(this.historyBar(t)));

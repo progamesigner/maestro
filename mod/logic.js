@@ -862,6 +862,11 @@ export function historyBuckets(posts, n = 48) {
   return { start, end, size, buckets };
 }
 
+// The cues behind the arrows at a moment of the replay, newest first.
+export function historyWindow(posts, at, minutes = 30) {
+  return posts.filter((p) => { const age = at - Date.parse(p.at); return age >= 0 && age <= minutes * 60000; }).reverse();
+}
+
 export function postsUpTo(posts, t) {
   return posts.filter((p) => Date.parse(p.at) <= t);
 }

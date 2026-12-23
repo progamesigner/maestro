@@ -1104,3 +1104,10 @@ test("clipped text fits its columns and shows that it was cut", () => {
   assert.equal(L.clip("建議保留", 4), "建議…");
   assert.equal(L.clip("建議", 4), "建議");
 });
+
+test("the replay lists the cues of the 30 minutes its arrows count, newest first", () => {
+  const at = (m) => new Date(Date.UTC(2026, 11, 20, 8, m)).toISOString(), now = Date.parse(at(45));
+  const posts = [1, 15, 16, 45, 46].map((m, i) => ({ seq: i + 1, from: "pm", to: ["qa"], at: at(m) }));
+  assert.deepEqual(L.historyWindow(posts, now).map((p) => p.seq), [4, 3, 2]);
+  assert.equal(L.stageEdges({ needs_you: [], posts: L.postsUpTo(posts, now) }, { now })[0].count, 3);
+});

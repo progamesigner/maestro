@@ -679,3 +679,30 @@ test("no key acts on the lists hidden under a page", () => {
   assert.equal(p.drawer, null);
   assert.ok(p.sel, "the first Escape closes only the page");
 });
+
+test("the replay moves by keys, and dragging the timeline stops at its ends", () => {
+  const p = panel("idle","idle"), at = m => new Date(Date.UTC(2026,11,20,8,m)).toISOString();
+  p.posts = [1,20,50].map((m,i) => ({seq:i+1, from:"pm", to:["docs"], at:at(m), text:"hi"}));
+  Object.assign(p, {full:true, tab:"stage", focusMode:false, drawer:null, handle:{is_focused:() => true, focus() {}}});
+  Object.assign(p.snap, {me:"you", needs_you:[], snoozed:[]});
+  p.hist = {at:Date.parse(at(50)), playing:true, speed:1, run:0, drag:false};
+  const key = k => p.onKey({key:k}, cx), now = () => new Date(p.hist.at).getUTCMinutes();
+  key("left");
+  assert.equal(now(), 20);
+  assert.equal(p.hist.playing, false);
+  key("right"); key("right");
+  assert.equal(now(), 50, "nothing comes after the last cue");
+  const on = {};
+  const events = drawn(() => p.historyBar(theme));
+  for (const [m, , args] of events) if (m.startsWith("on_")) on[m] = args.at(-1);
+  const move = (x, button = "left") => on.on_window_mouse_move({local_position:{x}, bounds:{width:100}, pressed_button:button}, cx);
+  move(0);
+  assert.equal(now(), 50, "a pointer that was not pressed on the strip moves nothing");
+  on.on_mouse_down({local_position:{x:100}, bounds:{width:100}}, cx);
+  move(-40);
+  assert.equal(now(), 1);
+  move(400);
+  assert.equal(now(), 50);
+  move(0, null); move(0);
+  assert.equal(now(), 50, "a release outside the window ends the drag");
+});
