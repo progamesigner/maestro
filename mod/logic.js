@@ -271,10 +271,10 @@ export function cleanSnapshot(v, key = "") {
 }
 
 // Hovered row keys that still name a row on screen. Removed rows send no hover-out, so a stale key
-// would freeze its list for good. `live(key)` says whether an extra row (such as "name+") is still shown.
-export function pruneHovered(hovered, rowKeys, live = () => false) {
+// would freeze its list for good.
+export function pruneHovered(hovered, rowKeys) {
   const keys = new Set(rowKeys);
-  return new Set([...hovered].filter((k) => keys.has(k) || live(k)));
+  return new Set([...hovered].filter((k) => keys.has(k)));
 }
 
 // Whether to run `baton peek` now: only for the player an inspector drawn this frame asked for,

@@ -294,9 +294,8 @@ test("a draft keeps its words but not the old ensemble's names", () => {
 });
 
 test("a hovered row that is no longer drawn stops freezing its list", () => {
-  const kept = L.pruneHovered(new Set(["pm", "qa+", "gone"]), ["pm", "qa"], (k) => k === "qa+");
-  assert.deepEqual([...kept], ["pm", "qa+"]);
-  assert.equal(L.pruneHovered(new Set(["qa+"]), ["qa"]).size, 0);
+  const kept = L.pruneHovered(new Set(["pm", "gone"]), ["pm", "qa"]);
+  assert.deepEqual([...kept], ["pm"]);
 });
 
 test("--ensemble goes before positional arguments", () => {

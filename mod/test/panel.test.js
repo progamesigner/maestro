@@ -578,6 +578,22 @@ test("Full screen from the sidebar works again after Esc on the same tab", () =>
   assert.equal(p.stayOut, false);
 });
 
+test("a cue without a name goes to the conductor, and one with a name stays as written", () => {
+  const p = panel("idle","idle");
+  p.snap.me = "you"; p.snap.ensemble.conductor = "docs";
+  p.recipient = "";
+  p.composer = {value: () => "ship it"};
+  p.send(cx);
+  assert.deepEqual(p.commands, [["cue","--ensemble","abc","--","@docs ship it"]]);
+  p.composer = {value: () => "@all ship it"};
+  p.send(cx);
+  assert.equal(p.commands[0].at(-1), "@all ship it");
+  p.commands = undefined; p.snap.ensemble.conductor = "you";
+  p.composer = {value: () => "ship it"};
+  p.send(cx);
+  assert.equal(p.commands, undefined, "with you conducting, a name is needed");
+});
+
 const theme = new Proxy({}, {get: (_t, k) => k === "is_dark" ? true : "#22262c"});
 
 test("the stage draws no seats until it knows its size, so they never jump on opening", () => {

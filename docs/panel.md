@@ -101,12 +101,19 @@ next snapshot and the next ensemble write removes their stored deadlines.
 
 ## Sidebar
 
-Select a player to reveal their actions and address a cue to them.
-You can also type `@name ` in the composer. Remove the recipient chip to
-change who gets the cue.
+Select a player to open a card with **Open terminal ⏎** and **Give task…**.
+**⋯** holds **Pass the baton**, **Kill…** and **Remove…**. A player who exited
+gets **Revive** in place of Open terminal. Selecting a player also addresses
+the composer to them.
 
-The sidebar shows up to three recent cues. Select one to open it in
-**Cues**, or choose **All cues** to browse the board.
+A cue without a name goes to the agent that conducts. The empty composer
+names the recipient (`Message pm`), and once you type, a chip in front of the
+text shows it. Start with `@name` to write to someone else, or select the
+chip of a recipient you picked to remove it. When you conduct, start with a
+name or select a player first.
+
+Up to three recent cues follow the players, fewer in a short sidebar. Select
+one to open it in **Cues**, or choose **All cues** to browse the board.
 
 ## Focus
 
@@ -255,7 +262,7 @@ snooze and secondary actions; `s`, then `1`/`2`/`3`, still snoozes a selected ne
 Waiting time turns orange after 10 minutes and red after 30. Card tints derive
 from theme colors, and their text is adjusted to at least 4.5:1 contrast.
 
-The sidebar keeps the latest cues above the composer. In full view,
+The sidebar keeps the latest cues right under the players. In full view,
 the header highlights the active tab. The Needs you strip stays above
 the tab content so you can act on a request without switching tabs.
 
