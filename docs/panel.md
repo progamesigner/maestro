@@ -197,6 +197,11 @@ Under Cues, a cue's header shows `via t7`, the terminal it was sent from, while 
 
 `/` focuses the composer. `j`/`k` move through "Needs you" and the roster. Enter opens the selected item's terminal. `r` replies to the selected post's author. `Esc` returns focus to the board. `?` lists these.
 
+Add player, Start an ensemble, Settings, Keyboard shortcuts and Close ensemble
+each open as a page in place of the lists. While one is open, only `Esc`, `?` and
+the tab keys work, so no key acts on a list you cannot see. In Settings, the
+machine and motion apply at once; **Done** saves the path to `baton`.
+
 ### Empty and error states
 
 - No ensemble: a short explanation and a start form, which **⋯ → Start an ensemble** also opens. **Change** under Repository opens Settings, where you pick the machine. When an agent conducts, the panel runs one `baton init --conductor A --title T --goal G --json`, which starts that agent alone and posts the goal to it; the goal is required then, and the conductor adds the players it wants. When you conduct, it runs `baton init --title T [--goal G]`, and you add players yourself.

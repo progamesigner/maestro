@@ -15,7 +15,7 @@ const hooks = registerHooks({
       export let trace;
       export function capture(events) { trace = events; }
       const chain = new Proxy({}, {get: (_,method) => (...args) => {
-        trace?.push([method,args[0]]);
+        trace?.push([method,args[0],args]);
         if (trace && method === "when" && args[0]) args[1](chain);
         return chain;
       }});
@@ -537,8 +537,9 @@ test("arrows are placed as shares of the stage, so no zoom can shift them off th
   globalThis.window = {paint_path: () => made};
   const events = drawn(() => { try { p.arrow([], {count:1}, "grey", 200, 100, 20, 10, 100, 50, 180, 90); } catch {} });
   delete globalThis.window;
-  assert.deepEqual(events.find(([m]) => m === "move_to"), ["move_to", "10%"]);
-  assert.deepEqual(events.find(([m]) => m === "curve_to"), ["curve_to", "90%"]);
+  const args = (name) => events.find(([m]) => m === name)[1];
+  assert.equal(args("move_to"), "10%");
+  assert.equal(args("curve_to"), "90%");
 });
 
 const TREE = {id:"root", type:"row", children:[{id:"side"},{id:"work", content:{tab:"active"}}]};
@@ -658,4 +659,23 @@ test("new cues are followed while the last one is in view, whatever padding is u
   assert.equal(p.atBottom(), true);
   p.cueScroll = at(560);
   assert.equal(p.atBottom(), false);
+});
+
+test("no key acts on the lists hidden under a page", () => {
+  const p = panel("idle","idle"), key = (k, extra) => p.onKey({key:k, key_char:k, ...extra}, cx);
+  Object.assign(p.snap, {me:"you", needs_you:[{type:"post", seq:3, from:"docs", options:["Yes","No"]}], snoozed:[]});
+  p.focusMode = false;
+  p.handle = {is_focused:() => true, focus() {}};
+  p.sel = {kind:"player", key:"docs"};
+  p.drawer = "settings";
+  for (const k of ["1","s","f","enter","r","j"]) key(k);
+  assert.equal(p.commands, undefined);
+  assert.equal(p.opened, undefined);
+  assert.equal(p.focusMode, false);
+  assert.equal(p.drawer, "settings");
+  key("?");
+  assert.equal(p.drawer, "help");
+  key("escape");
+  assert.equal(p.drawer, null);
+  assert.ok(p.sel, "the first Escape closes only the page");
 });

@@ -15,18 +15,25 @@ const MODE_LABEL = { shared: "Shared checkout", worktree: "Own worktree", readon
 const ROW = 26;
 const CUES_SHOWN = 200; // cues drawn at once; "Load older" adds as many
 const ICON = (name) => `mods/${MOD}/icons/${name}.svg`;
+// [group, [[keys, what they do]]]; `full` groups exist only in the full view.
 const KEYS = [
-  ["1 … 4", "answer the selected ask, Focus ask or hovered strip"],
-  ["f", "focus on Needs you"],
-  ["s, 1/2/3", "snooze for 15m, 1h or 1d"],
-  ["/", "write a cue"],
-  ["j / k", "move through Needs you and the players"],
-  ["Enter", "open the selected item's terminal, or do its action"],
-  ["r", "reply to the selected cue's author"],
-  ["Esc", "leave the composer, close a drawer"],
-  ["?", "show or hide these keys"],
+  ["Full view", [[["1", "2", "3"], "Stage, Cues, Tasks"], [["Enter"], "Do what the Needs you strip offers"], [["Esc"], "Leave full screen"]], "full"],
+  ["Needs you", [[["1", "–", "4"], "Answer the selected question"], [["f"], "Focus on one item at a time"],
+    [["s"], "Snooze, then 1, 2 or 3 for 15m, 1h or 1d"]]],
+  ["Cues", [[["/"], "Write a cue"], [["r"], "Reply to the selected cue"]]],
+  ["Anywhere", [[["j", "k"], "Move through the list"], [["Enter"], "Open the terminal, or do the item's action"],
+    [["Esc"], "Stop writing, or close what is open"], [["?"], "Show or hide these keys"]]],
 ];
-const FULL_KEYS = [["1 … 3", "Stage, Cues, Tasks"], ["Enter", "with nothing selected: the Needs you strip's action"], ["Esc", "with nothing to close: leave full screen"]];
+const MODE_TEXT = {
+  shared: "Edits the same files as everyone else; it takes a lease on them first.",
+  worktree: "Edits its own copy of the repository, on its own branch.",
+  readonly: "For review and testing: it is told not to edit, and cannot take a lease.",
+};
+const MOTION_TEXT = {
+  full: "Cues fly between players, and a player that needs you pulses.",
+  reduced: "Seats still move and fade; nothing pulses or flies.",
+  off: "Nothing moves.",
+};
 
 export default class MaestroPanel extends View {
   init(_props, cx) {
@@ -98,9 +105,9 @@ export default class MaestroPanel extends View {
     this.titleIn = this.input("Checkout revamp", (cx) => this.startEnsemble(cx));
     this.goalIn = this.watch(TextareaState.new({ placeholder: "What the ensemble should get done", rows: 3 }));
     this.repoIn = this.input("~/src/shop", (cx) => this.startEnsemble(cx));
-    this.roleIn = this.input("Role, e.g. engineer", (cx) => this.addPlayer(cx));
+    this.roleIn = this.input("engineer", (cx) => this.addPlayer(cx));
     this.roleIn.on("change", (_e, cx) => cx.notify());
-    this.nameIn = this.input("Name (suggested from the role)", (cx) => this.addPlayer(cx));
+    this.nameIn = this.input("", (cx) => this.addPlayer(cx));
     this.taskIn = this.input("Task title", (cx) => this.assignTask(cx));
     this.newTaskIn = this.input("New task title, Enter to add", (cx) => this.addTask(cx));
     this.giveFor = null; // {task, where} owns the single open handoff surface
@@ -115,7 +122,7 @@ export default class MaestroPanel extends View {
     this.heldAt = null; // seat places kept while the stage is held
     this.holdRun = 0;
     this.confirmBreak = null; // the lease glob a Break waits to confirm
-    this.batonIn = this.input("Path to baton", (cx) => this.saveSettings(cx));
+    this.batonIn = this.input("Found automatically", (cx) => this.saveSettings(cx));
 
     this.announced = {}; // ensemble id → highest post-to-you seq already announced
     this.notified = new Set();
@@ -821,6 +828,16 @@ export default class MaestroPanel extends View {
     this.drawer = this.needMenu = this.snoozeMenu = this.giveFor = this.playerMenu = null;
   }
 
+  pageOpen() {
+    const s = this.snap;
+    return ["settings", "help"].includes(this.drawer) || (!!s && ["close", "closed"].includes(this.drawer)) || (!!s?.ensemble && ["add", "start"].includes(this.drawer));
+  }
+
+  closePage() {
+    this.drawer = this.closing = this.closed = null;
+    this.handle.focus();
+  }
+
   onKey(e, cx) {
     if (e.key === "escape" && (["menu","ensembles"].includes(this.drawer) || this.needMenu || this.snoozeMenu || this.giveFor || this.playerMenu)) {
       this.closeMenus();
@@ -841,6 +858,16 @@ export default class MaestroPanel extends View {
     }
     if (e.modifiers?.control || e.modifiers?.platform || e.modifiers?.alt) return;
     const k = e.key;
+    // The lists under a page are out of sight, so no key may act on them.
+    if (this.pageOpen()) {
+      const tab = this.full && L.tabForKey(k);
+      if (tab) this.showTab(tab);
+      else if (e.key_char === "?" && this.drawer !== "help") this.drawer = "help";
+      else if (k === "escape" || e.key_char === "?") this.closePage();
+      else return;
+      cx.stop_propagation();
+      return cx.notify();
+    }
     if (!this.focusMode && (k === "s" || this.snoozeMenu)) {
       const n = this.snoozeMenu ? this.snap.needs_you.find(n => this.snoozeOpen(n))
         : this.selectedNeed() ?? L.needsHead(this.snap?.needs_you,this.stripHeld);
@@ -897,11 +924,6 @@ export default class MaestroPanel extends View {
       .when(!!opts.tip, (el) => el.tooltip(opts.tip))
       .on_click((_e, cx) => { if (!this.busy || opts.always) onClick(cx); })
       .child(label);
-  }
-
-  chips(t, id, values, current, pick, label = (v) => v) {
-    return h_flex().gap(4).flex_wrap().children(values.map((v) =>
-      this.btn(t, `${id}-${v}`, label(v), (cx) => { pick(v, cx); cx.notify(); }, { on: v === current, always: true })));
   }
 
   field(t, state, focused) {
@@ -1052,7 +1074,7 @@ export default class MaestroPanel extends View {
   }
 
   drawerPopover(t,kind,trigger) {
-    return this.menuPopover("popover-"+kind,trigger,this.drawer === kind,() => this.drawerView(t,kind).w(280),open => {
+    return this.menuPopover("popover-"+kind,trigger,this.drawer === kind,() => this.menuView(t,kind).w(280),open => {
       if (open) this.drawer = kind;
       else if (this.drawer === kind) this.drawer = null;
     });
@@ -1085,8 +1107,7 @@ export default class MaestroPanel extends View {
     return div().h(1).mx(4).my(4).bg(t.border);
   }
 
-  drawerView(t,d = this.drawer) {
-    const box = (id, ...kids) => v_flex().id(id).px(10).py(8).gap(6).bg(t.raised).border_b(1).border_color(t.border).flex_none().children(kids);
+  menuView(t,d) {
     if (d === "menu") {
       const entry = (id,icon,label,hint,fn,danger = false) => this.menuItem(t,id,icon,label,hint,cx => {
         this.drawer = null; fn(cx);
@@ -1103,109 +1124,169 @@ export default class MaestroPanel extends View {
           this.closing = {id:this.snap.ensemble.id,title:this.snap.ensemble.title}; this.drawer = "close";
         },true)));
     }
-    if (d === "close" && this.closing) {
-      const c = this.closing;
-      return box("dr-close",
-        div().text_size(12.5).font_semibold().text_color(t.foreground).child(`Close ${c.title}?`),
-        div().text_size(12).text_color(t.muted).child("This stops its courier. Players keep running until you stop them, and baton lists the worktrees to remove once their work is saved."),
-        h_flex().gap(6)
-          .child(this.btn(t, "close-go", "Close ensemble", (cx) => this.act([L.withEnsemble(["close"], c.id, ["--cleanup"])], cx, (out) => {
-            this.closed = { title: c.title, text: L.clean(out).trim() };
-            this.drawer = "closed";
-            this.closing = null;
-            if (this.ensembleId === c.id || this.snap?.ensemble?.id === c.id) this.ensembleId = null;
-          }), { solid: true }))
-          .child(this.btn(t, "close-cancel", "Cancel", (cx) => { this.drawer = null; this.closing = null; cx.notify(); }, { always: true })));
-    }
-    if (d === "closed" && this.closed) {
-      return box("dr-closed",
-        div().text_size(12.5).font_semibold().text_color(t.foreground).child(`${this.closed.title} is closed`),
-        div().p(6).rounded(5).bg(t.background).border(1).border_color(t.border).font_family("JetBrains Mono")
-          .text_size(11).line_height("15px").text_color(t.foreground).child(this.closed.text),
-        h_flex().child(this.btn(t, "closed-ok", "Done", (cx) => { this.drawer = null; this.closed = null; cx.notify(); }, { always: true })));
-    }
     if (d === "ensembles") {
       return this.menuSurface(t,"dr-ensembles").children(this.snap.ensembles.map(c =>
         this.menuItem(t,`cr-${c.id}`,c.id === this.snap.ensemble?.id ? "●" : "○",c.title,"",cx => {
           this.drawer = null; this.ensembleId = c.id; cx.spawn(async cx => this.refresh(cx));
         })));
     }
-    if (d === "help") {
-      return box("dr-help", ...(this.full ? [...FULL_KEYS, ...KEYS] : [["t", "show or hide tasks"], ...KEYS]).map(([k, what]) => h_flex().gap(8)
-        .child(div().w(this.full ? 64 : 52).flex_none().text_size(12).font_semibold().text_color(t.foreground).child(k))
-        .child(div().flex_1().text_size(12).text_color(t.muted).child(what))));
-    }
-    if (d === "settings") {
-      const hubs = L.hubChoices(herdr.machines?.() ?? [], this.hubChoice);
-      const key = (c) => c ?? "*";
-      const where = this.hub ?? "this computer";
-      return box("dr-settings",
-        div().text_size(12.5).font_semibold().text_color(t.foreground).child("Machine: where the ensembles this panel shows run"),
-        this.chips(t, "hub", hubs.map((h) => key(h.choice)), key(this.hubChoice), (v, cx) => this.chooseHub(v === "*" ? null : v, cx),
-          (v) => { const h = hubs.find((x) => key(x.choice) === v); return h.offline ? `${h.label} (offline)` : h.label; }),
-        div().text_size(12).text_color(t.muted).child(`baton on ${where}: ${this.batonPath ?? "not found"}`),
-        this.field(t, this.batonIn, false),
-        div().text_size(11.5).text_color(t.dim).child(this.hub ? `Empty: baton on ${this.hub}'s PATH, then ~/.local/bin/baton there.` : `Empty: mods/${MOD}/bin/baton, then PATH.`),
-        div().text_size(12.5).font_semibold().text_color(t.foreground).child("Motion on the stage"),
-        this.chips(t, "motion", L.MOTIONS, this.motion, (v) => { this.motion = v; localStorage.setItem("maestro.motion", v); },
-          (v) => ({ full: "Full", reduced: "Reduced: no pulses or flying cues", off: "Off" })[v]),
-        h_flex().gap(6).child(this.btn(t, "set-save", "Save", (cx) => this.saveSettings(cx), { solid: true, always: true }))
-          .child(this.btn(t, "set-cancel", "Cancel", (cx) => { this.drawer = null; cx.notify(); }, { always: true })));
-    }
-    if (d === "add") return this.addView(t, box);
     return null;
   }
 
-  addView(t, box) {
-    const taken = this.snap.players.map((m) => m.name);
-    const role = this.roleIn.value().trim() || "engineer";
-    return box("dr-add",
-      div().text_size(12.5).font_semibold().text_color(t.foreground).child("Add player"),
-      this.chips(t, "add-agent", AGENTS, this.form.addAgent, (v) => { this.form.addAgent = v; }),
-      this.field(t, this.roleIn, false),
-      this.field(t, this.nameIn, false),
-      div().text_size(11.5).text_color(t.dim).child(`Name if left empty: ${L.suggestName(role, taken)}`),
-      this.chips(t, "add-mode", MODES, this.form.mode, (v) => { this.form.mode = v; }, (v) => MODE_LABEL[v]),
-      ...(this.snap.ensemble?.repo ? [div().text_size(11.5).text_color(t.dim).child(`Starts in ${this.snap.ensemble.repo}`)] : []),
-      h_flex().gap(6).child(this.btn(t, "add-go", "Add and start", (cx) => this.addPlayer(cx), { solid: true }))
-        .child(this.btn(t, "add-cancel", "Cancel", (cx) => { this.drawer = null; cx.notify(); }, { always: true })));
+  // A page in place of the body: one column, centred in the full view.
+  page(t, id, title, sub, ...kids) {
+    return v_flex().id(id).flex_1().min_h(0).w_full().when(this.full, (el) => el.items_center()).overflow_y_scrollbar()
+      .child(v_flex().w_full().max_w(id === "dr-help" ? 860 : 520).px(16).pt(this.full ? 32 : 12).pb(20).gap(20)
+        .child(v_flex().gap(6)
+          .child(h_flex().items_center().child(div().flex_1().min_w(0).text_size(20).line_height("26px").font_semibold().text_color(t.foreground).child(title))
+            .when(!!this.drawer, (el) => el.child(this.iconBtn(t, `${id}-close`, "✕", "Close (Esc)", () => this.closePage()))))
+          .when(!!sub, (el) => el.child(div().text_size(13).line_height("20px").text_color(t.muted).child(sub))))
+        .children(kids));
+  }
+
+  pageView(t) {
+    if (!this.pageOpen()) return null;
+    switch (this.drawer) {
+      case "start": return this.emptyView(t);
+      case "add": return this.addView(t);
+      case "settings": return this.settingsView(t);
+      case "help": return this.helpView(t);
+      case "close": return this.closing ? this.closeView(t) : null;
+      default: return this.closed ? this.closedView(t) : null;
+    }
+  }
+
+  // One labelled part of a page; `hint` is the line under it.
+  part(t, label, note, body, hint) {
+    return v_flex().w_full().min_w(0).gap(6)
+      .child(h_flex().gap(5).text_size(13).child(div().font_semibold().text_color(t.foreground).child(label))
+        .when(!!note, (el) => el.child(div().text_color(t.muted).child(note))))
+      .child(body)
+      .when(!!hint, (el) => el.child(div().text_size(12).line_height("18px").text_color(t.muted).child(hint)));
+  }
+
+  formBox(t, el) {
+    return el.w_full().px(12).rounded(9).border(1).border_color(t.input ?? t.border).bg(t.background).text_size(13).text_color(t.foreground);
+  }
+
+  // One choice out of a few short ones, as a single control.
+  segments(t, id, items, current, pick, tip = (label) => label) {
+    return h_flex().w_full().h(40).p(3).gap(3).rounded(10).border(1).border_color(t.border).bg(t.background)
+      .children(items.map(([key, label]) => {
+        const on = key === current;
+        return div().id(`${id}-${key}`).flex_1().h_full().flex().items_center().justify_center().rounded(7).cursor_pointer()
+          .text_size(13).text_color(on ? t.foreground : t.muted).when(on, (el) => el.bg(t.selected).font_semibold())
+          .role("button").accessibility_label(tip(label)).on_click((_e, cx) => { pick(key); cx.notify(); }).child(label);
+      }));
+  }
+
+  agentTiles(t, id, current, pick) {
+    return h_flex().w_full().gap(8).children(AGENTS.map((a) => {
+      const on = a === current, icon = L.agentIcon(a, this.programs) ?? { path: ICON("agent"), tint: true };
+      return v_flex().id(`${id}-${a}`).flex_1().h(76).gap(8).items_center().justify_center().rounded(10).border(1).cursor_pointer()
+        .border_color(on ? t.accent : t.border).bg(on ? L.tint(t.surface ?? t.background, t.accent, 0.12) : t.raised)
+        .hover((st) => st.border_color(on ? t.accent : t.muted)).role("button").accessibility_label(a)
+        .on_click((_e, cx) => { pick(a); cx.notify(); })
+        .child(icon.tint ? svg(icon.path).size(22).text_color(on ? t.foreground : t.muted) : image(icon.path).w(22).h(22))
+        .child(div().text_size(12).text_color(on ? t.foreground : t.muted).child(a));
+    }));
+  }
+
+  pageButton(t, id, label, onClick, opts = {}) {
+    return this.btn(t, id, label, onClick, { solid: true, h: 44, size: 13, ...opts }).w_full().justify_center().rounded(10).font_semibold();
+  }
+
+  closeView(t) {
+    const c = this.closing;
+    return this.page(t, "dr-close", `Close ${c.title}?`,
+      "This stops its courier. Players keep running until you stop them, and baton lists the worktrees to remove once their work is saved.",
+      v_flex().gap(8)
+        .child(this.pageButton(t, "close-go", "Close ensemble", (cx) => this.act([L.withEnsemble(["close"], c.id, ["--cleanup"])], cx, (out) => {
+          this.closed = { title: c.title, text: L.clean(out).trim() };
+          this.drawer = "closed";
+          this.closing = null;
+          if (this.ensembleId === c.id || this.snap?.ensemble?.id === c.id) this.ensembleId = null;
+        })))
+        .child(this.pageButton(t, "close-cancel", "Cancel", (cx) => { this.closePage(); cx.notify(); }, { solid: false, always: true })));
+  }
+
+  closedView(t) {
+    return this.page(t, "dr-closed", `${this.closed.title} is closed`, "",
+      div().p(12).rounded(9).bg(t.background).border(1).border_color(t.border).font_family("JetBrains Mono")
+        .text_size(12).line_height("18px").text_color(t.foreground).child(this.closed.text),
+      this.pageButton(t, "closed-ok", "Done", (cx) => { this.closePage(); cx.notify(); }, { always: true }));
+  }
+
+  helpView(t) {
+    const key = (k) => k === "–" ? div().text_color(t.dim).child(k)
+      : div().h(24).min_w(24).px(7).flex().items_center().justify_center().rounded(6).border(1).border_b(2).border_color(t.border).bg(t.raised)
+        .text_size(12).font_semibold().text_color(t.foreground).child(k);
+    const group = ([name, keys]) => v_flex().gap(6)
+      .child(div().text_size(13).font_semibold().text_color(t.foreground).child(name))
+      .child(v_flex().px(12).rounded(10).border(1).border_color(t.border)
+        .children(keys.map(([ks, what], i) => h_flex().min_h(42).py(6).gap(12).items_center().when(i > 0, (el) => el.border_t(1).border_color(t.border))
+          .child(div().flex_1().min_w(0).text_size(13).line_height("19px").text_color(t.foreground).child(what))
+          .child(h_flex().flex_none().gap(4).items_center().children(ks.map(key))))));
+    return this.page(t, "dr-help", "Keyboard shortcuts", "They work while no text field is active.",
+      this.full ? h_flex().items_start().gap(24).children([KEYS.slice(0, 3), KEYS.slice(3)].map((half) => v_flex().flex_1().min_w(0).gap(20).children(half.map(group))))
+        : v_flex().gap(20).children(KEYS.filter(([, , where]) => !where).map(group)));
+  }
+
+  settingsView(t) {
+    const hubs = L.hubChoices(herdr.machines?.() ?? [], this.hubChoice);
+    const where = this.hub ?? "this computer";
+    const about = (h) => h.choice === null ? "follows the space in front" : h.offline ? "offline" : "";
+    const machine = (h) => {
+      const on = h.choice === (this.hubChoice ?? null);
+      return h_flex().id(`hub-${h.choice ?? "*"}`).h(38).px(10).gap(10).items_center().rounded(7).cursor_pointer()
+        .when(on, (el) => el.bg(L.tint(t.surface ?? t.background, t.accent, 0.12))).hover((st) => st.bg(t.hover))
+        .role("button").accessibility_label(h.label).on_click((_e, cx) => { this.chooseHub(h.choice, cx); cx.notify(); })
+        .child(div().size(16).flex_none().rounded(8).border(on ? 5 : 1).border_color(on ? t.accent : t.muted))
+        .child(div().min_w(0).truncate().text_size(13).text_color(t.foreground).child(h.label))
+        .child(div().flex_1())
+        .when(!!about(h), (el) => el.child(div().flex_none().text_size(12).text_color(t.muted).child(about(h))));
+    };
+    const found = this.batonPath ? `Using ${this.batonPath} on ${where}.` : `Not found on ${where}.`;
+    const search = this.hub ? "Left empty, it is looked up on that machine's PATH, then in ~/.local/bin." : `Left empty, the copy in mods/${MOD}/bin is used, then PATH.`;
+    return this.page(t, "dr-settings", "Settings", "",
+      this.part(t, "Machine", "· where the ensembles run",
+        v_flex().w_full().p(3).gap(2).rounded(10).border(1).border_color(t.border).bg(t.background).children(hubs.map(machine))),
+      this.part(t, "Motion", "", this.segments(t, "motion", [["full", "Full"], ["reduced", "Reduced"], ["off", "Off"]], this.motion,
+        (v) => { this.motion = v; localStorage.setItem("maestro.motion", v); }), MOTION_TEXT[this.motion]),
+      this.part(t, "Path to baton", "· optional", this.formBox(t, Input.new(this.batonIn)).h(40).font_family("JetBrains Mono"), `${found} ${search}`),
+      this.pageButton(t, "set-save", "Done", (cx) => this.saveSettings(cx), { always: true }));
+  }
+
+  addView(t) {
+    const f = this.form, repo = this.snap.ensemble?.repo;
+    const name = L.suggestName(this.roleIn.value().trim() || "engineer", this.snap.players.map((m) => m.name));
+    const input = (state) => this.formBox(t, Input.new(state)).h(40);
+    // The suggestion follows the role as it is typed, so it is drawn here and not kept as a placeholder.
+    const nameBox = div().relative().w_full().child(input(this.nameIn))
+      .when(!this.nameIn.value(), (el) => el.child(div().absolute().left(13).top(0).bottom(0).flex().items_center().text_size(13).text_color(t.muted).child(name)));
+    const wide = this.full || this.width >= 480;
+    return this.page(t, "dr-add", "Add player", repo ? `Joins ${this.snap.ensemble.title} and starts in ${repo}.` : `Joins ${this.snap.ensemble.title}.`,
+      this.part(t, "Agent", "", this.agentTiles(t, "add-agent", f.addAgent, (a) => { f.addAgent = a; })),
+      (wide ? h_flex().items_start().gap(12) : v_flex().gap(20)).w_full()
+        .child(this.part(t, "Role", "· what it is for", input(this.roleIn)).when(wide, (el) => el.flex_1()))
+        .child(this.part(t, "Name", "· optional", nameBox).when(wide, (el) => el.flex_1())),
+      this.part(t, "Workspace", "", this.segments(t, "add-mode", MODES.map((m) => [m, MODE_LABEL[m]]), f.mode, (m) => { f.mode = m; }), MODE_TEXT[f.mode]),
+      this.pageButton(t, "add-go", "Add and start", (cx) => this.addPlayer(cx)));
   }
 
   startForm(t) {
     const f = this.form, agentLeads = f.conductor !== "me";
-    const label = (text, note) => h_flex().gap(5).text_size(13).child(div().font_semibold().text_color(t.foreground).child(text))
-      .when(!!note, (el) => el.child(div().text_color(t.muted).child(note)));
-    const box = (el) => el.w_full().px(12).rounded(9).border(1).border_color(t.input ?? t.border).bg(t.background).text_size(13).text_color(t.foreground);
-    const part = (id, text) => {
-      const on = id === f.conductor;
-      return div().id(`conductor-${id}`).flex_1().h_full().flex().items_center().justify_center().rounded(7).cursor_pointer()
-        .text_size(13).text_color(on ? t.foreground : t.muted).when(on, (el) => el.bg(t.selected).font_semibold())
-        .role("button").accessibility_label(`${text} conducts`).on_click((_e, cx) => { f.conductor = id; cx.notify(); }).child(text);
-    };
-    const tile = (a) => {
-      const on = a === f.agent, icon = L.agentIcon(a, this.programs) ?? { path: ICON("agent"), tint: true };
-      return v_flex().id(`agent-${a}`).flex_1().h(76).gap(8).items_center().justify_center().rounded(10).border(1).cursor_pointer()
-        .border_color(on ? t.accent : t.border).bg(on ? L.tint(t.surface ?? t.background, t.accent, 0.12) : t.raised)
-        .hover((st) => st.border_color(on ? t.accent : t.muted)).role("button").accessibility_label(a)
-        .on_click((_e, cx) => { f.agent = a; cx.notify(); })
-        .child(icon.tint ? svg(icon.path).size(22).text_color(on ? t.foreground : t.muted) : image(icon.path).w(22).h(22))
-        .child(div().text_size(12).text_color(on ? t.foreground : t.muted).child(a));
-    };
     return v_flex().w_full().gap(20)
-      .child(v_flex().gap(6).child(label("Repository"))
-        .child(box(Input.new(this.repoIn)).h(40).font_family("JetBrains Mono"))
+      .child(this.part(t, "Repository", "", this.formBox(t, Input.new(this.repoIn)).h(40).font_family("JetBrains Mono"))
         .child(h_flex().gap(4).text_size(12).text_color(t.muted).child(div().child(`on ${this.hub ?? "this computer"} ·`))
           .child(div().id("start-machine").cursor_pointer().text_color(t.accent).role("button").child("Change")
             .on_click((_e, cx) => { this.openSettings(); cx.notify(); }))))
-      .child(v_flex().gap(6).child(label("Title")).child(box(Input.new(this.titleIn)).h(40)))
-      .child(v_flex().gap(6).child(label("Who conducts"))
-        .child(h_flex().h(40).p(3).gap(3).rounded(10).border(1).border_color(t.border).bg(t.background)
-          .child(part("agent", "An agent")).child(part("me", "You"))))
-      .when(agentLeads, (el) => el.child(h_flex().gap(8).children(AGENTS.map(tile))))
-      .child(v_flex().gap(6).child(label("Goal", agentLeads ? "· becomes the first cue" : "· optional"))
-        .child(box(Textarea.new(this.goalIn)).h(84).py(8)))
-      .child(this.btn(t, "start-go", "Start ensemble", (cx) => this.startEnsemble(cx), { solid: true, h: 44, size: 13 })
-        .w_full().justify_center().rounded(10).font_semibold());
+      .child(this.part(t, "Title", "", this.formBox(t, Input.new(this.titleIn)).h(40)))
+      .child(this.part(t, "Who conducts", "", this.segments(t, "conductor", [["agent", "An agent"], ["me", "You"]], agentLeads ? "agent" : "me",
+        (id) => { f.conductor = id; }, (label) => `${label} conducts`)))
+      .when(agentLeads, (el) => el.child(this.agentTiles(t, "agent", f.agent, (a) => { f.agent = a; })))
+      .child(this.part(t, "Goal", agentLeads ? "· becomes the first cue" : "· optional", this.formBox(t, Textarea.new(this.goalIn)).h(84).py(8)))
+      .child(this.pageButton(t, "start-go", "Start ensemble", (cx) => this.startEnsemble(cx)));
   }
 
   openSettings() {
@@ -1215,18 +1296,12 @@ export default class MaestroPanel extends View {
 
   // The start form: the whole panel with no ensemble open, or over an open one from the ⋯ menu.
   emptyView(t) {
-    const s = this.snap, over = !!s.ensemble;
-    return v_flex().id("empty").flex_1().min_h(0).w_full().when(this.full, (el) => el.items_center()).overflow_y_scrollbar()
-      .child(v_flex().w_full().max_w(520).px(20).pt(12).pb(20).gap(20)
-        .child(v_flex().gap(6)
-          .child(h_flex().items_center().child(div().flex_1().text_size(20).line_height("26px").font_semibold().text_color(t.foreground).child("Start an ensemble"))
-            .when(over, (el) => el.child(this.iconBtn(t, "start-close", "✕", "Close", () => { this.drawer = null; }))))
-          .child(div().text_size(13).line_height("20px").text_color(t.muted)
-            .child("A few coding agents on one board. This panel tells you when one needs you.")))
-        .when(!over && s.ensembles.length > 0, (el) => el.child(v_flex().gap(6)
-          .child(div().text_size(13).font_semibold().text_color(t.foreground).child("Open ensembles"))
-          .children(s.ensembles.map((c) => this.btn(t, `open-${c.id}`, c.title, (cx) => { this.ensembleId = c.id; cx.spawn(async (cx) => this.refresh(cx)); }, { h: 34, size: 13 }).rounded(8)))))
-        .child(this.startForm(t)));
+    const s = this.snap;
+    return this.page(t, "empty", "Start an ensemble", "A few coding agents on one board. This panel tells you when one needs you.",
+      ...(!s.ensemble && s.ensembles.length > 0 ? [v_flex().gap(6)
+        .child(div().text_size(13).font_semibold().text_color(t.foreground).child("Open ensembles"))
+        .children(s.ensembles.map((c) => this.btn(t, `open-${c.id}`, c.title, (cx) => { this.ensembleId = c.id; cx.spawn(async (cx) => this.refresh(cx)); }, { h: 34, size: 13 }).rounded(8)))] : []),
+      this.startForm(t));
   }
 
   // Nothing moves under the pointer: a list keeps its order while a row of it is hovered,
@@ -2515,18 +2590,18 @@ export default class MaestroPanel extends View {
     this.previewing = false;
     this.ticking = false;
     this.rendered = { needs: [], ensemble: [] }; // navigation follows only the lists this tab draws
-    let body;
-    if (!s && !this.err) body = div().p(14).text_size(12.5).text_color(t.dim).child("Reading the ensemble…");
+    let body = this.pageView(t);
+    if (body) this.rendered = { needs: [], ensemble: [] };
+    else if (!s && !this.err) body = div().p(14).text_size(12.5).text_color(t.dim).child("Reading the ensemble…");
     else if (!s) body = div().p(14).text_size(12.5).text_color(t.dim).child("The view will fill in once baton answers.");
     else if (!s.ensemble && this.err) body = div().p(14).text_size(12.5).text_color(t.dim).child("The ensemble shows here again once baton answers.");
-    else if (!s.ensemble || this.drawer === "start") body = this.emptyView(t);
+    else if (!s.ensemble) body = this.emptyView(t);
     else if (this.focusMode) body = this.focusView(t);
     else {
       const strip = this.strip(t);
       body = v_flex().flex_1().min_h(0).when(!!strip, el => el.child(strip))
         .when(s.snoozed?.length > 0, el => el.child(this.snoozedView(t))).child(this.tabBody(t, narrow));
     }
-    const drawer = !["menu","ensembles","start"].includes(this.drawer) && (s || ["settings","help"].includes(this.drawer)) ? this.drawerView(t) : null;
     return v_flex().id("maestro-root").relative().size_full().bg(t.surface ?? t.background).text_color(t.foreground)
       .track_focus(this.handle)
       .on_key_down((e, cx) => this.onKey(e, cx))
@@ -2540,7 +2615,6 @@ export default class MaestroPanel extends View {
       .when(!!this.err, (el) => el.child(this.banner(t, "err", this.err.text, this.err.fix)))
       .when(!!this.err && !!this.doc.problems, (el) => el.child(this.doctorView(t)))
       .when(!!this.notice, (el) => el.child(this.banner(t, "notice", this.notice, "", () => { this.notice = null; })))
-      .when(!!drawer,el => el.child(drawer))
       .child(body);
   }
 
@@ -2559,11 +2633,12 @@ export default class MaestroPanel extends View {
     this.peekWant = new Set();
     this.previewing = false;
     this.ticking = false;
-    let body;
-    if (!s && !this.err) body = div().p(14).text_size(12.5).text_color(t.dim).child("Reading the ensemble…");
+    let body = this.pageView(t);
+    if (body) this.rendered = { needs: [], ensemble: [] };
+    else if (!s && !this.err) body = div().p(14).text_size(12.5).text_color(t.dim).child("Reading the ensemble…");
     else if (!s) body = div().p(14).text_size(12.5).text_color(t.dim).child("The panel will fill in once baton answers.");
     else if (!s.ensemble && this.err) body = div().p(14).text_size(12.5).text_color(t.dim).child("The ensemble shows here again once baton answers.");
-    else if (!s.ensemble || this.drawer === "start") body = this.emptyView(t);
+    else if (!s.ensemble) body = this.emptyView(t);
     else if (this.focusMode) body = this.focusView(t);
     else {
       body = v_flex().flex_1().min_h(0)
@@ -2573,7 +2648,6 @@ export default class MaestroPanel extends View {
         .child(this.composerView(t));
     }
     // Menu, Settings and keys work before baton answers, so a wrong hub or baton path can be fixed.
-    const drawer = !["menu","ensembles","start"].includes(this.drawer) && (s || ["settings","help"].includes(this.drawer)) ? this.drawerView(t) : null;
     return v_flex().id("maestro-root").relative().size_full().bg(t.surface ?? t.background).text_color(t.foreground)
       .track_focus(this.handle)
       .on_key_down((e, cx) => this.onKey(e, cx))
@@ -2587,7 +2661,6 @@ export default class MaestroPanel extends View {
       .when(!!this.err, (el) => el.child(this.banner(t, "err", this.err.text, this.err.fix)))
       .when(!!this.err && !!this.doc.problems, (el) => el.child(this.doctorView(t)))
       .when(!!this.notice, (el) => el.child(this.banner(t, "notice", this.notice, "", () => { this.notice = null; })))
-      .when(!!drawer,el => el.child(drawer))
       .child(body);
   }
 }
