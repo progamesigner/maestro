@@ -121,4 +121,4 @@ against a herdr-core of their own, and the benchmarks.
 
 ## License
 
-Maestro is available under the [MIT License](LICENSE).
+Maestro is available under the [MIT License](LICENSE). Release archives include the Go standard library license and patent notice in `licenses/go/`.

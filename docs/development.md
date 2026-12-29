@@ -44,7 +44,7 @@ To add a case, start from `ensemble(t)` in `e2e/baton_test.go`, or use the helpe
 Root `VERSION` is the product version: one SemVer line without a `v` prefix.
 `make dist`, `make install`, `make link` and `make package` stamp the CLI with
 `v$(cat VERSION)`. Packaging produces `dist/maestro-v<VERSION>.tar.gz` and
-`dist/SHA256SUMS`.
+`dist/SHA256SUMS`. The archive includes `licenses/go/` from the Go toolchain used to build the binaries.
 
 `checks.yaml` runs formatting, vet, race tests, panel tests and all four static
 builds on pull requests and pushes to `main`.
