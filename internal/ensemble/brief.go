@@ -72,7 +72,7 @@ func Brief(c *Ensemble, m *Player) string {
 	line("- baton cue \"@name text\": post to a player, to @you, or to @all.")
 	line("- " + AskHelp)
 	if conductor == m.Name {
-		line("- baton task add \"title\" --to NAME: give a player a task; it is told at once.")
+		line("- baton task add \"title\" --accept \"criterion\" plans work. Use --after ID for prerequisites or --to NAME for ready work. After each completion, check baton task list and use baton task give N NAME for newly ready work within your authority.")
 	} else {
 		line("- baton task done N --note \"what came of it\": finish task N; the conductor is told.")
 	}

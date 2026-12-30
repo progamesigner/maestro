@@ -76,28 +76,43 @@ func (c *Ensemble) taskRoom() error {
 	return nil
 }
 
-// pruneDone drops the oldest done tasks, other than task keep, once the ensemble document passes TaskBudget:
-// all but the last KeepDone, and more while it is still over. Open and claimed tasks are never dropped.
-func (c *Ensemble) pruneDone(keep int) {
+// pruneDone drops unreferenced done tasks except keep and returns the remaining size in bytes.
+func (c *Ensemble) pruneDone(keep int) int {
 	b, err := json.Marshal(c)
 	if err != nil || len(b) <= TaskBudget {
-		return
+		return len(b)
 	}
 	size, done := len(b), 0
+	refs := map[int]int{}
 	for _, t := range c.Tasks {
+		refs[t.Parent]++
+		for _, dep := range t.Dependencies {
+			refs[dep]++
+		}
 		c.NextTask = max(c.NextTask, t.ID) // a dropped task's number is never given out again
 		if t.State == Done && t.ID != keep {
 			done++
 		}
 	}
-	c.Tasks = slices.DeleteFunc(c.Tasks, func(t Task) bool {
-		if t.State != Done || t.ID == keep || (done <= KeepDone && size <= TaskBudget) {
-			return false
+	// Removing a done leaf can free its prerequisites on the next pass.
+	for {
+		before := done
+		c.Tasks = slices.DeleteFunc(c.Tasks, func(t Task) bool {
+			if t.State != Done || t.ID == keep || refs[t.ID] > 0 || (done <= KeepDone && size <= TaskBudget) {
+				return false
+			}
+			refs[t.Parent]--
+			for _, dep := range t.Dependencies {
+				refs[dep]--
+			}
+			tb, _ := json.Marshal(t)
+			size, done = size-len(tb)-1, done-1
+			return true
+		})
+		if size <= TaskBudget || done == before {
+			return size
 		}
-		tb, _ := json.Marshal(t)
-		size, done = size-len(tb)-1, done-1
-		return true
-	})
+	}
 }
 
 // leaseRoom refuses a new lease pattern once player holds MaxLeases live ones; renewing one is fine.

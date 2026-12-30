@@ -24,7 +24,7 @@ baton wait [--since N] [--me] [--timeout 10m]
 baton wait --changed TOKEN [--timeout 25s]
 baton courier
 
-baton task add "title" [--to NAME]
+baton task add "title" [--to NAME] [--after ID]... [--accept TEXT]... [--parent ID]
 baton task claim N
 baton task done N [--note TEXT]
 baton task drop N
@@ -84,6 +84,20 @@ ID is a terminal on this machine, such as `t8`. It cannot be combined with
 owner. Blocked players and errors already appear separately. If tracking
 is off, `baton status` and `baton doctor` print the command to start a courier,
 stopping outdated couriers first if needed. See [Stalled tasks](panel.md#stalled-tasks).
+
+`baton task add` takes three flags that plan the work:
+
+| Flag | Meaning | JSON field |
+| --- | --- | --- |
+| `--after ID` | This task waits for task ID to be done. Repeat it for each prerequisite. | `dependencies` |
+| `--accept TEXT` | A condition the finished work must meet. Repeat it for each condition. All conditions together hold at most 2048 bytes, counting one for each line break between them. | `acceptance` |
+| `--parent ID` | The larger task this one belongs to. It groups tasks and does not make them wait. | `parent` |
+
+Every ID must be a task that already exists, written as `3` or `#3`. While a
+prerequisite is unfinished, `baton` refuses `task add --to`, `task give`,
+`task claim` and `task done`, and names the first unfinished one. See
+[Planning tasks](guide.md#planning-tasks) for an example, and update every
+`baton` before you use these flags.
 
 Find a key in `baton snapshot --json`. For example, use
 `baton snooze idle:qa --for 1h` to hide this idle period, or

@@ -140,6 +140,40 @@ An agent that `baton` starts gets its own tab in a herdr space. The tab opens in
 - `baton` does not check that the space exists. It only labels the terminal, and the herdr app opens the tab.
 - The courier gets no tab. Find its terminal with `hc ls`.
 
+### Planning tasks
+
+Say which tasks must finish first, and what each one must achieve, when you add them:
+
+```sh
+baton task add "Checkout revamp"                       # task #1
+baton task add "Build the cart reducer" --parent 1     # task #2
+baton task add "Write the cart copy" --parent 1        # task #3
+baton task add "Test the cart" --parent 1 --after 2 --after 3 \
+  --accept "Cart totals match" --accept "An empty order shows a message"
+baton task list
+```
+
+Task #4 waits for #2 and #3. Until both are done, `baton` refuses to assign, claim or finish it and names the first unfinished one. Once they are done, `baton task give 4 qa` hands it over.
+
+- `--after ID` adds a prerequisite. Add tasks in order, because every ID must already exist.
+- `--accept TEXT` adds a condition the work must meet. The player given the task sees the conditions, but `baton` does not check them. All conditions of a task together hold at most 2048 bytes, counting one for each line break between them.
+- `--parent ID` groups a task under a larger one. A parent and its tasks do not wait for each other; use `--after` for that.
+- Before you reopen a prerequisite, every task that depends on it must be open. Drop a claimed one with `baton task drop N`. For a done one, run `baton task reopen N` and then `baton task drop N`, because reopening gives it back to its owner.
+
+#### From Markdown cards
+
+If you plan in Markdown, with one card per task, the properties map to flags like this:
+
+| Property | Example | Flag |
+| --- | --- | --- |
+| `project:board:parent` | `"[[Checkout revamp]]"` | `--parent 1` |
+| `project:board:dependencies` | `["[[Cart reducer]]", "[[Cart copy]]"]` | `--after 2 --after 3` |
+| `project:board:acceptance` | `["Cart totals match"]` | `--accept "Cart totals match"` |
+
+`baton` does not read cards, import them or keep them in step with its tasks. Ask the conductor to do it: add a card only after its parent and all its dependencies have been added, note the ID that `baton` prints for each, and use that ID in place of the link.
+
+Update every `baton` that writes to the ensemble before you use these flags: the one on your PATH, the one in the panel's folder, and the running courier, which you must end and start again. An older `baton` does not know the new fields. It ignores prerequisites, and can erase them from every task the next time it writes the ensemble.
+
 ## Workspaces
 
 Each player works in one of three modes:

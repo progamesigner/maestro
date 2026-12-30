@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -15,6 +16,13 @@ const (
 	Done    = "done"
 )
 
+// TaskOptions holds the links and acceptance criteria supplied at creation.
+type TaskOptions struct {
+	Dependencies []int    `json:"dependencies,omitempty"`
+	Parent       int      `json:"parent,omitempty"`
+	Acceptance   []string `json:"acceptance,omitempty"`
+}
+
 // Task is one piece of work on the ensemble's list. Owner is a player name, You, or "" while it is open.
 type Task struct {
 	ID      int       `json:"id"`
@@ -24,6 +32,7 @@ type Task struct {
 	Note    string    `json:"note"`
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
+	TaskOptions
 }
 
 // Task returns the task with id n.
@@ -50,11 +59,27 @@ func (c *Ensemble) isPlayer(name string) bool { return name == You || c.Players[
 
 // AddTask puts a task on the list. A non-empty to claims it for that player at once.
 func (s *Store) AddTask(ctx context.Context, id, by, title, to string) (Task, error) {
+	return s.AddTaskWithOptions(ctx, id, by, title, to, TaskOptions{})
+}
+
+// AddTaskWithOptions checks references on every write attempt.
+func (s *Store) AddTaskWithOptions(ctx context.Context, id, by, title, to string, opts TaskOptions) (Task, error) {
 	title = strings.TrimSpace(Flat(title))
 	if title == "" {
 		return Task{}, errors.New("a task needs a title")
 	}
 	if err := capped("the task title", title, MaxTaskTitle); err != nil {
+		return Task{}, err
+	}
+	opts.Acceptance = slices.Clone(opts.Acceptance)
+	for i, text := range opts.Acceptance {
+		text = strings.TrimSpace(Flat(text))
+		if text == "" {
+			return Task{}, errors.New("an acceptance criterion needs text")
+		}
+		opts.Acceptance[i] = text
+	}
+	if err := capped("the acceptance criteria", strings.Join(opts.Acceptance, "\n"), MaxNote); err != nil {
 		return Task{}, err
 	}
 	now := s.now()
@@ -69,16 +94,46 @@ func (s *Store) AddTask(ctx context.Context, id, by, title, to string) (Task, er
 		if err := c.taskRoom(); err != nil {
 			return err
 		}
+		if opts.Parent != 0 && c.Task(opts.Parent) == nil {
+			return fmt.Errorf("no parent task #%d", opts.Parent)
+		}
+		if err := c.checkDependencies(opts.Dependencies, to != ""); err != nil {
+			return err
+		}
 		c.NextTask = max(c.NextTask, len(c.Tasks)) + 1
-		t = Task{ID: c.NextTask, Title: title, State: Open, Created: now, Updated: now}
+		t = Task{TaskOptions: opts, ID: c.NextTask, Title: title, State: Open, Created: now, Updated: now}
 		if to != "" {
 			t.Owner, t.State = to, Claimed
 		}
 		c.Tasks = append(c.Tasks, t)
-		c.pruneDone(t.ID)
+		if c.pruneDone(t.ID) > TaskBudget {
+			return errors.New("tasks exceed the storage limit; finish outstanding tasks or use fewer links")
+		}
 		return nil
 	})
 	return t, err
+}
+
+func (c *Ensemble) checkDependencies(ids []int, requireDone bool) error {
+	for _, id := range ids {
+		dep := c.Task(id)
+		if dep == nil {
+			return fmt.Errorf("no prerequisite task #%d", id)
+		}
+		if requireDone && dep.State != Done {
+			return fmt.Errorf("finish task #%d first", id)
+		}
+	}
+	return nil
+}
+
+// Summary includes the criteria in task lists and assignment notices.
+func (t Task) Summary() string {
+	text := Flat(t.Title)
+	if len(t.Acceptance) > 0 {
+		text += " (acceptance: " + Flat(strings.Join(t.Acceptance, "; ")) + ")"
+	}
+	return text
 }
 
 // changeTask applies fn to task n under a versioned write and returns the task as written. When fn returns
@@ -90,13 +145,18 @@ func (s *Store) changeTask(ctx context.Context, id string, n int, fn func(c *Ens
 		if t == nil {
 			return fmt.Errorf("no task #%d", n)
 		}
+		oldNote := t.Note
 		if err := fn(c, t); err != nil {
 			out = *t
 			return err
 		}
 		t.Updated = s.now()
 		out = *t
-		c.pruneDone(n) // last: it may move t
+		// Leave room for assignments even when JSON escaping expands pinned notes sixfold.
+		size := c.pruneDone(n)
+		if size > TaskBudget+MaxOpenTasks*MaxNote && out.Note != "" && out.Note != oldNote {
+			return errors.New("linked tasks are near the storage limit; post details with baton cue and retry with a shorter note or none")
+		}
 		return nil
 	})
 	if errors.Is(err, errStop) {
@@ -127,6 +187,9 @@ func (s *Store) ClaimTask(ctx context.Context, id string, n int, who string) (Ta
 		case t.State == Claimed:
 			return fmt.Errorf("%s has claimed task #%d", t.Owner, n)
 		}
+		if err := c.checkDependencies(t.Dependencies, true); err != nil {
+			return err
+		}
 		t.Owner, t.State = who, Claimed
 		return nil
 	})
@@ -145,6 +208,9 @@ func (s *Store) FinishTask(ctx context.Context, id string, n int, who, note stri
 			return fmt.Errorf("task #%d is already done", n)
 		}
 		if err := mayRelease(c, t, who); err != nil {
+			return err
+		}
+		if err := c.checkDependencies(t.Dependencies, true); err != nil {
 			return err
 		}
 		if t.Owner == "" {

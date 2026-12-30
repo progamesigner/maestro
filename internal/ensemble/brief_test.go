@@ -55,7 +55,7 @@ Your commands:
 - baton read --me: the posts addressed to you. A long post arrives as a summary; baton read N prints it.
 - baton cue "@name text": post to a player, to @you, or to @all.
 - Ask @you only for decisions the person must make (irreversible steps, secrets, spending, product or taste). Give 2–4 choices with --option and use --recommend N (1-based) when you have a preference.
-- baton task add "title" --to NAME: give a player a task; it is told at once.
+- baton task add "title" --accept "criterion" plans work. Use --after ID for prerequisites or --to NAME for ready work. After each completion, check baton task list and use baton task give N NAME for newly ready work within your authority.
 - baton lease 'src/cart/**' --ttl 1h: reserve files before editing; baton unlease drops them. If someone else holds them, ask them or work on something else.
 - baton status: who is in the ensemble, who conducts, and who holds which files.
 baton help lists the rest. Run each baton command on its own, not chained with ;, && or | or inside a loop: your sandbox lets only a bare baton command reach the ensemble.

@@ -18,7 +18,7 @@ func mayGive(c *Ensemble, t *Task, who, to string) error {
 	if t.State == Done {
 		return fmt.Errorf("task #%d is done; reopen it first", t.ID)
 	}
-	return nil
+	return c.checkDependencies(t.Dependencies, true)
 }
 
 // mayReopen reports whether who may reopen task t: its owner, the conductor, you, or a readonly player (a reviewer).
@@ -28,6 +28,14 @@ func mayReopen(c *Ensemble, t *Task, who string) error {
 	}
 	if m := c.Players[who]; who != t.Owner && who != c.Conductor && who != You && (m == nil || m.Mode != Readonly) {
 		return fmt.Errorf("task #%d is %s's; only %s, the conductor (%s), you or a readonly player can reopen it", t.ID, t.Owner, t.Owner, c.Conductor)
+	}
+	for _, other := range c.Tasks {
+		if other.State != Open && slices.Contains(other.Dependencies, t.ID) {
+			return fmt.Errorf("task #%d depends on #%d; return #%d to open first", other.ID, t.ID, other.ID)
+		}
+	}
+	if err := c.checkDependencies(t.Dependencies, true); err != nil {
+		return err
 	}
 	return c.taskRoom() // a reopened task is open again, so it counts against the cap
 }
@@ -74,14 +82,14 @@ func GiveNotice(c *Ensemble, t Task, prev, by string) string {
 	if prev != "" {
 		text += fmt.Sprintf(" (was %s's)", prev)
 	}
-	return mention(by, text+": "+t.Title, t.Owner, prev, c.Conductor)
+	return mention(by, text+": "+t.Summary(), t.Owner, prev, c.Conductor)
 }
 
 // ReopenNotice is the post that tells the owner and the conductor that a task is back, and why.
 func ReopenNotice(c *Ensemble, t Task, by string) string {
 	why := t.Note
 	if why == "" {
-		why = t.Title
+		why = t.Summary()
 	}
 	return mention(by, fmt.Sprintf("task #%d reopened: %s", t.ID, why), t.Owner, c.Conductor)
 }

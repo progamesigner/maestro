@@ -11,7 +11,15 @@ import (
 	"github.com/progamesigner/maestro/internal/ensemble"
 )
 
-const taskUsage = `usage: baton task add "title" [--to NAME] | claim N | done N [--note TEXT] | drop N | give N NAME | reopen N [--note TEXT] | list [--json]`
+const taskUsage = `usage: baton task add "title" [--to NAME] [--after ID]... [--parent ID] [--accept TEXT]... | claim N | done N [--note TEXT] | drop N | give N NAME | reopen N [--note TEXT] | list [--json]`
+
+func taskNumber(v string) (int, error) {
+	n, err := strconv.Atoi(strings.TrimPrefix(v, "#"))
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("%q is not a task number", v)
+	}
+	return n, nil
+}
 
 func (r *runner) task(args []string) error {
 	if len(args) == 0 {
@@ -19,6 +27,28 @@ func (r *runner) task(args []string) error {
 	}
 	sub, args := args[0], args[1:]
 	fs, id := r.flags("task " + sub)
+	var opts ensemble.TaskOptions
+	if sub == "add" {
+		fs.Func("after", "wait for this task to finish before assignment (repeatable)", func(v string) error {
+			n, err := taskNumber(v)
+			if err == nil {
+				opts.Dependencies = append(opts.Dependencies, n)
+			}
+			return err
+		})
+		fs.Func("parent", "group under this task without waiting for it", func(v string) error {
+			if opts.Parent != 0 {
+				return errors.New("a task has only one parent")
+			}
+			n, err := taskNumber(v)
+			opts.Parent = n
+			return err
+		})
+		fs.Func("accept", "acceptance criterion (repeatable)", func(v string) error {
+			opts.Acceptance = append(opts.Acceptance, v)
+			return nil
+		})
+	}
 	to := fs.String("to", "", "with add: claim the task for this player and tell it")
 	note := fs.String("note", "", "with done: what came of it, for the conductor; with reopen: what is still wrong")
 	asJSON := fs.Bool("json", false, "with list: print JSON")
@@ -37,7 +67,7 @@ func (r *runner) task(args []string) error {
 		if len(pos) == 0 {
 			return errors.New(taskUsage)
 		}
-		t, err := r.st.AddTask(r.ctx, c.ID, me, strings.Join(pos, " "), *to)
+		t, err := r.st.AddTaskWithOptions(r.ctx, c.ID, me, strings.Join(pos, " "), *to, opts)
 		if err != nil {
 			return err
 		}
@@ -47,16 +77,16 @@ func (r *runner) task(args []string) error {
 		}
 		fmt.Fprintln(r.Stdout, ".")
 		if t.Owner != "" && t.Owner != me {
-			r.tell(c, me, ensemble.TaskNotice(t.Owner, t.ID, t.Title))
+			r.tell(c, me, ensemble.TaskNotice(t.Owner, t.ID, t.Summary()))
 		}
 		return nil
 	}
 	if len(pos) != 1+btoi(sub == "give") {
 		return errors.New(taskUsage)
 	}
-	n, err := strconv.Atoi(strings.TrimPrefix(pos[0], "#"))
+	n, err := taskNumber(pos[0])
 	if err != nil {
-		return fmt.Errorf("%q is not a task number", pos[0])
+		return err
 	}
 	switch sub {
 	case "claim":
@@ -65,9 +95,9 @@ func (r *runner) task(args []string) error {
 			return err
 		}
 		if t.Owner == ensemble.You {
-			fmt.Fprintf(r.Stdout, "You have task #%d: %s\n", t.ID, ensemble.Flat(t.Title))
+			fmt.Fprintf(r.Stdout, "You have task #%d: %s\n", t.ID, t.Summary())
 		} else {
-			fmt.Fprintf(r.Stdout, "%s has task #%d: %s\n", ensemble.Flat(t.Owner), t.ID, ensemble.Flat(t.Title))
+			fmt.Fprintf(r.Stdout, "%s has task #%d: %s\n", ensemble.Flat(t.Owner), t.ID, t.Summary())
 		}
 	case "done":
 		t, c, err := r.st.FinishTask(r.ctx, c.ID, n, me, *note)
@@ -93,7 +123,7 @@ func (r *runner) task(args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(r.Stdout, "%s has task #%d: %s\n", ensemble.Flat(t.Owner), t.ID, ensemble.Flat(t.Title))
+		fmt.Fprintf(r.Stdout, "%s has task #%d: %s\n", ensemble.Flat(t.Owner), t.ID, t.Summary())
 		if text := ensemble.GiveNotice(c, t, prev, me); text != "" {
 			r.tell(c, me, text)
 		}
@@ -145,7 +175,13 @@ func (r *runner) taskList(c *ensemble.Ensemble, asJSON bool) error {
 	}
 	tw := tabwriter.NewWriter(r.Stdout, 0, 0, 2, ' ', 0)
 	for _, t := range c.Tasks {
-		line := fmt.Sprintf("  #%d\t%s\t%s\t%s", t.ID, ensemble.Flat(t.State), orDash(t.Owner), ensemble.Flat(t.Title))
+		line := fmt.Sprintf("  #%d\t%s\t%s\t%s", t.ID, ensemble.Flat(t.State), orDash(t.Owner), t.Summary())
+		if t.Parent != 0 {
+			line += fmt.Sprintf(" (parent #%d)", t.Parent)
+		}
+		for _, dep := range t.Dependencies {
+			line += fmt.Sprintf(" (after #%d)", dep)
+		}
 		if t.Note != "" {
 			line += " (" + ensemble.Flat(t.Note) + ")"
 		}
