@@ -856,3 +856,54 @@ test("the start form keeps a typed folder and refuses a stale conductor selectio
   assert.equal(p.commands, null);
   assert.match(p.notice, /idle agent/);
 });
+
+test("adopting a conductor offers a first cue without an error or a send", () => {
+  const p = panel("idle","idle");
+  const input = value => ({value:()=>value,set_value(){}});
+  Object.assign(p,{titleIn:input("Shop"),repoIn:input("/shop"),goalIn:input("Review"),
+    form:{conductor:"existing",address:"t8",tab:"tab"},handle:{focus(){}},notice:null});
+  p.startOptions = () => ({agents:[{address:"t8",id:"t8",tab:"tab"}]});
+  p.act = (commands,_,after) => {
+    assert.equal(commands.length,1);
+    assert.equal(commands[0]()[0],"init");
+    after('{"id":"abc"}');
+  };
+  p.startEnsemble(cx);
+  assert.equal(p.notice,null);
+  assert.equal(p.firstCueFor,"abc");
+  const hint = drawn(()=>p.firstCueHint(theme));
+  assert.ok(hint.some(([m,v])=>m==="child" && v.includes?.("first cue")));
+  click(hint,"first-cue-dismiss");
+  assert.equal(p.firstCueFor,null);
+});
+
+test("empty Graph opens List at the new task field without adding a task", () => {
+  const p = panel("idle","idle");
+  let focused = false;
+  p.newTaskIn = {focus(){ focused = true; }};
+  p.snap.me = p.snap.ensemble.conductor = "you";
+  const events = drawn(()=>p.taskGraphView(theme,true));
+  assert.ok(!events.some(([m,v])=>m==="child" && v==="Cue conductor"));
+  click(events,"graph-add-task");
+  assert.equal(p.taskView,"list");
+  assert.ok(focused);
+  assert.equal(p.commands,undefined);
+});
+
+test("empty Graph cues the current conductor and keeps addressed drafts", () => {
+  const p = panel("idle","idle");
+  let body = "", focused = false;
+  Object.assign(p,{full:true,tab:"tasks",composer:{value:()=>body,set_value:v=>{body=v;},focus(){focused=true;}}});
+  p.snap.me = "you";
+  p.snap.ensemble.conductor = "docs";
+  for (const draft of ["","Review","@ops Check logs"]) {
+    p.tab = "tasks";
+    focused = false;
+    p.setDraft(draft);
+    click(drawn(()=>p.taskGraphView(theme,false)),"graph-cue-conductor");
+    assert.equal(p.tab,"cues");
+    assert.ok(focused);
+    assert.equal(p.draft(),draft.startsWith("@") ? draft : "@docs "+draft);
+    assert.equal(p.commands,undefined);
+  }
+});

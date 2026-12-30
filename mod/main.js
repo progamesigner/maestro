@@ -562,6 +562,7 @@ export default class MaestroPanel extends View {
       return cx.notify();
     }
     this.busy = true;
+    this.firstCueFor = null;
     this.notice = null;
     cx.notify();
     cx.spawn(async (cx) => {
@@ -805,7 +806,7 @@ export default class MaestroPanel extends View {
     this.act(cmds, cx, (out) => {
       this.ensembleId = made ?? L.ensembleFromInit(out) ?? this.ensembleId;
       if (existing) {
-        this.notice = "No cue sent. Try “@conductor Run baton status and plan the work.”";
+        this.firstCueFor = this.ensembleId;
         this.form.address = null;
       }
       this.repoDefault = null;
@@ -1114,6 +1115,16 @@ export default class MaestroPanel extends View {
           .child(div().w(10).flex_none().text_size(12).text_color(c.state === "fail" ? t.ansi1 : t.muted).child(c.state === "fail" ? "✕" : "!"))
           .child(div().flex_1().min_w(0).text_size(12).text_color(t.foreground).child(c.detail ? `${c.name}: ${c.detail}` : c.name)))
         .when(!!c.fix, (el) => el.child(div().ml(16).text_size(11).font_family("JetBrains Mono").text_color(t.muted).child(c.fix))))));
+  }
+
+  firstCueHint(t) {
+    return h_flex().flex_none().items_center().px(10).py(5).gap(6).bg(t.raised)
+      .child(div().flex_1().min_w(0).text_size(12).text_color(t.foreground)
+        .child("Conductor connected. Press / to write your first cue, then Enter to send it."))
+      .child(this.btn(t, "first-cue-dismiss", "✕", cx => {
+        this.firstCueFor = null;
+        cx.notify();
+      }, {tip:"Dismiss"}));
   }
 
   banner(t, id, text, fix, onClose) {
@@ -1979,7 +1990,19 @@ export default class MaestroPanel extends View {
   }
 
   taskGraphView(t, narrow) {
-    if (!this.snap.tasks.length) return div().p(24).text_color(t.muted).child("No tasks yet. Open List to add one.");
+    if (!this.snap.tasks.length) {
+      const conductor = this.snap.ensemble.conductor;
+      return v_flex().p(24).gap(12).text_color(t.muted).child("No tasks yet.")
+        .child(h_flex().gap(8)
+          .child(this.btn(t, "graph-add-task", "Add task", cx => {
+            this.closeMenus();
+            this.taskView = "list";
+            this.newTaskIn.focus();
+            cx.notify();
+          }, {solid:true, h:30}))
+          .when(!!conductor && conductor !== this.snap.me, el => el.child(
+            this.btn(t, "graph-cue-conductor", "Cue conductor", cx => this.compose(conductor, cx, true), {h:30}))));
+    }
     const selected = this.sel?.kind === "task" ? this.sel.key : null;
     const wide = !narrow && this.width >= 1070;
     const {nodes,edges,focus,lit,w,h} = L.taskGraph(this.snap.tasks,selected,
@@ -2883,6 +2906,7 @@ export default class MaestroPanel extends View {
       .when(!this.focusMode,el => el.child(this.header(t)))
       .when(!!this.err, (el) => el.child(this.banner(t, "err", this.err.text, this.err.fix)))
       .when(!!this.err && !!this.doc.problems, (el) => el.child(this.doctorView(t)))
+      .when(!!this.firstCueFor && this.firstCueFor === this.snap?.ensemble?.id, el => el.child(this.firstCueHint(t)))
       .when(!!this.notice, (el) => el.child(this.banner(t, "notice", this.notice, "", () => { this.notice = null; })))
       .child(body);
   }
@@ -2929,6 +2953,7 @@ export default class MaestroPanel extends View {
       .when(!this.focusMode,el => el.child(this.header(t)))
       .when(!!this.err, (el) => el.child(this.banner(t, "err", this.err.text, this.err.fix)))
       .when(!!this.err && !!this.doc.problems, (el) => el.child(this.doctorView(t)))
+      .when(!!this.firstCueFor && this.firstCueFor === this.snap?.ensemble?.id, el => el.child(this.firstCueHint(t)))
       .when(!!this.notice, (el) => el.child(this.banner(t, "notice", this.notice, "", () => { this.notice = null; })))
       .child(body);
   }
