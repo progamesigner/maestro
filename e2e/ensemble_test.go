@@ -247,7 +247,7 @@ func TestSnapshotShapeAndNeedsYou(t *testing.T) {
 			blocked = append(blocked, n)
 		}
 	}
-	wantNeed := map[string]any{"type": "blocked", "player": "engineer", "kind": "permission", "msg": "run npm test"}
+	wantNeed := map[string]any{"type": "blocked", "player": "engineer", "kind": "permission", "msg": "run npm test", "key": "blocked:engineer"}
 	if len(blocked) != 1 || !maps.Equal(blocked[0], wantNeed) {
 		t.Errorf("blocked needs %v, want [%v]; snapshot:\n%s", blocked, wantNeed, out)
 	}
