@@ -98,7 +98,8 @@ func (c *Ensemble) pruneDone(keep int) int {
 	for {
 		before := done
 		c.Tasks = slices.DeleteFunc(c.Tasks, func(t Task) bool {
-			if t.State != Done || t.ID == keep || refs[t.ID] > 0 || (done <= KeepDone && size <= TaskBudget) {
+			// Keyed cards retain their ID and evidence across repeated imports.
+			if t.Key != "" || t.State != Done || t.ID == keep || refs[t.ID] > 0 || (done <= KeepDone && size <= TaskBudget) {
 				return false
 			}
 			refs[t.Parent]--

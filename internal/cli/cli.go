@@ -109,7 +109,7 @@ Watch and steer players:
   baton remove NAME            drop a player; end its terminal if baton started it
 
 Work:
-  baton task add "title" [--to NAME] [--after ID]... [--parent ID] [--accept TEXT]...
+  baton task add "title" [--to NAME | --key KEY] [--after ID]... [--parent ID] [--accept TEXT]...
   baton task claim N | done N [--note T] | drop N | list [--json]
   baton task give N NAME | reopen N [--note T]   hand a task to NAME; send a done task back
   baton lease GLOB [--ttl 1h]  reserve paths in a shared checkout

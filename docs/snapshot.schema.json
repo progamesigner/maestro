@@ -221,6 +221,7 @@
         "dependencies": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
         "parent": { "type": "integer", "minimum": 1 },
         "acceptance": { "type": "array", "items": { "type": "string" } },
+        "key": { "type": "string", "pattern": "^[a-zA-Z0-9._:-]{1,128}$" },
         "quiet_ms": { "type": ["integer", "null"], "description": "Snapshot only. Last activity of a claimed task, null otherwise." },
         "op": { "type": "string", "description": "Internal; the panel ignores it." },
         "last_op": { "type": "string", "description": "Internal; the panel ignores it." }

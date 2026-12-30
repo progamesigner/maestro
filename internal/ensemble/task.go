@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -18,6 +19,7 @@ const (
 
 // TaskOptions holds the links and acceptance criteria supplied at creation.
 type TaskOptions struct {
+	Key          string   `json:"key,omitempty"`
 	Dependencies []int    `json:"dependencies,omitempty"`
 	Parent       int      `json:"parent,omitempty"`
 	Acceptance   []string `json:"acceptance,omitempty"`
@@ -62,8 +64,13 @@ func (s *Store) AddTask(ctx context.Context, id, by, title, to string) (Task, er
 	return s.AddTaskWithOptions(ctx, id, by, title, to, TaskOptions{})
 }
 
+var taskKey = regexp.MustCompile(`^[a-zA-Z0-9._:-]{1,128}$`)
+
 // AddTaskWithOptions checks references on every write attempt.
 func (s *Store) AddTaskWithOptions(ctx context.Context, id, by, title, to string, opts TaskOptions) (Task, error) {
+	if opts.Key != "" && (!taskKey.MatchString(opts.Key) || to != "") {
+		return Task{}, errors.New("use a 1–128 character key (letters, digits, . _ : -) without --to")
+	}
 	title = strings.TrimSpace(Flat(title))
 	if title == "" {
 		return Task{}, errors.New("a task needs a title")
@@ -91,6 +98,18 @@ func (s *Store) AddTaskWithOptions(ctx context.Context, id, by, title, to string
 		if to != "" && !c.isPlayer(to) {
 			return fmt.Errorf("%s is not in the ensemble; players: %s", to, strings.Join(c.PlayerNames(), ", "))
 		}
+		if opts.Key != "" {
+			for _, old := range c.Tasks {
+				if old.Key != opts.Key {
+					continue
+				}
+				if old.Title != title || old.Parent != opts.Parent || !slices.Equal(old.Dependencies, opts.Dependencies) || !slices.Equal(old.Acceptance, opts.Acceptance) {
+					return fmt.Errorf("key %q belongs to task #%d with a different plan", opts.Key, old.ID)
+				}
+				t = old
+				return errStop
+			}
+		}
 		if err := c.taskRoom(); err != nil {
 			return err
 		}
@@ -111,6 +130,9 @@ func (s *Store) AddTaskWithOptions(ctx context.Context, id, by, title, to string
 		}
 		return nil
 	})
+	if errors.Is(err, errStop) {
+		return t, nil
+	}
 	return t, err
 }
 

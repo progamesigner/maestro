@@ -24,7 +24,7 @@ baton wait [--since N] [--me] [--timeout 10m]
 baton wait --changed TOKEN [--timeout 25s]
 baton courier
 
-baton task add "title" [--to NAME] [--after ID]... [--accept TEXT]... [--parent ID]
+baton task add "title" [--to NAME | --key KEY] [--after ID]... [--accept TEXT]... [--parent ID]
 baton task claim N
 baton task done N [--note TEXT]
 baton task drop N
@@ -98,6 +98,14 @@ prerequisite is unfinished, `baton` refuses `task add --to`, `task give`,
 `task claim` and `task done`, and names the first unfinished one. See
 [Planning tasks](guide.md#planning-tasks) for an example, and update every
 `baton` before you use these flags.
+
+Use `baton task add "Plan" --key board:cart` to retry an import safely. A key
+is unique within the ensemble and takes 1–128 ASCII letters, digits or
+`._:-`. Repeating the same title, parent, dependencies and acceptance criteria
+returns the original task ID without changing ownership or sending another cue.
+A different plan under the same key fails. Assign the task separately.
+Maestro keeps keyed tasks and their evidence when trimming history. Start
+a fresh ensemble if this history fills the task budget.
 
 Find a key in `baton snapshot --json`. For example, use
 `baton snooze idle:qa --for 1h` to hide this idle period, or

@@ -11,7 +11,7 @@ import (
 	"github.com/progamesigner/maestro/internal/ensemble"
 )
 
-const taskUsage = `usage: baton task add "title" [--to NAME] [--after ID]... [--parent ID] [--accept TEXT]... | claim N | done N [--note TEXT] | drop N | give N NAME | reopen N [--note TEXT] | list [--json]`
+const taskUsage = `usage: baton task add "title" [--to NAME | --key KEY] [--after ID]... [--parent ID] [--accept TEXT]... | claim N | done N [--note TEXT] | drop N | give N NAME | reopen N [--note TEXT] | list [--json]`
 
 func taskNumber(v string) (int, error) {
 	n, err := strconv.Atoi(strings.TrimPrefix(v, "#"))
@@ -29,6 +29,13 @@ func (r *runner) task(args []string) error {
 	fs, id := r.flags("task " + sub)
 	var opts ensemble.TaskOptions
 	if sub == "add" {
+		fs.Func("key", "stable import key, without --to", func(v string) error {
+			if v == "" || opts.Key != "" {
+				return errors.New("use a single nonempty key")
+			}
+			opts.Key = v
+			return nil
+		})
 		fs.Func("after", "wait for this task to finish before assignment (repeatable)", func(v string) error {
 			n, err := taskNumber(v)
 			if err == nil {
@@ -70,6 +77,10 @@ func (r *runner) task(args []string) error {
 		t, err := r.st.AddTaskWithOptions(r.ctx, c.ID, me, strings.Join(pos, " "), *to, opts)
 		if err != nil {
 			return err
+		}
+		if t.Key != "" {
+			fmt.Fprintf(r.Stdout, "Task #%d for key %s.\n", t.ID, t.Key)
+			return nil
 		}
 		fmt.Fprintf(r.Stdout, "Task #%d added", t.ID)
 		if t.Owner != "" {
