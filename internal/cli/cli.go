@@ -79,12 +79,12 @@ Start here:
   baton status                 then watch the ensemble; baton log shows the board
 
 Start an ensemble and its players:
-  baton init --conductor A --title T --goal G [--model M] [--name N] [--cwd DIR] [--max-players N] [--no-hooks] [--no-courier] [--json]
+  baton init --conductor A --title T --goal G [--space ID] [--model M] [--name N] [--cwd DIR] [--max-players N] [--no-hooks] [--no-courier] [--json]
                                start agent A to conduct; it adds the other players
   baton init --title T [--goal G] [--cwd DIR] [--max-players N] [--conduct-here --name N --agent A] [--no-courier] [--json]
                                you conduct, or with --conduct-here the agent at this terminal
   baton add NAME --agent A [--role R] [--mode shared|worktree|readonly] [--terminal T]
-  baton add NAME --agent A --spawn [--cwd DIR] [--model M] [--no-hooks]   start a new agent, in the ensemble's folder
+  baton add NAME --agent A --spawn [--space ID] [--cwd DIR] [--model M] [--no-hooks]   start a new agent, in the ensemble's folder
   baton pass NAME              hand the baton to NAME (or you)
   baton limit [N]              how many players the ensemble may hold (4 unless you set more)
 
@@ -104,7 +104,7 @@ Watch and steer players:
   baton diff NAME [--stat]     what a player changed in its folder
   baton peek NAME [--lines 40] [--json]   a player's recent screen (at most 2000 lines)
   baton kill NAME [--force]    end a player's terminal; it stays in the ensemble
-  baton revive NAME            start a killed player again
+  baton revive NAME [--space ID]  start a killed player again
   baton remove NAME            drop a player; end its terminal if baton started it
 
 Work:
@@ -133,9 +133,10 @@ then the only open ensemble.
 
 type runner struct {
 	Env
-	ctx  context.Context
-	core hc.Full
-	st   *ensemble.Store
+	space string
+	ctx   context.Context
+	core  hc.Full
+	st    *ensemble.Store
 }
 
 // player is the MAESTRO_PLAYER the agent was started with.
@@ -310,6 +311,7 @@ func (r *runner) sender(c *ensemble.Ensemble) (string, error) {
 func (r *runner) init(args []string) error {
 	fs := flag.NewFlagSet("baton init", flag.ContinueOnError)
 	fs.SetOutput(r.Stderr)
+	r.spaceFlag(fs)
 	title := fs.String("title", "", "what the ensemble is for")
 	goal := fs.String("goal", "", "the outcome that ends the ensemble")
 	conductor := fs.String("conductor", "", "start this agent to conduct the ensemble (claude, codex, agy, pi…)")
@@ -349,6 +351,9 @@ func (r *runner) init(args []string) error {
 			}
 		}
 		return err
+	}
+	if given["space"] {
+		return errors.New("--space needs --conductor")
 	}
 	if given["model"] || given["no-hooks"] {
 		return errors.New("--model and --no-hooks need --conductor")
@@ -433,6 +438,7 @@ func printInit(w io.Writer, d initDone) error {
 
 func (r *runner) add(args []string) error {
 	fs, id := r.flags("add")
+	r.spaceFlag(fs)
 	agent := fs.String("agent", "", "claude, codex, agy, pi…")
 	role := fs.String("role", "", "what this player does")
 	mode := fs.String("mode", ensemble.Shared, "shared, worktree or readonly")
@@ -441,7 +447,7 @@ func (r *runner) add(args []string) error {
 	cwd := fs.String("cwd", "", "with --spawn: the folder to work in (default: the ensemble's, else this one)")
 	model := fs.String("model", "", "with --spawn: the agent's model")
 	noHooks := fs.Bool("no-hooks", false, "with --spawn: do not install the lease hooks for a shared player")
-	c, pos, err := r.target(fs, id, args, "NAME --agent A [--role R] [--mode M] [--terminal T | --spawn [--cwd DIR] [--model M] [--no-hooks]]")
+	c, pos, err := r.target(fs, id, args, "NAME --agent A [--role R] [--mode M] [--terminal T | --spawn [--space ID] [--cwd DIR] [--model M] [--no-hooks]]")
 	if err != nil {
 		return err
 	}
@@ -458,6 +464,9 @@ func (r *runner) add(args []string) error {
 		}
 		_, err := r.spawn(c, ensemble.Player{Name: pos[0], Agent: *agent, Role: *role, Mode: *mode, Model: *model}, dir, !*noHooks)
 		return err
+	}
+	if r.space != "" {
+		return errors.New("--space needs --spawn")
 	}
 	if *cwd != "" || *model != "" || *noHooks {
 		return errors.New("--cwd, --model and --no-hooks need --spawn")

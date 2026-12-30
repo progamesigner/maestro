@@ -92,7 +92,7 @@ test("fake-baton's --json outputs follow docs/snapshot.schema.json", { skip: !py
       ["cue", "--", `@${a} hello`], ["tutti", "--", "standup"], ["say", b, "@you a question"],
       ["task", "add", "--", "open one"], ["task", "add", "--to", a, "--", "given one"], () => ["task", "give", String(run("snapshot", "--json").tasks.find((t) => t.state === "open").id), "--", b],
       ["task", "give", "--", "1", "design"],
-      ["kill", "--", a], ["revive", "--", a], ["add", "--agent", "codex", "--", "newbie"], ["pass", "--", b],
+      ["kill", "--", a], ["revive", "--space", "sp1", "--", a], ["add", "--space", "sp1", "--agent", "codex", "--", "newbie"], ["pass", "--", b],
     ].map((x) => (typeof x === "function" ? x : () => x))) {
       const action = next();
       const r = spawnSync("python3", [join(here, "..", "dev", "fake-baton"), ...action], { env: { ...process.env, FAKE_BATON_STATE: state }, encoding: "utf8" });

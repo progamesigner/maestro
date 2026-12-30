@@ -12,6 +12,29 @@ import (
 	"github.com/progamesigner/maestro/internal/ensemble"
 )
 
+func (r *runner) spaceFlag(fs *flag.FlagSet) {
+	fs.StringVar(&r.space, "space", "", "open the new agent in this local herdr space (default: the caller's space)")
+}
+
+func (r *runner) launchSpace() string {
+	if r.space != "" {
+		return r.space
+	}
+	// Background terminals may have no pane. Follow at most eight local terminals.
+	id := r.terminalID()
+	for depth := 0; depth < 8 && id != "" && !strings.Contains(id, "/"); depth++ {
+		term, err := r.core.Get(r.ctx, id)
+		if err != nil {
+			break
+		}
+		if space := term.Labels["herdr.space"]; space != "" {
+			return space
+		}
+		id = term.Parent
+	}
+	return ""
+}
+
 // spawn prepares the player's folder, starts its agent with the brief, and adds it to the ensemble. With hooks, a
 // shared player also gets the lease hooks in its repository. It returns the player as added, with its terminal.
 func (r *runner) spawn(c *ensemble.Ensemble, m ensemble.Player, cwd string, hooks bool) (ensemble.Player, error) {
@@ -51,7 +74,7 @@ func (r *runner) spawnPlayer(c *ensemble.Ensemble, m *ensemble.Player, cwd strin
 	if hooks && m.Mode == ensemble.Shared {
 		r.ensureHooks(m.Cwd, m.Agent == "claude", r.Stdout)
 	}
-	if err := ensemble.Start(r.ctx, r.core, c.ID, m, ensemble.Brief(c, m)); err != nil {
+	if err := ensemble.Start(r.ctx, r.core, c.ID, m, r.launchSpace(), ensemble.Brief(c, m)); err != nil {
 		if m.Mode == ensemble.Worktree {
 			return fmt.Errorf("%w (its worktree stays at %s)", err, m.Cwd)
 		}
@@ -154,6 +177,7 @@ func (r *runner) kill(args []string) error {
 
 func (r *runner) revive(args []string) error {
 	fs, id := r.flags("revive")
+	r.spaceFlag(fs)
 	c, m, err := r.player(fs, id, args)
 	if err != nil {
 		return err
@@ -175,7 +199,7 @@ func (r *runner) revive(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := ensemble.Start(r.ctx, r.core, c.ID, m, ensemble.RestartBrief(c, m, typed)); err != nil {
+	if err := ensemble.Start(r.ctx, r.core, c.ID, m, r.launchSpace(), ensemble.RestartBrief(c, m, typed)); err != nil {
 		return err
 	}
 	if _, err := r.st.SetTerminal(r.ctx, c.ID, m.Name, old, m.Terminal); err != nil {

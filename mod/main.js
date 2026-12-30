@@ -52,6 +52,7 @@ export default class MaestroPanel extends View {
     this.stripOpen = false;
     this.stripHeld = null; // the strip's item while the pointer is on it
     this.wasShown = false;
+    this.stayOut = !herdr.shared?.("maestro.hidden"); // restoring a saved tab is not a full-screen request
     this.targetAt = Date.now(); // only "Open full view" requests newer than this copy apply
     this.from = hostProps()?.from ?? null; // the tab Full screen was opened from, for Esc
     this.hidden = null; // {ids, os}: the layout blocks this copy hid, and whether it entered OS full screen
@@ -232,6 +233,10 @@ export default class MaestroPanel extends View {
   // Several times a second: follow "Full screen" from the sidebar, fill the window while the tab is in front,
   // and give the window back when it is not. Returns true when there is nothing to draw.
   fullTick(cx) {
+    const space = herdr.spaces?.()?.find(s => s.active)?.id;
+    const switched = this.lastSpace != null && space !== this.lastSpace;
+    if (space != null) this.lastSpace = space;
+    if (switched) this.stayOut = true;
     const want = herdr.shared?.("maestro.target");
     if (want && want.at > this.targetAt) {
       this.targetAt = want.at;
@@ -247,7 +252,7 @@ export default class MaestroPanel extends View {
     const shown = this.fullShown();
     if (shown && !this.wasShown) cx.spawn(async (cx) => this.refresh(cx));
     const front = this.fullShown(true); // macOS hides the window while it goes in or out of full screen
-    if (!front) this.stayOut = false; // left with Esc: bare again only once it is shown anew
+    if (!front && !switched) this.stayOut = false; // allow re-entry when selecting the tab in this space
     if (shown && !this.hidden && !this.stayOut) {
       this.hidden = herdr.shared?.("maestro.hidden") ?? null; // the sidebar hid them when it opened this
       if (!this.hidden) this.fillWindow();
@@ -261,18 +266,39 @@ export default class MaestroPanel extends View {
   // Hides the blocks around the active tab and enters OS full screen; remembers both to undo them.
   fillWindow() {
     let ids = [];
-    try { ids = L.chromeIds(herdr.layout?.()); } catch {}
+    const sidebars = [];
+    // A layout can give Maestro any block ID or put it inside a stack.
+    const visit = (node, block) => {
+      if (!node || node.hidden) return;
+      if (ids.includes(node.id)) block = node.id;
+      if (block && node.content?.mod === MOD) sidebars.push(block);
+      const children = node.children ?? [];
+      if (node.type === "stack") {
+        visit(children.find(c => !c.hidden && c.id === node.active) ?? children.find(c => !c.hidden), block);
+      } else {
+        for (const child of children) visit(child, block);
+      }
+    };
+    try {
+      const layout = herdr.layout?.();
+      ids = L.chromeIds(layout);
+      visit(layout);
+    } catch {}
     for (const id of ids) try { run("layout.hide", { id }); } catch {}
     let os = false;
     try { if (!window.is_fullscreen()) { window.toggle_fullscreen(); os = true; } } catch {}
-    const hidden = { ids, os, at: Date.now() };
+    const hidden = { ids, os, sidebars, space: herdr.spaces?.()?.find(s => s.active)?.id, at: Date.now() };
     if (this.full) this.hidden = hidden;
     herdr.setShared?.("maestro.hidden", hidden);
   }
 
   // Shows what fillWindow hid. Any copy may call it, so a crash or a reload never leaves Herdr bare.
   giveBack(hidden = this.hidden ?? herdr.shared?.("maestro.hidden")) {
-    for (const id of hidden?.ids ?? []) try { run("layout.show", { id }); } catch {}
+    const away = hidden?.space && hidden.space !== herdr.spaces?.()?.find(s => s.active)?.id;
+    for (const id of hidden?.ids ?? []) {
+      if (away && hidden.sidebars?.includes(id)) continue;
+      try { run("layout.show", { id }); } catch {}
+    }
     try { if (hidden?.os && window.is_fullscreen()) window.toggle_fullscreen(); } catch {}
     this.hidden = null;
     herdr.setShared?.("maestro.hidden", null);
@@ -370,6 +396,14 @@ export default class MaestroPanel extends View {
     const tries = this.batonPath ? [this.batonPath, ...rest] : rest;
     try {
       const on = this.hub;
+      if (args[0] === "revive" || (args[0] === "init" && args[1] === "--conductor") ||
+          (args[0] === "add" && args.includes("--spawn"))) {
+        const spaces = (herdr.spaces?.() ?? []).filter(s => (s.machine ?? null) === on);
+        const id = (spaces.find(s => s.active) ?? spaces[0])?.id;
+        // Remote space IDs carry the machine prefix in the window, but not on the core.
+        const local = on && id?.startsWith(on + "/") ? id.slice(on.length + 1) : id;
+        if (local) args = [args[0], "--space", local, ...args.slice(1)];
+      }
       const { path, result } = await L.runFirst(tries, (path) => exec(path, args, on ? { timeout, on } : { timeout }));
       if (on !== this.hub) throw new Error("the hub changed");
       this.batonPath = path;

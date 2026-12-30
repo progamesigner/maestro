@@ -3,10 +3,10 @@
 `baton help` lists every command. `baton CMD -h` lists its flags.
 
 ```text
-baton init --conductor A --title T --goal G [--model M] [--name N] [--cwd DIR] [--max-players N] [--no-hooks] [--no-courier] [--json]
+baton init --conductor A --title T --goal G [--space ID] [--model M] [--name N] [--cwd DIR] [--max-players N] [--no-hooks] [--no-courier] [--json]
 baton init --title T [--goal G] [--cwd DIR] [--max-players N] [--conduct-here --name N --agent A] [--no-courier] [--json]
 baton add NAME --agent A [--role R] [--mode shared|worktree|readonly] [--terminal T]
-baton add NAME --agent A --spawn [--cwd DIR] [--model M] [--no-hooks]
+baton add NAME --agent A --spawn [--space ID] [--cwd DIR] [--model M] [--no-hooks]
 baton status
 baton pass NAME
 baton limit [N]
@@ -40,7 +40,7 @@ baton snapshot [--json] [--posts 100]
 baton diff NAME [--stat]
 baton peek NAME [--lines N] [--json]
 baton kill NAME [--force]
-baton revive NAME
+baton revive NAME [--space ID]
 baton remove NAME
 baton close [--cleanup] [--stop [--yes]]
 
@@ -62,6 +62,13 @@ Agents started with `--spawn` get a first message that tells them how to work in
 | `codex` | `codex --no-daemon -s workspace-write -c sandbox_workspace_write.network_access=true [--model M] BRIEF` |
 | `agy` | `agy [--model M] -i BRIEF` |
 | `pi` | `pi [--model M] BRIEF` |
+
+`--space ID` picks the herdr space where the new agent gets a tab. Without it,
+`baton` uses the space of the terminal that runs the command. If that terminal
+has none, it looks through the parent terminals on this machine, checking at
+most eight terminals in all. The flag works with
+`init --conductor`, `add --spawn` and `revive`; see
+[Where new agents open](guide.md#where-new-agents-open).
 
 `baton init --json` prints one JSON object on stdout: `{ensemble, title, conductor, players, courier}`. Warnings go to stderr, such as a courier that did not start or a terminal that could not be labeled, so read stderr as well. If a step fails after the agents are running, the JSON is still printed and the exit code is non-zero.
 

@@ -161,7 +161,7 @@ func terminalName(ctx context.Context, t hc.Terminals, ensembleID string, m *Pla
 }
 
 // Start runs a player's agent in a new terminal with brief as its first message, and sets m.Terminal.
-func Start(ctx context.Context, t hc.Terminals, ensembleID string, m *Player, brief string) error {
+func Start(ctx context.Context, t hc.Terminals, ensembleID string, m *Player, space, brief string) error {
 	argv, err := AgentArgv(m.Agent, m.Model, brief)
 	if err != nil {
 		return err
@@ -172,6 +172,10 @@ func Start(ctx context.Context, t hc.Terminals, ensembleID string, m *Player, br
 	}
 	env := map[string]string{"MAESTRO_ENSEMBLE": ensembleID, "MAESTRO_PLAYER": m.Name}
 	labels := map[string]string{LabelEnsemble: ensembleID, LabelPlayer: m.Name}
+	// With a space alone Herdr gives the terminal a new, unselected tab.
+	if space != "" {
+		labels["herdr.space"] = space
+	}
 	if m.Role != "" {
 		labels[LabelRole] = m.Role
 	}

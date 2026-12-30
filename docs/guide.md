@@ -112,6 +112,16 @@ To follow the board from a plain terminal, `baton log` prints the newest 50 post
 
 You can start an ensemble from inside another one.
 
+### Where new agents open
+
+An agent that `baton` starts gets its own tab in a herdr space. The tab opens in the background, so the one you are looking at stays in front.
+
+- From a terminal, the agent opens in that terminal's space. If the terminal has none, as with one started by `hc run`, `baton` looks through its parent terminals on the same machine and takes the first space it finds. It checks at most eight terminals, the calling one included. `--space ID` picks another space on the same machine: `baton add qa --agent codex --spawn --space ID`. `hc get TERMINAL` shows a terminal's space ID as the label `herdr.space`.
+- From the panel, it opens in the space you are looking at when that space is on the panel's machine, and otherwise in the first space of that machine.
+- When `baton` finds no space, the agent still runs, but herdr opens no tab for it. That happens when none of the terminals it checks has a `herdr.space` label. `baton status` shows the agent's terminal.
+- `baton` does not check that the space exists. It only labels the terminal, and the herdr app opens the tab.
+- The courier gets no tab. Find its terminal with `hc ls`.
+
 ## Workspaces
 
 Each player works in one of three modes:

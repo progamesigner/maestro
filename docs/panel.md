@@ -149,7 +149,7 @@ after three seconds. New items wait there until you open Focus again.
 | Tell everyone something | `/` → `@all …` → Enter |
 | See what an agent is doing | Stage → select a seat → More → terminal preview, file leases and Show diff |
 | Start an ensemble | Empty panel → "Start an ensemble": repository, title, goal, conductor (you, or a new agent that adds the players) |
-| Add a player | ⋯ → Add player → agent, role, workspace (Shared checkout, Own worktree or Read-only); the name is suggested from the role, and the player starts in the ensemble's repository |
+| Add a player | ⋯ → Add player → agent, role, workspace (Shared checkout, Own worktree or Read-only); the name is suggested from the role, and the player starts in the ensemble's repository, in a background tab |
 | Pass the baton | Player menu → "Pass the baton" |
 | Answer a post while away | The system notification for a post to you → click → the composer has `@sender ` |
 | Close an ensemble | ⋯ → "Close ensemble…" → confirm; runs `baton close --cleanup` and shows what it stopped and which worktrees to remove |
@@ -161,6 +161,9 @@ one column. Choose **Full screen** in the header or **⋯ → Open full view**
 to open a herdr tab for the current machine and ensemble. The tab fills the
 window as it opens: the panel hides the blocks around it and shows them again
 when you leave. Press Esc to close a selection or return from full screen.
+Switching to another space also leaves full screen, and switching back does
+not enter it again. To return, choose **Full screen**, or select another tab
+and then Maestro's.
 
 ### Full view
 
@@ -206,6 +209,7 @@ machine and motion apply at once; **Done** saves the path to `baton`.
 ### Empty and error states
 
 - No ensemble: a short explanation and a start form, which **⋯ → Start an ensemble** also opens. **Change** under Repository opens Settings, where you pick the machine. When an agent conducts, the panel runs one `baton init --conductor A --title T --goal G --json`, which starts that agent alone and posts the goal to it; the goal is required then, and the conductor adds the players it wants. When you conduct, it runs `baton init --title T [--goal G]`, and you add players yourself.
+- For a new agent, the panel passes `--space` with the space in front when that is on its machine, and otherwise with the first space there. The agent opens in a background tab.
 - Several ensembles: a switcher in the header.
 - `baton` missing or the core unreachable: one line saying which, with the command that fixes it. The panel never shows a stack trace. A missing `baton` fails to start. Any other failure exits 1 with `baton: …` on stderr, the core included; there is no separate exit code, so the panel shows that line. It then runs `baton doctor --json`, with the same `--ensemble` as the snapshot, once for that failure, and lists under the line every check that fails or warns, with its fix; a long list scrolls. It asks again only for a new failure, and drops an answer about an earlier one.
 

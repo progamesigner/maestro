@@ -37,6 +37,7 @@ func (s *AgentStatus) Word() string {
 // Terminal is what herdr-core knows about one terminal.
 type Terminal struct {
 	Address    string       `json:"address"`
+	Parent     string       `json:"parent,omitempty"`
 	Name       string       `json:"name,omitempty"`
 	State      string       `json:"state"` // live, lost, finished…
 	Status     *AgentStatus `json:"status,omitempty"`
