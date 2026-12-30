@@ -81,6 +81,7 @@ Start here:
 Start an ensemble and its players:
   baton init --conductor A --title T --goal G [--space ID] [--model M] [--name N] [--cwd DIR] [--max-players N] [--no-hooks] [--no-courier] [--json]
                                start agent A to conduct; it adds the other players
+  baton init --title T --conduct-terminal ID [--cwd DIR] [--goal G]   use an idle agent without sending a cue
   baton init --title T [--goal G] [--cwd DIR] [--max-players N] [--conduct-here --name N --agent A] [--no-courier] [--json]
                                you conduct, or with --conduct-here the agent at this terminal
   baton add NAME --agent A [--role R] [--mode shared|worktree|readonly] [--terminal T]
@@ -319,9 +320,10 @@ func (r *runner) init(args []string) error {
 	cwd := fs.String("cwd", "", "the folder players work in by default (default: this one)")
 	noHooks := fs.Bool("no-hooks", false, "with --conductor: do not install the lease hooks in the repository")
 	self := fs.Bool("conduct-here", false, "join as the conductor, at this terminal")
-	name := fs.String("name", "conductor", "the conductor's player name, with --conductor or --conduct-here")
+	existing := fs.String("conduct-terminal", "", "use an existing idle agent by terminal ID, without sending a cue")
+	name := fs.String("name", "conductor", "the conductor's player name, with --conductor, --conduct-here or --conduct-terminal")
 	agent := fs.String("agent", "", "your agent with --conduct-here (claude, codex, agy, pi…)")
-	role := fs.String("role", "conductor", "the conductor's role, with --conductor or --conduct-here")
+	role := fs.String("role", "conductor", "the conductor's role, with --conductor, --conduct-here or --conduct-terminal")
 	noCourier := fs.Bool("no-courier", false, "do not start a courier terminal")
 	maxPlayers := fs.Int("max-players", 0, "how many players the ensemble may hold, the conductor included (default 4)")
 	asJSON := fs.Bool("json", false, "print only one JSON object describing the new ensemble")
@@ -334,6 +336,9 @@ func (r *runner) init(args []string) error {
 	if *asJSON {
 		r.Stdout = io.Discard // the JSON object is the only output
 		notes = r.Stderr
+	}
+	if given["conduct-terminal"] && (*self || given["conductor"] || given["agent"]) {
+		return errors.New("--conduct-terminal cannot be combined with --conduct-here, --conductor or --agent")
 	}
 	if given["conductor"] {
 		if *self {
@@ -358,7 +363,7 @@ func (r *runner) init(args []string) error {
 	if given["model"] || given["no-hooks"] {
 		return errors.New("--model and --no-hooks need --conductor")
 	}
-	if !*self && (given["name"] || given["role"] || given["agent"]) {
+	if !*self && !given["conduct-terminal"] && (given["name"] || given["role"] || given["agent"]) {
 		return errors.New("--name, --role and --agent need --conductor or --conduct-here")
 	}
 	repo, err := r.abs(*cwd)
@@ -374,7 +379,14 @@ func (r *runner) init(args []string) error {
 	}
 	initial := ensemble.You
 	var first *ensemble.Player
-	if *self {
+	if given["conduct-terminal"] {
+		app, err := r.existingAgent(*existing)
+		if err != nil {
+			return err
+		}
+		first = &ensemble.Player{Name: *name, Agent: app, Role: *role, Terminal: *existing}
+		initial = *name
+	} else if *self {
 		t := r.Getenv("HC_TERMINAL_ID")
 		if t == "" {
 			return errors.New("--conduct-here needs a herdr terminal (HC_TERMINAL_ID is not set)")
@@ -387,8 +399,16 @@ func (r *runner) init(args []string) error {
 	if err != nil {
 		return err
 	}
+	if given["conduct-terminal"] {
+		if err := r.checkAdoption(c.ID, first); err != nil {
+			return r.abandon(c, nil, first.Name, err)
+		}
+	}
 	if first != nil {
 		if err := ensemble.Bind(r.ctx, r.core, c.ID, c.Players[first.Name]); err != nil {
+			if given["conduct-terminal"] {
+				return r.abandon(c, nil, first.Name, err)
+			}
 			fmt.Fprintln(r.Stderr, "baton: could not label your terminal:", err)
 		}
 	}
@@ -399,6 +419,9 @@ func (r *runner) init(args []string) error {
 	}
 	if !*noCourier {
 		done.courier = r.launchCourier(c.ID)
+	}
+	if given["conduct-terminal"] {
+		fmt.Fprintf(r.Stdout, "No cue sent. Start with: baton cue --ensemble %s \"@%s Run baton status and plan the work.\"\n", c.ID, first.Name)
 	}
 	fmt.Fprintf(r.Stdout, "Add players with: baton add NAME --agent claude --spawn\n")
 	if *asJSON {

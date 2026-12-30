@@ -27,7 +27,7 @@ Make sure `~/.local/bin` is on your PATH, also in the login shell that herdr-cor
 ## Using Maestro in scripts
 
 For scripts, use `--ensemble ID`, `MAESTRO_ENSEMBLE` and `MAESTRO_PLAYER`.
-To conduct from an existing terminal, run `baton init --conduct-here --title T`.
+To conduct from the terminal you are in, run `baton init --conduct-here --title T`. For an agent in another terminal, use `--conduct-terminal ID`.
 See the [JSON schema](snapshot.schema.json) for command output formats.
 
 ## Your first ensemble
@@ -112,6 +112,24 @@ To follow the board from a plain terminal, `baton log` prints the newest 50 post
 
 You can start an ensemble from inside another one.
 
+### Letting a running agent conduct
+
+To hand an ensemble to an agent you already run, give its terminal ID, which `hc ls` lists:
+
+```sh
+baton init --title "Checkout revamp" --goal "Ship the new cart" --conduct-terminal t8
+baton cue "@conductor Ship the new cart behind a flag. Run baton status and baton help, then plan the work."
+```
+
+In the panel's start form, choose **Who conducts → Existing** and pick the agent.
+
+`init` sends the agent nothing, not even the goal, so it does nothing until you send that first cue. Say in the cue what you want, because the agent has not been told how an ensemble works.
+
+- The agent must be idle or done, run on the same machine as the ensemble, and not belong to Maestro already. `baton` refuses any other terminal.
+- The agent keeps its terminal, tab and folder. `--cwd` sets where new players work and does not move the conductor.
+- `baton` did not start this agent, so it has no sandbox settings for `baton` (see [Agents in a sandbox](#agents-in-a-sandbox)). If its `baton` commands fail, change its sandbox yourself.
+- `baton close` removes Maestro's labels from the terminal and leaves the agent running, even with `--stop`.
+
 ### Where new agents open
 
 An agent that `baton` starts gets its own tab in a herdr space. The tab opens in the background, so the one you are looking at stays in front.
@@ -189,7 +207,7 @@ you switch spaces. Only the hub needs `baton` on its PATH or in
 
 - Its `maestro-*` documents in herdr-core.
 - The terminals it starts: agents and the courier.
-- With `add --terminal`, the labels `maestro.ensemble` and `maestro.player` on your terminal. `remove` clears them.
+- With `add --terminal`, the labels `maestro.ensemble` and `maestro.player` on your terminal. `init --conduct-here` and `--conduct-terminal` add them too. `remove` and `close` clear them.
 - With `--spawn --mode worktree`, a worktree under `.worktrees/` and a branch `maestro/<ensemble>/<player>`.
 - With `baton hook install`, `.git/hooks/pre-commit` and `pre-push`, renaming yours to `*.maestro-prev`. With `--claude`, an entry in `.claude/settings.local.json`, and that file in `.git/info/exclude` when `baton` created it.
 - With `baton mod install`, the mod folder. herdr-app then docks the panel into the layout it shows.

@@ -26,7 +26,7 @@ LOG = os.path.join(STATE, "log")
 FAIL = os.path.join(STATE, "fail")
 VALUE_FLAGS = {"--for", "--ensemble", "--posts", "--changed", "--timeout", "--title", "--goal", "--agent", "--role", "--mode",
                "--terminal", "--to", "--ttl", "--name", "--cwd", "--on", "--model", "--since", "--note",
-               "--lines", "--conductor", "--space"}
+               "--lines", "--conductor", "--conduct-terminal", "--space"}
 STAMP = re.compile(r'"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)"')
 
 
@@ -246,15 +246,19 @@ def main(argv):
                  players=[], needs_you=[], posts=[], last_seq=0, tasks=[], leases=[])
         s["ensembles"] = [{"id": cid, "title": s["ensemble"]["title"]}] + s["ensembles"]
         conductor = flags.get("conductor")
-        if conductor:
-            if not flags.get("goal"):
+        existing = flags.get("conduct-terminal")
+        if conductor or existing:
+            if conductor and existing:
+                sys.exit("baton: choose one conductor")
+            if conductor and not flags.get("goal"):
                 print("baton: --conductor needs --goal (the conductor's first post carries it)", file=sys.stderr)
                 return 1
-            s["players"].append({"name": "conductor", "agent": conductor, "role": "conductor", "mode": "shared",
-                                 "terminal": "t90", "status": "idle", "kind": "", "msg": "", "progress": None,
+            s["players"].append({"name": "conductor", "agent": conductor or "codex", "role": "conductor", "mode": "shared",
+                                 "terminal": existing or "t90", "status": "idle", "kind": "", "msg": "", "progress": None,
                                  "conductor": True, "task": None, "undelivered": 0, "leases": 0, "starting_ms": None})
             s["ensemble"]["conductor"] = "conductor"
-            cue(s, f"@conductor You conduct this ensemble. Goal: {flags['goal']}", say="json" not in flags)  # --json: one object
+            if not existing:
+                cue(s, f"@conductor You conduct this ensemble. Goal: {flags['goal']}", say="json" not in flags)  # --json: one object
         if "json" in flags:
             ms = [{k: m[k] for k in ("name", "agent", "role", "mode", "terminal")} for m in s["players"]]
             print(json.dumps({"ensemble": cid, "title": s["ensemble"]["title"], "conductor": s["ensemble"]["conductor"], "players": ms, "courier": "t99"}))

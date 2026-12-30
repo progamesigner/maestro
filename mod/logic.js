@@ -203,10 +203,47 @@ export function suggestName(role, taken) {
   for (let i = 2; ; i++) if (!used.has(`${base}-${i}`)) return `${base}-${i}`;
 }
 
-// The baton commands that start an ensemble from the panel, in order. You conduct an empty one and add
-// players yourself; an agent conductor needs a goal and adds the players it wants.
-export function startCommands({ title, goal, repo, conductor, agent }) {
+// A pane address includes the machine. Only strip it once the space and terminal agree.
+export function startOptions(hub, spaces, panes, terminals) {
+  const live = new Map(terminals.map((t) => [t.address, t]));
+  const folders = new Set(), agents = [];
+  const folder = (v) => v && clean(v) === v && !/[\n\t]/.test(v) && v.trim() === v ? v : "";
+  const byTab = new Map();
+  for (const p of panes) {
+    if (!p.terminal || hubAddress(hub, p.terminal.split("/").pop()) !== p.terminal) continue;
+    if (!byTab.has(p.tab)) byTab.set(p.tab, []);
+    byTab.get(p.tab).push(p);
+  }
+  let repo = "";
+  for (const space of spaces) {
+    if ((space.machine ?? null) !== (hub ?? null)) continue;
+    if (folder(space.folder)) folders.add(space.folder);
+    if (space.active) repo = folder(space.folder);
+    for (const tab of space.tabs ?? []) {
+      const rows = byTab.get(tab.id) ?? [];
+      if (space.active && tab.active) {
+        repo = folder(rows.find((p) => p.focused)?.cwd) || folder(rows.find((p) => folder(p.cwd))?.cwd) || repo;
+      }
+      for (const p of rows) {
+        const address = p.terminal, id = address.split("/").pop();
+        if (!/^t[0-9a-z]+$/.test(id)) continue;
+        const cwd = folder(p.cwd);
+        if (cwd) folders.add(cwd);
+        const t = live.get(address);
+        if (t?.state !== "live" || !p.app || !["idle", "done"].includes(p.status)) continue;
+        if (["ensemble", "player", "kind", "role"].some((k) => t.labels?.["maestro." + k])) continue;
+        const label = clean(`${id} · ${p.app} · ${space.name} / ${tab.name}`).replace(/[\n\t]/g, " ");
+        agents.push({ address, id, cwd, label, tab: tab.id });
+      }
+    }
+  }
+  return { repo, folders: [...folders], agents };
+}
+
+export function startCommands({ title, goal, repo, conductor, agent, terminal }) {
   const where = repo ? ["--cwd", repo] : [];
+  if (conductor === "existing") return [["init", "--conduct-terminal", terminal, "--title", title,
+    ...(goal ? ["--goal", goal] : []), ...where, "--json"]];
   if (conductor !== "me") return [["init", "--conductor", agent, "--title", title, "--goal", goal, ...where, "--json"]];
   return [["init", "--title", title, ...(goal ? ["--goal", goal] : []), ...where]];
 }

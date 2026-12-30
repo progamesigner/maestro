@@ -706,3 +706,30 @@ test("the replay moves by keys, and dragging the timeline stops at its ends", ()
   move(0, null); move(0);
   assert.equal(now(), 50, "a release outside the window ends the drag");
 });
+
+test("the start form keeps a typed folder and refuses a stale conductor selection", () => {
+  const p = panel("idle", "idle");
+  const input = (v) => ({value: () => v, set_value: (next) => { v = next; }});
+  p.titleIn = input("Shop");
+  p.goalIn = input("");
+  p.repoIn = input("");
+  p.hub = "box";
+  p.form = {conductor:"existing", address:"box/t8", tab:"box/tab"};
+  const options = {repo:"/shop", folders:[], agents:[{address:"box/t8", id:"t8", tab:"box/tab", label:"Cart", cwd:"/cart"}]};
+  p.startOptions = () => options;
+  p.startForm({});
+  assert.equal(p.repoIn.value(), "/shop");
+  p.repoIn.set_value("/custom");
+  options.repo = "/other";
+  p.startForm({});
+  assert.equal(p.repoIn.value(), "/custom");
+  p.startEnsemble(cx);
+  assert.deepEqual(p.commands[0](), ["init","--conduct-terminal","t8","--title","Shop","--cwd","/custom","--json"]);
+  p.hub = null;
+  assert.throws(p.commands[0], /Machine changed/);
+  p.commands = null;
+  options.agents = [];
+  p.startEnsemble(cx);
+  assert.equal(p.commands, null);
+  assert.match(p.notice, /idle agent/);
+});

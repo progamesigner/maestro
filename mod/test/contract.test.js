@@ -85,6 +85,10 @@ test("fake-baton's --json outputs follow docs/snapshot.schema.json", { skip: !py
     assert.deepEqual(check("#", snap), [], "snapshot after init");
     assert.deepEqual(check("#/$defs/peek", run("peek", snap.players[0].name, "--json", "--lines", "3")), [], "peek");
     assert.deepEqual(check("#/$defs/init", run("init", "--json", "--title", "Plain")), [], "plain init");
+    const adopted = run("init", "--json", "--title", "Cart", "--conduct-terminal", "t37", "--goal", "Review");
+    assert.deepEqual(check("#/$defs/init", adopted), []);
+    assert.equal(adopted.players[0].terminal, "t37");
+    assert.deepEqual(run("snapshot", "--json").posts, []);
     // Every action the panel runs must leave a snapshot that still follows the contract.
     spawnSync("python3", [join(here, "..", "dev", "fake-baton"), "use", "busy"], { env: { ...process.env, FAKE_BATON_STATE: state } });
     const [a, b] = run("snapshot", "--json").players.filter((m) => m.terminal && m.status !== "gone").map((m) => m.name);

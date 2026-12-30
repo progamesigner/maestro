@@ -96,6 +96,18 @@ func (r *runner) close(args []string) error {
 	if c, err = r.st.Close(r.ctx, c.ID, me); err != nil {
 		return err
 	}
+	for _, m := range c.Players {
+		if m.Cwd != "" || m.Terminal == "" {
+			continue
+		}
+		t, err := r.core.Get(r.ctx, m.Terminal)
+		if err != nil || t.State != "live" || t.Labels[ensemble.LabelEnsemble] != c.ID || t.Labels[ensemble.LabelPlayer] != m.Name {
+			continue
+		}
+		if err := r.core.Label(r.ctx, m.Terminal, map[string]string{ensemble.LabelEnsemble: "", ensemble.LabelPlayer: ""}); err != nil {
+			fmt.Fprintf(r.Stderr, "baton: could not release %s: %v\n", ensemble.Flat(m.Terminal), err)
+		}
+	}
 	if wasClosed {
 		fmt.Fprintf(r.Stdout, "Ensemble %s (%s) was already closed.\n", c.ID, ensemble.Flat(c.Title))
 	} else {

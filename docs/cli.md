@@ -5,6 +5,7 @@
 ```text
 baton init --conductor A --title T --goal G [--space ID] [--model M] [--name N] [--cwd DIR] [--max-players N] [--no-hooks] [--no-courier] [--json]
 baton init --title T [--goal G] [--cwd DIR] [--max-players N] [--conduct-here --name N --agent A] [--no-courier] [--json]
+baton init --title T --conduct-terminal ID [--goal G] [--name N] [--cwd DIR] [--max-players N] [--no-courier] [--json]
 baton add NAME --agent A [--role R] [--mode shared|worktree|readonly] [--terminal T]
 baton add NAME --agent A --spawn [--space ID] [--cwd DIR] [--model M] [--no-hooks]
 baton status
@@ -69,6 +70,12 @@ has none, it looks through the parent terminals on this machine, checking at
 most eight terminals in all. The flag works with
 `init --conductor`, `add --spawn` and `revive`; see
 [Where new agents open](guide.md#where-new-agents-open).
+
+`init --conduct-terminal ID` starts an ensemble with an agent you already run as
+its conductor, and sends that agent nothing.
+ID is a terminal on this machine, such as `t8`. It cannot be combined with
+`--conduct-here`, `--conductor`, `--agent` or `--space`. See
+[Letting a running agent conduct](guide.md#letting-a-running-agent-conduct).
 
 `baton init --json` prints one JSON object on stdout: `{ensemble, title, conductor, players, courier}`. Warnings go to stderr, such as a courier that did not start or a terminal that could not be labeled, so read stderr as well. If a step fails after the agents are running, the JSON is still printed and the exit code is non-zero.
 

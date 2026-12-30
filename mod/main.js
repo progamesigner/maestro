@@ -107,6 +107,7 @@ export default class MaestroPanel extends View {
     this.titleIn = this.input("Checkout revamp", (cx) => this.startEnsemble(cx));
     this.goalIn = this.watch(TextareaState.new({ placeholder: "What the ensemble should get done", rows: 3 }));
     this.repoIn = this.input("~/src/shop", (cx) => this.startEnsemble(cx));
+    this.repoIn.on("change", (_e, cx) => cx.notify());
     this.roleIn = this.input("engineer", (cx) => this.addPlayer(cx));
     this.roleIn.on("change", (_e, cx) => cx.notify());
     this.nameIn = this.input("", (cx) => this.addPlayer(cx));
@@ -767,27 +768,47 @@ export default class MaestroPanel extends View {
     this.readText(cx, this.ensembleArgs(["read"], ["--", String(seq)]), (text) => { bodies[seq] = text; });
   }
 
+  startOptions() {
+    return L.startOptions(this.hub, herdr.spaces?.() ?? [], panes(), herdr.terminals?.() ?? []);
+  }
+
   startEnsemble(cx) {
     const title = this.titleIn.value().trim();
     const goal = this.goalIn.value().trim();
     const repo = this.repoIn.value().trim();
+    const existing = this.form.conductor === "existing";
+    const selected = existing && this.startOptions().agents.find((a) => a.address === this.form.address && a.tab === this.form.tab);
+    if (existing && !selected) {
+      this.notice = "Choose an idle agent on this machine.";
+      return cx.notify();
+    }
     const missing = !title ? [this.titleIn, "Give the ensemble a title first."]
       : !repo ? [this.repoIn, "Name the repository the players work in."]
-      : this.form.conductor !== "me" && !goal ? [this.goalIn, "An agent conductor needs a goal: its first cue carries it."] : null;
+      : this.form.conductor === "agent" && !goal ? [this.goalIn, "An agent conductor needs a goal: its first cue carries it."] : null;
     if (missing) {
       this.notice = missing[1];
       missing[0].focus();
       return cx.notify();
     }
-    const [init, ...rest] = L.startCommands({ title, goal, repo, ...this.form });
+    const [init, ...rest] = L.startCommands({ title, goal, repo, ...this.form, terminal: selected?.id });
     // A new ensemble is not the only open one, so later commands name it.
     let made = null;
-    const cmds = [init, ...rest.map((args) => (out) => {
+    const start = existing ? () => {
+      if (this.addr(selected.id) !== selected.address) throw new Error("Machine changed. Choose the conductor again.");
+      return init;
+    } : init;
+    const cmds = [start, ...rest.map((args) => (out) => {
       made = made ?? L.ensembleFromInit(out);
       return made ? [args[0], "--ensemble", made, ...args.slice(1)] : args;
     })];
     this.act(cmds, cx, (out) => {
       this.ensembleId = made ?? L.ensembleFromInit(out) ?? this.ensembleId;
+      if (existing) {
+        this.notice = "No cue sent. Try “@conductor Run baton status and plan the work.”";
+        this.form.address = null;
+      }
+      this.repoDefault = null;
+      this.repoIn.set_value("");
       this.titleIn.set_value("");
       this.goalIn.set_value("");
       this.drawer = null;
@@ -1314,15 +1335,33 @@ export default class MaestroPanel extends View {
   }
 
   startForm(t) {
-    const f = this.form, agentLeads = f.conductor !== "me";
+    const f = this.form, agentLeads = f.conductor === "agent";
+    const { repo, folders, agents } = this.startOptions();
+    if (!this.repoDefault || this.repoDefault.hub !== this.hub || this.repoDefault.path !== repo) {
+      const fill = !this.repoDefault || this.repoIn.value() === this.repoDefault.path;
+      this.repoDefault = { hub: this.hub, path: repo };
+      if (fill && this.repoIn.value() !== repo) this.repoIn.set_value(repo);
+    }
+    const path = this.repoIn.value();
+    const matches = folders.filter((v) => v !== path && v.startsWith(path)).slice(0, 4);
+    const chosen = agents.find((a) => a.address === f.address && a.tab === f.tab);
+    const hint = chosen?.cwd && chosen.cwd !== path
+      ? `This agent stays in ${chosen.cwd}. New players use the repository above.`
+      : "No automatic cue. After starting, send @conductor a cue to begin.";
     return v_flex().w_full().gap(20)
       .child(this.part(t, "Repository", "", this.formBox(t, Input.new(this.repoIn)).h(40).font_family("JetBrains Mono"))
+        .children(matches.map((v, i) => this.btn(t, `start-folder-${i}`, L.middle(v, 42),
+          (cx) => { this.repoIn.set_value(v); cx.notify(); }, { h: 28, tip: v })))
         .child(h_flex().gap(4).text_size(12).text_color(t.muted).child(div().child(`on ${this.hub ?? "this computer"} ·`))
           .child(div().id("start-machine").cursor_pointer().text_color(t.accent).role("button").child("Change")
             .on_click((_e, cx) => { this.openSettings(); cx.notify(); }))))
       .child(this.part(t, "Title", "", this.formBox(t, Input.new(this.titleIn)).h(40)))
-      .child(this.part(t, "Who conducts", "", this.segments(t, "conductor", [["agent", "An agent"], ["me", "You"]], agentLeads ? "agent" : "me",
-        (id) => { f.conductor = id; }, (label) => `${label} conducts`)))
+      .child(this.part(t, "Who conducts", "", this.segments(t, "conductor", [["me", "You"], ["agent", "New agent"], ["existing", "Existing"]],
+        f.conductor, (id) => { f.conductor = id; }, (label) => label === "Existing" ? "An agent already running" : `${label} conducts`)))
+      .when(f.conductor === "existing", (el) => el.child(this.part(t, "An agent already running", "",
+        v_flex().gap(5).children(agents.map((a, i) => this.btn(t, `start-agent-${i}`, L.middle(a.label, 42),
+          (cx) => { f.address = a.address; f.tab = a.tab; cx.notify(); }, { h: 32, on: a === chosen, tip: a.label }))),
+        agents.length ? hint : "No free agent here. Wait for one to finish or start a new agent.")))
       .when(agentLeads, (el) => el.child(this.agentTiles(t, "agent", f.agent, (a) => { f.agent = a; })))
       .child(this.part(t, "Goal", agentLeads ? "· becomes the first cue" : "· optional", this.formBox(t, Textarea.new(this.goalIn)).h(84).py(8)))
       .child(this.pageButton(t, "start-go", "Start ensemble", (cx) => this.startEnsemble(cx)));

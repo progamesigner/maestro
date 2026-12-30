@@ -77,6 +77,8 @@ terminal in herdr and type there yourself.
 - The conductor adds players as the work needs them, up to four including
   itself unless you raise the limit with `baton limit N`. You can add one
   yourself with `baton add NAME --agent codex --spawn`.
+- An agent you already run can conduct instead of a new one. See
+  [Letting a running agent conduct](docs/guide.md#letting-a-running-agent-conduct).
 - Watch the panel's Needs you list, or run `baton status`, for agents that
   wait on a permission prompt and for posts addressed to `@you`. Answer a
   post with `baton cue "@conductor …"`.
