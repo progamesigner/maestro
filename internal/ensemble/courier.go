@@ -80,20 +80,23 @@ func (s *Store) Courier(ctx context.Context, ev hc.Events, id, terminal string, 
 			closed = true
 		default:
 			c = &got
+			if err := s.flushReviews(ctx, c); err != nil {
+				report(Delivery{Err: err})
+			}
 		}
 	}
 	terms, _ := s.Core.(hc.Terminals)
 	last := map[string]playerActivity{}
-	deliver := func(name string) {
+	deliver := func(name string) bool {
 		terminal := c.Players[name].Terminal
 		if terms == nil || terminal == "" {
 			report(s.Deliver(ctx, c, name))
-			return
+			return true
 		}
 		t, err := terms.Get(ctx, terminal)
 		if err != nil || t.State == "finished" {
 			report(s.Deliver(ctx, c, name))
-			return
+			return true
 		}
 		if t.Status != nil {
 			data, _ := json.Marshal([]any{t.Status.State, t.Status.Msg, t.Status.Progress})
@@ -108,14 +111,18 @@ func (s *Store) Courier(ctx context.Context, ev hc.Events, id, terminal string, 
 		}
 		if word := t.Status.Word(); !Deliverable(word) {
 			report(Delivery{Player: name, Status: word})
-			return
+			return true
 		}
-		report(s.Deliver(ctx, c, name))
-	}
-	everyone := func() {
-		for _, n := range c.PlayerNames() {
-			deliver(n)
+		d := s.Deliver(ctx, c, name)
+		report(d)
+		if d.Err != nil || d.Busy || d.Posts != 0 {
+			return true
 		}
+		if err := s.dispatchReady(ctx, c, name, t.StatusWord()); err != nil {
+			report(Delivery{Player: name, Err: err})
+			return true
+		}
+		return false
 	}
 	if s.Poll > 0 {
 		sweep = min(sweep, s.Poll)
@@ -145,7 +152,13 @@ func (s *Store) Courier(ctx context.Context, ev hc.Events, id, terminal string, 
 			if closed {
 				return true, nil
 			}
-			everyone()
+			busy := make(map[string]bool)
+			for _, n := range c.PlayerNames() {
+				busy[n] = deliver(n)
+			}
+			if e.Type == "sweep" || e.Type == "subscribed" {
+				s.resumeStalled(ctx, c, report, busy)
+			}
 			return false, nil
 		})
 		if closed || ctx.Err() != nil {

@@ -267,6 +267,13 @@ func (s *Store) SetTerminal(ctx context.Context, id, name, old, terminal string)
 		if other := c.PlayerAt(terminal); other != nil && other != m {
 			return fmt.Errorf("terminal %s already belongs to %s", terminal, other.Name)
 		}
+		if old != terminal {
+			for i := range c.Tasks {
+				if t := &c.Tasks[i]; c.Dispatches[t.ID].Name == name {
+					c.clearRoute(t)
+				}
+			}
+		}
 		m.Terminal = terminal
 		return nil
 	})
@@ -288,6 +295,9 @@ func (s *Store) Remove(ctx context.Context, id, name string) (*Player, error) {
 		if gone.Starting != nil && !gone.Interrupted(s.now()) {
 			return fmt.Errorf("%s is still starting; remove it once its start ends", name)
 		}
+		if err := c.removeReviewPlayer(name); err != nil {
+			return err
+		}
 		delete(c.Players, name)
 		var keep []Lease
 		for _, l := range c.Leases {
@@ -297,7 +307,11 @@ func (s *Store) Remove(ctx context.Context, id, name string) (*Player, error) {
 		}
 		c.Leases = keep
 		for i := range c.Tasks {
-			if t := &c.Tasks[i]; t.State == Claimed && t.Owner == name {
+			t := &c.Tasks[i]
+			if t.AutoTo == name || t.State == Claimed && t.Owner == name {
+				c.clearRoute(t)
+			}
+			if t.State == Claimed && t.Owner == name {
 				t.State, t.Owner = Open, ""
 			}
 		}

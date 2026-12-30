@@ -27,14 +27,17 @@ type TaskOptions struct {
 
 // Task is one piece of work on the ensemble's list. Owner is a player name, You, or "" while it is open.
 type Task struct {
-	ID      int       `json:"id"`
-	Title   string    `json:"title"`
-	Owner   string    `json:"owner"`
-	State   string    `json:"state"`
-	Note    string    `json:"note"`
-	Created time.Time `json:"created"`
-	Updated time.Time `json:"updated"`
+	ID              int       `json:"id"`
+	Title           string    `json:"title"`
+	Owner           string    `json:"owner"`
+	State           string    `json:"state"`
+	Note            string    `json:"note"`
+	Created         time.Time `json:"created"`
+	Updated         time.Time `json:"updated"`
+	AutoTo          string    `json:"auto_to,omitempty"`
+	ResumeAttempted bool      `json:"resume_attempted,omitempty"`
 	TaskOptions
+	ReviewFields
 }
 
 // Task returns the task with id n.
@@ -167,16 +170,22 @@ func (s *Store) changeTask(ctx context.Context, id string, n int, fn func(c *Ens
 		if t == nil {
 			return fmt.Errorf("no task #%d", n)
 		}
-		oldNote := t.Note
+		old := *t
 		if err := fn(c, t); err != nil {
 			out = *t
+			return err
+		}
+		if err := c.checkReviewTransition(old, t); err != nil {
 			return err
 		}
 		t.Updated = s.now()
 		out = *t
 		// Leave room for assignments even when JSON escaping expands pinned notes sixfold.
 		size := c.pruneDone(n)
-		if size > TaskBudget+MaxOpenTasks*MaxNote && out.Note != "" && out.Note != oldNote {
+		if size > TaskBudget+MaxOpenTasks*MaxNote && out.Reviewer != "" && out.ReviewFields != old.ReviewFields {
+			return errors.New("review exceeds the storage limit; post details with baton cue and retry with a shorter note")
+		}
+		if size > TaskBudget+MaxOpenTasks*MaxNote && out.Note != "" && out.Note != old.Note {
 			return errors.New("linked tasks are near the storage limit; post details with baton cue and retry with a shorter note or none")
 		}
 		return nil
@@ -212,6 +221,7 @@ func (s *Store) ClaimTask(ctx context.Context, id string, n int, who string) (Ta
 		if err := c.checkDependencies(t.Dependencies, true); err != nil {
 			return err
 		}
+		c.clearRoute(t)
 		t.Owner, t.State = who, Claimed
 		return nil
 	})
@@ -235,6 +245,10 @@ func (s *Store) FinishTask(ctx context.Context, id string, n int, who, note stri
 		if err := c.checkDependencies(t.Dependencies, true); err != nil {
 			return err
 		}
+		c.clearRoute(t)
+		if t.Reviewer != "" {
+			return t.submitReview(who, note)
+		}
 		if t.Owner == "" {
 			t.Owner = who
 		}
@@ -252,6 +266,7 @@ func (s *Store) DropTask(ctx context.Context, id string, n int, who string) (Tas
 		if err := mayRelease(c, t, who); err != nil {
 			return err
 		}
+		c.clearRoute(t)
 		t.Owner, t.State = "", Open
 		return nil
 	})

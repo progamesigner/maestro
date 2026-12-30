@@ -11,7 +11,7 @@ import (
 	"github.com/progamesigner/maestro/internal/ensemble"
 )
 
-const taskUsage = `usage: baton task add "title" [--to NAME | --key KEY] [--after ID]... [--parent ID] [--accept TEXT]... | claim N | done N [--note TEXT] | drop N | give N NAME | reopen N [--note TEXT] | list [--json]`
+const taskUsage = `usage: baton task add "title" [--to NAME | --key KEY] [--after ID]... [--parent ID] [--accept TEXT]... | claim N | done N [--note TEXT] | drop N | give N NAME | route N NAME | route N --clear | reopen N [--note TEXT] | list [--json]`
 
 func taskNumber(v string) (int, error) {
 	n, err := strconv.Atoi(strings.TrimPrefix(v, "#"))
@@ -27,6 +27,10 @@ func (r *runner) task(args []string) error {
 	}
 	sub, args := args[0], args[1:]
 	fs, id := r.flags("task " + sub)
+	var clearRoute bool
+	if sub == "route" {
+		fs.BoolVar(&clearRoute, "clear", false, "cancel automatic assignment")
+	}
 	var opts ensemble.TaskOptions
 	if sub == "add" {
 		fs.Func("key", "stable import key, without --to", func(v string) error {
@@ -92,7 +96,7 @@ func (r *runner) task(args []string) error {
 		}
 		return nil
 	}
-	if len(pos) != 1+btoi(sub == "give") {
+	if len(pos) != 1+btoi(sub == "give" || sub == "route" && !clearRoute) {
 		return errors.New(taskUsage)
 	}
 	n, err := taskNumber(pos[0])
@@ -100,6 +104,23 @@ func (r *runner) task(args []string) error {
 		return err
 	}
 	switch sub {
+	case "route":
+		var name string
+		if !clearRoute {
+			name = pos[1]
+			if name == "" {
+				return errors.New(taskUsage)
+			}
+		}
+		t, err := r.st.RouteTask(r.ctx, c.ID, n, me, name)
+		if err != nil {
+			return err
+		}
+		if t.AutoTo == "" {
+			fmt.Fprintf(r.Stdout, "Automatic assignment cleared for task #%d.\n", n)
+		} else {
+			fmt.Fprintf(r.Stdout, "The courier will assign task #%d to %s when ready.\n", n, ensemble.Flat(t.AutoTo))
+		}
 	case "claim":
 		t, err := r.st.ClaimTask(r.ctx, c.ID, n, me)
 		if err != nil {
@@ -114,6 +135,9 @@ func (r *runner) task(args []string) error {
 		t, c, err := r.st.FinishTask(r.ctx, c.ID, n, me, *note)
 		if err != nil {
 			return err
+		}
+		if t.ReviewState == "pending" {
+			return r.submitted(c, t)
 		}
 		fmt.Fprintf(r.Stdout, "Task #%d is done.\n", t.ID)
 		if c.Conductor != me {
@@ -187,6 +211,9 @@ func (r *runner) taskList(c *ensemble.Ensemble, asJSON bool) error {
 	tw := tabwriter.NewWriter(r.Stdout, 0, 0, 2, ' ', 0)
 	for _, t := range c.Tasks {
 		line := fmt.Sprintf("  #%d\t%s\t%s\t%s", t.ID, ensemble.Flat(t.State), orDash(t.Owner), t.Summary())
+		if t.AutoTo != "" {
+			line += " (auto to " + ensemble.Flat(t.AutoTo) + ")"
+		}
 		if t.Parent != 0 {
 			line += fmt.Sprintf(" (parent #%d)", t.Parent)
 		}

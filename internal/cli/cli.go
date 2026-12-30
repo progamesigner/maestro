@@ -111,6 +111,8 @@ Watch and steer players:
 Work:
   baton task add "title" [--to NAME | --key KEY] [--after ID]... [--parent ID] [--accept TEXT]...
   baton task claim N | done N [--note T] | drop N | list [--json]
+  baton task route N NAME | route N --clear   set or clear automatic assignment by the courier
+  baton review require N REVIEWER | approve N --note TEXT | reject N --note TEXT | retry N --note TEXT
   baton task give N NAME | reopen N [--note T]   hand a task to NAME; send a done task back
   baton lease GLOB [--ttl 1h]  reserve paths in a shared checkout
   baton unlease [GLOB]         drop one lease, or all of yours
@@ -165,6 +167,7 @@ var commands = map[string]func(r *runner, args []string) error{
 	"revive":   (*runner).revive,
 	"snapshot": (*runner).snapshot,
 	"status":   (*runner).status,
+	"review":   (*runner).review,
 	"task":     (*runner).task,
 	"tutti":    func(r *runner, a []string) error { return r.cue(a, "@all ") },
 	"unlease":  (*runner).unlease,

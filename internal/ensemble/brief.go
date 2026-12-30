@@ -73,6 +73,8 @@ func Brief(c *Ensemble, m *Player) string {
 	line("- " + AskHelp)
 	if conductor == m.Name {
 		line("- baton task add \"title\" --accept \"criterion\" plans work. Use --after ID for prerequisites or --to NAME for ready work. After each completion, check baton task list and use baton task give N NAME for newly ready work within your authority.")
+		line("  Use baton task route N NAME to let the courier assign a task with acceptance criteria once prerequisites are done and NAME reports idle or done with no claimed work. Cancel with baton task route N --clear.")
+		line("  Use baton review require N REVIEWER to ask another player to check the work before task N can finish.")
 	} else {
 		line("- baton task done N --note \"what came of it\": finish task N; the conductor is told.")
 	}

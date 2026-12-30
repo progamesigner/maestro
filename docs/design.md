@@ -29,6 +29,31 @@ Snapshot version 2 uses the same names as the CLI.
 
 Player status is not stored. herdr-core already knows whether each agent is idle, working, done or blocked (OSC 7501), and Maestro reads it from there. One case is told apart: Claude Code keeps reporting working after its turn while a shell, monitor or agent it started runs on, with only a message such as "1 shell still running". Maestro calls that `background` and delivers to it, since its prompt is free; the snapshot and the panel still show what the core reports, working with the message.
 
+## Automatic work
+
+Routing saves a task ID, an agent's seat and terminal, and a unique token in
+the ensemble document. The courier shares the delivery claim with regular
+posts. It checks the route and prerequisites again on each versioned write.
+Claiming the task and marking its assignment pending happen in one write.
+A courier that restarts can send the pending assignment. The notification
+goes straight to the terminal, so the task list is the record of ownership.
+Changing the terminal cancels the route. A manual handoff also clears it.
+
+Delivery and a document update cannot commit together. A crash after a send
+can repeat an assignment or review cue. Check current ownership before
+acting. The core checks idle status at send time. For a done agent, the
+courier rechecks status just before the send, leaving a small race with a
+new turn. A stalled task gets at most one reminder per automatic assignment.
+The courier records that attempt before sending, so a crash can skip the
+reminder. The stalled claim stays visible in Needs you.
+
+A submitted task stays claimed. Each submission gets a new ID. The review
+cue includes that ID so a reply to an older cue cannot approve a later
+revision. The writer records the decision and any pending notification in
+the task. If the writer stops before posting, the courier retries after a
+five-second grace period. Only approval marks reviewed work done and lets
+the next assignment through.
+
 ## Delivery
 
 A post is written by reading the last segment, assigning the next sequence number and writing the segment back with the version it read, retrying on conflict. The writer then tries to deliver to each recipient that is idle, done or `background`, and the courier delivers the rest when they become so. Before typing into a player, a deliverer claims it in `maestro-v2-<id>-cur` with a versioned write. It sends, moves that player's cursor past what went in, and keeps going until nothing new is left. While the claim lasts, the writer, the courier and any other `baton` leave that player alone, so its posts go in once and in order. A failed send leaves the cursor where it was. A claim whose deliverer died runs out after 2 minutes, longer than the slowest send, and then someone else delivers those posts; any it had typed before dying go in a second time. An idle player is sent to with `if: idle`; for a done player, which `terminal.send`'s `if` cannot express, `baton` reads its status again and sends with no condition. A `background` player is read again too, then sent to with `if: working`, so a prompt that opens meanwhile is still refused.

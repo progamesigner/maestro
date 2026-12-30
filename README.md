@@ -90,6 +90,12 @@ terminal in herdr and type there yourself.
   the new task unassigned until #1 is done. The panel's Tasks tab draws the
   order as a graph. See [Planning tasks](docs/guide.md#planning-tasks), and
   update every `baton` first.
+- Queue a task with acceptance criteria for a specific agent. The courier
+  assigns it when the agent is free and its prerequisites are complete.
+  [Require review](docs/guide.md#automatic-assignment-and-review) to keep
+  downstream tasks waiting for approval.
+- The optional [board bridge](tools/board/README.md) imports selected
+  Markdown cards and writes completion references back to them.
 - A claimed task with no activity for 30 minutes appears under Needs you, so
   you can ask its owner for an update or give the task to someone else.
 - To set a reminder aside in the panel, select it and press `s`, then `1`,

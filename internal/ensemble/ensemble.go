@@ -45,19 +45,20 @@ var (
 
 // Ensemble is the maestro-v2-<id> document.
 type Ensemble struct {
-	Snoozes   []Snooze           `json:"snoozes,omitempty"`
-	ID        string             `json:"id"`
-	Title     string             `json:"title"`
-	Goal      string             `json:"goal,omitempty"`
-	Repo      string             `json:"repo,omitempty"` // the folder new players work in by default
-	Conductor string             `json:"conductor"`
-	Players   map[string]*Player `json:"players"`
-	Leases    []Lease            `json:"leases,omitempty"`
-	Tasks     []Task             `json:"tasks,omitempty"`
-	NextTask  int                `json:"next_task,omitempty"`
-	Segments  int                `json:"segments"`
-	Created   time.Time          `json:"created"`
-	Closed    bool               `json:"closed,omitempty"`
+	Dispatches map[int]dispatch   `json:"dispatches,omitempty"`
+	Snoozes    []Snooze           `json:"snoozes,omitempty"`
+	ID         string             `json:"id"`
+	Title      string             `json:"title"`
+	Goal       string             `json:"goal,omitempty"`
+	Repo       string             `json:"repo,omitempty"` // the folder new players work in by default
+	Conductor  string             `json:"conductor"`
+	Players    map[string]*Player `json:"players"`
+	Leases     []Lease            `json:"leases,omitempty"`
+	Tasks      []Task             `json:"tasks,omitempty"`
+	NextTask   int                `json:"next_task,omitempty"`
+	Segments   int                `json:"segments"`
+	Created    time.Time          `json:"created"`
+	Closed     bool               `json:"closed,omitempty"`
 	// MaxPlayers caps the players; 0 means DefaultMaxPlayers.
 	MaxPlayers int `json:"max_players,omitempty"`
 }

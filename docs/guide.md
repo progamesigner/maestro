@@ -160,7 +160,53 @@ Task #4 waits for #2 and #3. Until both are done, `baton` refuses to assign, cla
 - `--parent ID` groups a task under a larger one. A parent and its tasks do not wait for each other; use `--after` for that.
 - Before you reopen a prerequisite, every task that depends on it must be open. Drop a claimed one with `baton task drop N`. For a done one, run `baton task reopen N` and then `baton task drop N`, because reopening gives it back to its owner.
 
+#### Automatic assignment and review
+
+Start with an ensemble that has a running courier, an engineer and a reviewer
+named qa. Use the task numbers that `baton` prints. In this example the two
+new tasks are #1 and #2. Set the review requirement before routing the work.
+
+```sh
+baton task add "Build the cart" --accept "The cart totals include tax"
+baton task add "Check checkout" --after 1 --accept "Checkout uses the cart total"
+baton review require 1 qa
+baton task route 2 engineer
+baton task route 1 engineer
+```
+
+You or the conductor can queue work for a particular agent. The courier
+waits for that agent to be idle or done, with no claimed task, and for all
+prerequisites to finish. A route needs acceptance criteria. You can cancel
+a queued assignment with `baton task route 2 --clear`. For a claimed task,
+talk to the owner before taking it back. A route applies to one assignment.
+It does not follow a replacement terminal.
+
+When the engineer runs `baton task done 1 --note "Tax tests pass"`, the
+task stays claimed while qa checks the result. The review cue includes a
+submission ID. Verify the work against the criteria before using the command
+in that cue. Only approval unlocks #2. Without a reviewer, the owner's
+completion is enough. Maestro never runs the text of an acceptance criterion
+as a command.
+
+The first rejection sends the work back with feedback. A second rejection
+stops the cycle and asks you to decide. Use `baton review retry 1 --note
+"Check the tax rate again"` to allow another round, or `baton review approve
+1 --note "Verified the result"` to accept the evidence yourself.
+
+The courier can continue while the panel is closed. It checks saved routes
+and pending notifications when it starts again on the same core. If it stops,
+follow [Troubleshooting](#troubleshooting). An automatically assigned task
+that stalls for 30 minutes can get one reminder when its original agent is
+available. Check **Needs you** if the agent still needs help. Maestro leaves
+blocked prompts and terminal restarts to you.
+
 #### From Markdown cards
+
+The optional [board bridge](../tools/board/README.md) imports selected
+Muninn or local Markdown cards as unassigned tasks. Preview the plan first.
+You can also run it periodically to record completion references without
+changing card ownership or closing the card. An import alone authorizes no
+agent to start work.
 
 If you plan in Markdown, with one card per task, the properties map to flags like this:
 

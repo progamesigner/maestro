@@ -48,6 +48,7 @@ func (s *Store) GiveTask(ctx context.Context, id string, n int, by, to string) (
 		if err := mayGive(c, t, by, to); err != nil {
 			return err
 		}
+		c.clearRoute(t)
 		prev = t.Owner
 		if prev == to {
 			prev = ""
@@ -68,6 +69,7 @@ func (s *Store) ReopenTask(ctx context.Context, id string, n int, by, note strin
 		if err := mayReopen(c, t, by); err != nil {
 			return err
 		}
+		c.clearRoute(t)
 		t.State, t.Note = Claimed, note
 		if t.Owner == "" {
 			t.State = Open

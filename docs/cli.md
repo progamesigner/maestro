@@ -30,6 +30,12 @@ baton task done N [--note TEXT]
 baton task drop N
 baton task give N NAME
 baton task reopen N [--note TEXT]
+baton task route N NAME
+baton task route N --clear
+baton review require N REVIEWER
+baton review approve N [--submission ID] --note TEXT
+baton review reject N [--submission ID] --note TEXT
+baton review retry N --note TEXT
 baton task list [--json]
 baton lease GLOB [--ttl 1h]
 baton lease break GLOB|NAME [--player|--glob]
@@ -106,6 +112,25 @@ returns the original task ID without changing ownership or sending another cue.
 A different plan under the same key fails. Assign the task separately.
 Maestro keeps keyed tasks and their evidence when trimming history. Start
 a fresh ensemble if this history fills the task budget.
+
+See [Automatic assignment and review](guide.md#automatic-assignment-and-review)
+for a two-task example. In task JSON, `auto_to` identifies the queued player.
+It disappears on assignment or cancellation. `resume_attempted` records
+that the courier spent its single reminder for this assignment.
+
+`review require` sets a separate reviewer on an open task with acceptance
+criteria. Its owner submits evidence with `task done N --note TEXT`.
+The reviewer or you can approve or reject the pending submission. Pass the
+`submission` ID from the cue to reject stale decisions. If omitted, the CLI
+uses the current ID it read when the command started. After two rejections,
+only you can approve or retry. Retry resets the rejection count.
+
+The task keeps its ordinary state and adds `reviewer` and `review_state`
+(`required`, `pending`, `revision`, `escalated` or `approved`).
+`evidence` records the latest submission. `review_by`, `review_note` and
+`rejections` describe the decision history for this round. `review_due`
+means a notification still needs to be recorded. Approval copies the
+evidence to `note` and changes the task state to `done`.
 
 Find a key in `baton snapshot --json`. For example, use
 `baton snooze idle:qa --for 1h` to hide this idle period, or
