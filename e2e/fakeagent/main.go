@@ -9,6 +9,7 @@
 // reported and how many milliseconds before: "unixms<TAB>state<TAB>ms<TAB>line".
 //
 // A control file holds one line: a status word, then optionally kind=K, progress=N and msg=free text, last.
+// Use progress=auto to keep the screen active until the control file changes.
 package main
 
 import (
@@ -63,9 +64,14 @@ func main() {
 	defer received.Close()
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
+	progress := 0
 	for {
 		if b, err := os.ReadFile(state); err == nil && time.Now().After(busyUntil) {
 			if p := payload(string(b)); p != "" {
+				if base, auto := strings.CutSuffix(p, ":progress=auto"); auto {
+					progress = progress%90 + 1
+					p = fmt.Sprintf("%s:progress=%d", base, progress)
+				}
 				report(p)
 			}
 		}
