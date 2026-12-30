@@ -17,7 +17,7 @@ const CUES_SHOWN = 200; // cues drawn at once; "Load older" adds as many
 const ICON = (name) => `mods/${MOD}/icons/${name}.svg`;
 // [group, [[keys, what they do]]]; `full` groups exist only in the full view.
 const KEYS = [
-  ["Full view", [[["1", "2", "3"], "Stage, Cues, Tasks"], [["Enter"], "Do what the Needs you strip offers"], [["Esc"], "Leave full screen"]], "full"],
+  ["Full view", [[["1", "2", "3"], "Tasks, Stage, Cues"], [["Enter"], "Do what the Needs you strip offers"], [["Esc"], "Leave full screen"]], "full"],
   ["Needs you", [[["1", "–", "4"], "Answer the selected question"], [["f"], "Focus on one item at a time"],
     [["s"], "Snooze, then 1, 2 or 3 for 15m, 1h or 1d"]]],
   ["Cues", [[["/"], "Write a cue"], [["r"], "Reply to the selected cue"]]],
@@ -39,7 +39,7 @@ const MOTION_TEXT = {
 export default class MaestroPanel extends View {
   init(_props, cx) {
     this.full = hostProps()?.view === "full";
-    this.tab = L.TABS.includes(hostProps()?.tab) ? hostProps().tab : "stage";
+    this.tab = L.TABS.includes(hostProps()?.tab) ? hostProps().tab : L.TABS[0];
     this.cueView = "all"; // all | me | unanswered | tasks | p:NAME
     this.older = 0; // how many cues "Load older" last asked the log for
     this.loadingOlder = false;
@@ -71,7 +71,7 @@ export default class MaestroPanel extends View {
     this.posts = [];
     this.postsEnsemble = null;
     this.width = 420;
-    this.sel = null; // {kind: "need" | "player" | "post", key}
+    this.sel = null; // {kind: "need" | "player" | "post" | "task", key}
     this.recipient = "";
     this.hovered = { needs: new Set(), ensemble: new Set() };
     this.leftAt = { needs: 0, ensemble: 0 };
@@ -689,17 +689,18 @@ export default class MaestroPanel extends View {
     else if (a.act === "give") {
       this.act([this.ensembleArgs(["task", "give"], ["--", String(a.task.id), n.player])], cx, null, (r) => {
         if (!L.lacksTaskGive(r)) return false;
-        this.assignTo(n.player); // this baton cannot hand over a task yet: write one instead
+        this.assignTo(n.player, cx); // this baton cannot hand over a task yet: write one instead
         return true;
       });
-    } else if (a.act === "assign") this.assignTo(n.player);
+    } else if (a.act === "assign") this.assignTo(n.player, cx);
     else if (a.act === "revive") this.act([this.ensembleArgs(["revive"], ["--", n.player])], cx);
     cx.notify();
   }
 
   // Nothing open to give: the task field, not the composer, so what you type becomes a task.
-  assignTo(name) {
-    this.select({ kind: "player", key: name });
+  assignTo(name, cx) {
+    if (this.full) this.showPlayer(name, cx, true);
+    else this.select({ kind: "player", key: name });
     this.assignFor = name;
     this.taskIn.focus();
   }
@@ -858,8 +859,8 @@ export default class MaestroPanel extends View {
   // ---- keyboard ----
 
   navList() {
-    if (this.full && this.tab === "cues") return this.shownCues.map((p) => ({ kind: "post", key: p.seq }));
     const needs = this.rendered.needs.filter((r) => r.item).map((r) => ({ kind: "need", key: r.key }));
+    if (this.full && this.tab === "cues") return [...needs, ...this.shownCues.map(p => ({kind:"post", key:p.seq}))];
     const ensemble = this.rendered.ensemble.filter((r) => r.item).map((r) => ({ kind: "player", key: r.key }));
     return [...needs, ...ensemble];
   }
@@ -1007,9 +1008,8 @@ export default class MaestroPanel extends View {
 
   // A player's circle: Herdr's icon for its agent inside, a ring for its status, the baton on the conductor.
   // Working spins, needing you pulses with a "!", resting is a still grey ring, exited is dashed and faint.
-  avatar(t, m, r, you = false) {
+  avatar(t, m, r, you = false, still = this.motion === "off") {
     const d = r * 2, status = you ? "you" : m?.status ?? "gone";
-    const still = this.motion === "off";
     const ring = status === "blocked" ? t.attention : status === "working" || status === "starting" ? t.working
       : status === "you" ? t.accent : t.dim;
     const icon = you ? { path: ICON("you"), tint: true } : L.agentIcon(m?.agent, this.programs) ?? { path: ICON("agent"), tint: true };
@@ -1631,7 +1631,7 @@ export default class MaestroPanel extends View {
     const context = n.type === "post" ? div().rounded(8).px(14).py(12).bg(contextBg).text_color(contextFg).font_family("JetBrains Mono").line_height("20px")
       .child(L.stripMentions(this.bodies[n.seq] ?? post?.text ?? n.text))
       : n.type === "idle" ? v_flex().gap(8).rounded(8).px(14).py(12).bg(contextBg).text_color(contextFg)
-        .children(open.length ? open.map(k => div().child(title(k))) : [div().child("No open tasks")])
+        .children(open.length ? open.map(k => div().child(title(k))) : [div().child("No tasks ready to give")])
       : this.promptBox(t,m,n.msg).rounded(8).px(14).py(12);
     const info = (key,text) => h_flex().gap(12).text_size(12.5).items_start()
       .child(div().w(78).flex_none().text_color(t.muted).child(key))
@@ -1956,15 +1956,145 @@ export default class MaestroPanel extends View {
     return kids;
   }
 
+  showPlayer(name, cx, more = false) {
+    if (this.hist) this.closeHistory(cx);
+    this.showTab("stage");
+    this.select({kind:"player", key:name});
+    this.cardMore = more;
+  }
+
+  tasksTab(t, narrow) {
+    const toggle = (key, label) => this.btn(t, "tasks-" + key, label, cx => {
+      this.closeMenus();
+      if (this.sel?.kind === "task") this.sel = null;
+      this.taskView = key;
+      this.handle.focus();
+      cx.notify();
+    }, {always:true, h:30, on:(this.taskView ?? "graph") === key});
+    return v_flex().flex_1().min_h(0)
+      .child(h_flex().flex_none().px(24).pt(12).gap(6).items_center()
+        .child(toggle("graph","Graph")).child(toggle("list","List"))
+        .child(div().text_size(12).text_color(t.muted).child(`${this.snap.tasks.length} task${this.snap.tasks.length === 1 ? "" : "s"}`)))
+      .child(this.taskView === "list" ? this.taskListView(t) : this.taskGraphView(t,narrow));
+  }
+
+  taskGraphView(t, narrow) {
+    if (!this.snap.tasks.length) return div().p(24).text_color(t.muted).child("No tasks yet. Open List to add one.");
+    const selected = this.sel?.kind === "task" ? this.sel.key : null;
+    const wide = !narrow && this.width >= 1070;
+    const {nodes,edges,focus,lit,w,h} = L.taskGraph(this.snap.tasks,selected,
+      this.graphW || 744,this.graphH || 340);
+    const pick = (n,cx) => {
+      cx.stop_propagation();
+      this.select(n && n !== focus ? {kind:"task",key:n.task.id} : null);
+      this.handle.focus();
+      cx.notify();
+    };
+    const ink = t.surface ?? t.background;
+    const layers = [];
+    const at = ([x,y]) => [x/w*100+"%",y/h*100+"%"];
+    for (const e of edges) {
+      const [start,c1] = e.points, c2 = e.points.at(-2), end = e.points.at(-1);
+      const color = e.active ? t.accent : t.muted;
+      const [x,y] = end, angle = Math.atan2(y-c2[1],x-c2[0]);
+      const wing = d => at([x-11*Math.cos(angle+d),y-11*Math.sin(angle+d)]);
+      const paint = path => window.paint_path(path.build(),color).absolute().left(0).top(0).size_full();
+      const stroke = PathBuilder.stroke(e.active ? 2.8 : 1.9);
+      let line;
+      if (e.to.col === e.from.col+1 && e.from.y !== e.to.y) {
+        // Keep the bend between the two labels even when the arrow spans many rows.
+        const left = at([e.from.x+78,e.from.y]), right = at([e.to.x-78,e.to.y]);
+        line = stroke.move_to(...at(start)).cubic_bezier_to(...left,...at(start),...left)
+          .cubic_bezier_to(...right,...at(c1),...at(c2)).cubic_bezier_to(...at(end),...right,...at(end));
+      } else if (e.from.y === e.to.y && e.points.length === 4) {
+        line = stroke.move_to(...at(start)).cubic_bezier_to(...at(end),...at(c1),...at(c2));
+      } else {
+        line = stroke.add_polygon(e.points.map(at),false);
+      }
+      const head = PathBuilder.fill().add_polygon([at(end),wing(.48),wing(-.48)],true);
+      layers.push(div().id(`link-${e.from.task.id}-${e.to.task.id}`).absolute().top(0).left(0).size_full()
+        .opacity(e.active ? 1 : focus ? .28 : .76).when(this.motion !== "off",el => el.transition("opacity",180))
+        .child(paint(line)).child(paint(head)));
+    }
+    const stalled = new Set(L.stalledTasks(this.snap).map(n => n.task));
+    const status = n => {
+      const k = n.task, owner = this.player(k.owner);
+      if (k.state === "done") return "Done";
+      if (k.state === "open") return n.missing.length || n.before.some(b => b.task.state !== "done") ? "Waiting" : "Open";
+      if (k.owner && k.owner !== "you" && !owner) return "Owner left";
+      if (owner?.status === "gone") return "Owner exited";
+      if (owner?.status === "blocked") return "Needs you";
+      return stalled.has(k.id) ? "Stalled" : "In progress";
+    };
+    for (const n of nodes) {
+      const k = n.task, owner = this.player(k.owner), on = n === focus;
+      const color = k.state === "done" ? t.done ?? t.ansi2 : k.state === "open" ? t.muted
+        : owner?.status === "blocked" ? t.attention : t.working;
+      const face = owner ? this.avatar(t,owner,25,false,this.motion !== "full")
+        : div().size(60).rounded(30).border(2).border_dashed().border_color(color).bg(t.raised)
+          .flex().items_center().justify_center().text_size(16).font_semibold().child("#"+k.id);
+      const label = `#${k.id} ${k.title}`;
+      layers.push(v_flex().id("node-"+k.id).absolute().left(n.x-76).top(n.y-38).w(152).items_center()
+        .cursor_pointer().role("button").accessibility_label(label).tooltip(label+" · "+status(n))
+        .opacity(!focus || lit.has(n) ? 1 : .56).when(this.motion !== "off",el => el.transition("opacity",180))
+        .on_click((_e,cx) => pick(n,cx))
+        .child(div().size(76).rounded(38).flex().items_center().justify_center()
+          .bg(on ? L.tint(ink,t.accent,.16) : ink).border(2).border_color(on ? t.accent : ink)
+          .hover(s => s.bg(t.hover).border_color(t.accent)).child(face))
+        .child(div().w_full().text_center().font_semibold().text_size(13).line_height("17px")
+          .max_h(34).overflow_hidden().child(k.title))
+        .child(div().max_w_full().truncate().mt(4).text_size(12).text_color(L.readable(color,ink,t.foreground))
+          .child(`#${k.id} · ${k.owner || status(n)}`)));
+    }
+    const canvas = div().id("task-graph").flex_1().min_w(0).min_h(0).overflow_scrollbar()
+      .on_size_change((px,cx) => {
+        const size = L.unzoomed(px,herdr.settings?.()?.zoom);
+        const w = Math.floor(size.width), h = Math.floor(size.height);
+        if (w === this.graphW && h === this.graphH) return;
+        this.graphW = w; this.graphH = h; cx.notify();
+      })
+      .child(div().id("graph-paper").relative().flex_none().w(w).h(h)
+        .on_click((_e,cx) => { if (focus) pick(null,cx); }).children(layers));
+    const body = (wide ? h_flex() : v_flex()).flex_1().min_h(0).min_w(0).mt(12).child(canvas);
+    if (!focus) return body;
+    const k = focus.task;
+    const section = title => div().mt(6).font_semibold().text_size(12).text_color(t.muted).child(title);
+    const links = (title,items,missing = []) => v_flex().flex_none().gap(6).child(section(title))
+      .children(items.map(n => div().id(title+"-"+n.task.id).rounded(7).p(9)
+        .bg(t.raised).hover(s => s.bg(t.hover)).cursor_pointer().role("button")
+        .on_click((_e,cx) => pick(n,cx)).child(`#${n.task.id}  ${n.task.title} · ${status(n)} ›`)))
+      .children(missing.map(id => div().text_color(t.muted).child(`#${id} Unavailable`)))
+      .when(!items.length && !missing.length,el => el.child(div().text_color(t.dim).child("None")));
+    return body.child(v_flex().id("inspector-"+k.id).flex_none().min_h(0).p(16).gap(10)
+      .when(wide,el => el.w(304).h_full().border_l(1))
+      .when(!wide,el => el.w_full().h("44%").border_t(1))
+      .border_color(t.border).bg(t.background).text_size(13).overflow_y_scrollbar()
+      .child(h_flex().items_center()
+        .child(div().flex_1().text_color(t.muted).child(`Inspector  /  #${k.id}`))
+        .child(this.iconBtn(t,"close-task","✕","Clear selection",cx => pick(null,cx))))
+      .child(div().font_semibold().text_size(17).child(k.title))
+      .child(div().text_color(t.muted).child(status(focus)+" · "+(k.owner || "Unassigned")))
+      .when(!!this.player(k.owner),el => el.child(this.btn(t,"owner-"+k.id,L.middle(k.owner,22)+" on Stage ›",cx => {
+        this.showPlayer(k.owner,cx); this.handle.focus(); cx.notify();
+      },{h:32,always:true})))
+      .when(!!k.note,el => el.child(div().child(k.note)))
+      .when(!!k.acceptance?.length,el => el.child(section("Acceptance criteria"))
+        .children(k.acceptance.map(line => div().child("•  "+line))))
+      .when(!!k.parent,el => el.child(focus.parent ? links("Parent",[focus.parent]) : links("Parent",[],[k.parent])))
+      .child(links("Prerequisites",focus.before,focus.missing)).child(links("Downstream",focus.after)));
+  }
+
   // One list: work in progress first, then open, then done. Each row: owner, title, progress, one action.
   taskListView(t) {
     const s = this.snap;
     const rows = L.taskList(s.tasks, s.players, L.stalledTasks(s));
+    const complete = new Set(s.tasks.filter(k => k.state === "done").map(k => k.id));
     const bg = t.surface ?? t.background;
     const row = ({ task: k, stale, stalled }) => {
       const m = k.owner && k.owner !== "you" ? this.player(k.owner) : null;
       const done = k.state === "done";
-      const acts = L.taskActions(k);
+      const waits = k.dependencies?.filter(id => !complete.has(id)) ?? [];
+      const acts = waits.length ? [] : L.taskActions(k);
       const giving = this.giveFor?.task === k.id && this.giveFor.where === "tasks";
       const run = (cmd) => (cx) => { this.giveFor = null; this.act([cmd], cx); };
       const warn = stalled ? `quiet ${L.ago(k.quiet_ms)}` : stale ? `${stale}; nobody works on it` : "";
@@ -1988,6 +2118,7 @@ export default class MaestroPanel extends View {
               .child(div().h_full().rounded(2).bg(color).w(`${Math.max(0, Math.min(100, pct))}%`))))
             .when(busy, (el) => el.child(div().text_color(L.readable(color, bg, t.foreground)).child(L.progressText(pct))))
             .when(m?.status === "blocked", (el) => el.child(alert("needs you")))
+            .when(waits.length > 0, el => el.child(alert("Waits for #" + waits.join(", #"))))
             .when(!!warn, (el) => el.child(alert(warn)))))
         .when(acts.includes("give"), (el) => el.child(this.givePopover(t, k, this.btn(t, `tg-${k.id}`, k.owner ? "Give to…" : "Give…", () => {}, { always: true, h: 28 }), "tasks")))
         .when(acts.includes("drop"), (el) => el.child(this.btn(t, `td-${k.id}`, "Drop", run(L.taskArgs(this.shownEnsemble, "drop", k.id)), { always: true, h: 28, tip: "Back to open, with no owner" })))
@@ -2242,6 +2373,7 @@ export default class MaestroPanel extends View {
   showTab(key) {
     this.closeMenus();
     if (key === this.tab) return;
+    if (this.sel?.kind !== "need") this.sel = null;
     this.tab = key;
     if (key === "cues") this.scrollToEnd = !this.unseen;
   }
@@ -2267,15 +2399,23 @@ export default class MaestroPanel extends View {
     const bg = L.tint(t.surface ?? t.background,t.attention,.09);
     const a = L.needAction(n,this.snap.players,this.snap.tasks);
     const m = this.player(n.player ?? n.from);
-    return h_flex().id("strip").px(16).h(48).gap(12).items_center().flex_none()
+    const head = h_flex().id("strip").px(16).h(48).gap(12).items_center().flex_none()
       .bg(bg).border_b(1).border_color(L.tint(bg,t.attention,.35))
       .on_hover((hover,cx) => { this.stripHeld = hover ? key : null; cx.notify(); })
+      .child(this.btn(t,"strip-toggle",`Needs you · ${needs.length} ${this.stripOpen ? "▴" : "▾"}`,cx => {
+        this.closeMenus();
+        this.stripOpen = !this.stripOpen;
+        if (!this.stripOpen && this.sel?.kind === "need") this.sel = null;
+        this.handle.focus();
+        cx.notify();
+      },{always:true,h:30,on:this.stripOpen}))
       .child(m ? this.avatar(t,m,12) : this.needMark(t,n))
       .child(div().id("strip-title").flex_1().min_w(0).truncate().text_size(13).text_color(t.foreground)
         .cursor_pointer().on_click((_e,cx) => { this.handle.focus(); this.doNeed(n,cx); })
         .child(L.needText(n,Date.now(),this.snap.tasks)))
       .when(!!L.needWait(n),el => el.child(div().text_size(12).text_color(L.waitColor(n,t,bg)).child(L.needWait(n))))
       .child(this.btn(t,"strip-act",n.type === "error" && a.act === "open" ? "Open ⏎" : `${a.label} ${a.hint}`,cx => this.doNeed(n,cx),{always:true,solid:true,h:32,size:13}).px(14).rounded(8));
+    return this.stripOpen ? v_flex().flex_none().gap(8).child(head).child(this.needsView(t,true)) : head;
   }
 
   needMark(t, n) {
@@ -2707,7 +2847,7 @@ export default class MaestroPanel extends View {
   tabBody(t, narrow) {
     switch (this.tab) {
       case "cues": return this.cuesTab(t, narrow);
-      case "tasks": return this.taskListView(t);
+      case "tasks": return this.tasksTab(t, narrow);
       default: return this.stageView(t);
     }
   }

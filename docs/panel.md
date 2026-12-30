@@ -30,7 +30,7 @@ the sidebar, the Needs you strip and Focus.
 Blocked cards show the last five cleaned terminal lines, the assigned task and
 **Open terminal ⏎**. When the terminal is outside the visible pane, the panel
 requests 14 lines from `baton peek` and trims the preview. Idle cards offer
-the oldest open task. Select a question to reply inline with Enter.
+the oldest ready task: one that is open with every prerequisite done. Select a question to reply inline with Enter.
 **Focus ▸ F** opens the queue from the section header.
 
 ## Questions with choices
@@ -129,8 +129,8 @@ to return to the previous view. While editing a reply or task, the first
   Enter runs Revive.
 - For a question, Focus loads the full post with `baton read N` when it has
   an attachment. Press `r`, type your reply and press Enter.
-- For a resting player, Enter gives them the oldest open task. You can
-  choose the second task or press `t` to write a new one.
+- For a resting player, Enter gives them the oldest ready task. You can
+  choose the second ready task or press `t` to write a new one.
 - On an error, `g` opens the list of players who can take over the task.
   The list excludes the owner and anyone starting, exited or without a terminal.
   Press `x` to review removal before confirming.
@@ -145,8 +145,9 @@ after three seconds. New items wait there until you open Focus again.
 | --- | --- |
 | Unblock an agent | "Needs you" card → Enter (opens its terminal) |
 | Answer the conductor | "Needs you" post → `r` (reply field gets `@pm `) → type → Enter |
-| Give an idle agent work | Its "Needs you" row → Enter: "Give #N" hands it the oldest open task (`baton task give N NAME`); with none open, the task field opens → type → Enter |
+| Give an idle agent work | Its "Needs you" row → Enter: "Give #N" hands it the oldest ready task (`baton task give N NAME`); with none ready, the task field opens → type → Enter |
 | Tell everyone something | `/` → `@all …` → Enter |
+| See what is holding up the work | Tasks → Graph → select a task → follow what it waits for → select the owner to see them on Stage |
 | See what an agent is doing | Stage → select a seat → More → terminal preview, file leases and Show diff |
 | Start an ensemble | Empty panel → "Start an ensemble": repository, title, goal and **Who conducts**: **You**, **New agent** (it adds the players) or **Existing** (an agent already running) |
 | Add a player | ⋯ → Add player → agent, role, workspace (Shared checkout, Own worktree or Read-only); the name is suggested from the role, and the player starts in the ensemble's repository, in a background tab |
@@ -167,14 +168,27 @@ and then Maestro's.
 
 ### Full view
 
-Use `1` for **Stage**, `2` for **Cues** and `3` for **Tasks**. In
-`keys.json`, use `maestro.tab-stage`, `maestro.tab-cues` and
-`maestro.tab-tasks`. If you had shortcuts for Overview, Players or Leases,
-point them at Stage. The Needs you strip shows the most urgent item.
+Each tab answers one question:
+
+| Key | Tab | Question | Command in `keys.json` |
+| --- | --- | --- | --- |
+| `1` | **Tasks** | How is the work going? | `maestro.tab-tasks` |
+| `2` | **Stage** | Who is doing what? | `maestro.tab-stage` |
+| `3` | **Cues** | What was said? | `maestro.tab-cues` |
+
+The full view opens on Tasks. The commands kept their names when the tabs
+changed order, so shortcuts in `keys.json` still open the same tab. If you had
+shortcuts for Overview, Players or Leases, point them at Stage.
+
+**Needs you** is not a tab. Its strip stays above all three and shows the most
+urgent item; expand it to see every item. It covers the ensemble on screen,
+not the other open ensembles.
 
 - Stage shows players as circular seats and draws arrows between senders and recipients. Click a seat or use the arrow keys to see the player's task and actions. Choose **More** for a terminal preview, **Show diff** and file leases. **Break…** asks for confirmation before releasing a lease.
 - Cues: filters All, To me, Unanswered (direct questions still awaiting a reply or a targeted answer, ignoring `@all`), Tasks (cues that name `task #N`) and one player. Each cue shows its whole text, in one centered column: its first sentence stands out, and a long text is split into short paragraphs between sentences without changing a word. A line with the time marks the start, a pause of 30 minutes or more and a new day. Notices in a row from one sender fold into one line, such as "pm gave out 3 tasks"; select it to open them. A question shows its choices side by side: you can answer there while it waits, and afterwards the chosen one is marked. Selecting a cue opens the reader on the right, with Read all, Reply, the cue's number and the terminal it was sent from. The list draws the newest 200 cues; "Load older" adds 200 at a time, asking `baton log` when the panel has no more, and puts the cue that was first at the top. When the snapshot's newest cues skip past what the view holds, it reads the gap with `baton log --since N -n 0`.
-- Tasks lists open, claimed and completed work. Enter a title at the bottom to add a task. Choose **Give…** to assign it, **Give to…** to change the owner, **Drop** to return it to the open list or **Reopen** to resume completed work.
+- Tasks shows the same tasks in two ways, **Graph** and **List**, and opens on Graph.
+- Graph draws an arrow from each prerequisite to the task that waits for it. Scroll to see tasks that do not fit. Select a task to highlight its upstream and downstream paths. The inspector opens on the right or, in a narrow window, below the graph. It shows the task's status, owner, note and acceptance criteria. Select a prerequisite, a downstream task or the parent to inspect it. A parent alone adds no arrow. Missing tasks appear as **Unavailable**. Select the owner to see that player on the live Stage. Click the selected task again or press Esc to clear the selection.
+- List holds open, claimed and completed work. Enter a title at the bottom to add a task. A task with unfinished prerequisites says **Waits for #N** and offers no actions. Choose **Give…** to assign a ready task, **Give to…** to change the owner, **Drop** to return it to the open list or **Reopen** to resume completed work.
 - Cue history: History on the Stage replays the cues. The first time it opens for an ensemble the panel reads the whole log once (`baton log -n 0 --json`); after that the snapshot and its `--since` gap fill keep it current. Seats come from today's players and anyone else who sent or got a cue (a dashed seat for one no longer here), and show no status, since baton keeps no past statuses. Arrows count the cues in the 30 minutes before the moment shown. The latest cue at that moment has a blue arrow, and its sender and recipients a ring. The list on the right holds the cues of the same 30 minutes, newest first and at most 100; clicking one moves to it. Below the stage, the log is drawn as 60 equal time spans with those 30 minutes shaded: click or drag along it to move. Play steps cue by cue at 1, 4 or 16 cues a second, flying each one with full motion; the buttons beside it, or `←` and `→`, step by hand, and Space plays or pauses. Playback stops when the Stage is hidden. Back to live, the history icon or Esc returns to the live stage without flying what the replay skipped.
 - Motion (⋯ → Settings): Full, Reduced or Off. Full flies a dot from sender to recipient for each new cue while the Stage is shown (three at most per pair per refresh), breathes the halo of a playing player and pulses the dashed halo of one that needs you; seats spring to new places. A player who joins fades in and springs up into its seat; one removed fades out where it sat while the others move. While the pointer is on the Stage or its inspector, no seat moves: a player who left keeps a dashed seat, one who joined waits in the caption, and both changes play 0.6 s after the pointer leaves. When an arrow's count or a seat's queued count changes, a ring opens out of the number and fades; a number that just appeared does not pop. Reduced keeps the springs, fades and rings and drops the pulses and dots; Off moves nothing. All of it runs as native transitions, springs and loops, not as renders. A Stage that was hidden flies nothing on return: it shows the state as it is.
 - The full view polls only while its tab is the shown tab of the shown space, and it raises no notifications or badge: the sidebar does. With the full view in front, the sidebar leaves `maestro.compose` and `maestro.help` to it.

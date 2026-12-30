@@ -330,6 +330,9 @@
     {
       "id": 3,
       "title": "Empty and error states",
+      "parent": 1,
+      "dependencies": [2],
+      "acceptance": ["An empty cart shows a message", "A failed request offers Retry"],
       "owner": "",
       "state": "open",
       "note": "",

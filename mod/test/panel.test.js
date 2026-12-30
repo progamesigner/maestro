@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
@@ -24,7 +25,7 @@ const hooks = registerHooks({
   },
 });
 const {default: Panel} = await import("../main.js");
-const {capture} = await import("gpui-kit");
+const {capture,div} = await import("gpui-kit");
 const base = await import("gpui-base");
 const app = await import("herdr");
 hooks.deregister();
@@ -122,7 +123,7 @@ test("numbers answer only offered choices in Focus and on the strip", () => {
   p.showTab = tab => { p.tab = tab; };
   p.onKey({key:"2"},cx);
   assert.equal(p.commands,undefined);
-  assert.equal(p.tab,"cues");
+  assert.equal(p.tab,"stage");
   p.stripHeld = "post:10";
   p.onKey({key:"1"},cx);
   assert.deepEqual(p.commands,[["answer","10","1","--ensemble","abc"]]);
@@ -360,7 +361,7 @@ test("full view leaves tab keys alone when snooze is unavailable or typing", () 
   assert.equal(p.stripOpen,false);
   assert.equal(p.snoozeMenu,null);
   p.onKey({key:"2"},cx);
-  assert.equal(p.tab,"cues");
+  assert.equal(p.tab,"stage");
   p.handle.is_focused=()=>false;
   p.snap.needs_you=[{type:"post",key:"post:4",seq:4,since_ms:7}];
   p.onKey({key:"s"},cx);
@@ -705,6 +706,128 @@ test("the replay moves by keys, and dragging the timeline stops at its ends", ()
   assert.equal(now(), 50);
   move(0, null); move(0);
   assert.equal(now(), 50, "a release outside the window ends the drag");
+});
+
+function graphDraw(draw) {
+  globalThis.window = {paint_path:div};
+  try { return drawn(draw); } finally { delete globalThis.window; }
+}
+
+test("Graph handles empty tasks, missing references, resize and motion off", () => {
+  const p = panel("idle","blocked");
+  const draw = () => graphDraw(()=>p.taskGraphView(theme,true));
+  assert.ok(draw().some(([m,v])=>m==="child" && v.startsWith?.("No tasks")));
+  p.snap.tasks = [{id:1,owner:"docs",state:"claimed",title:"Ship",parent:9,dependencies:[8,1]}];
+  Object.assign(p,{motion:"off",sel:{kind:"task",key:1}});
+  const events = draw();
+  for (const text of ["#9 Unavailable","#8 Unavailable","Needs you · docs"]) {
+    assert.ok(events.some(([m,v])=>m==="child" && v===text),text);
+  }
+  assert.ok(!events.some(([m])=>["spin","loop","transition"].includes(m)));
+  events.find(([m])=>m==="on_size_change")[1]({width:416,height:283},cx);
+  assert.deepEqual([p.graphW,p.graphH],[416,283]);
+  p.snap.tasks = [{id:1}, {id:2}, {id:3,dependencies:[1,2]}];
+  assert.ok(draw().some(([m])=>m==="cubic_bezier_to"));
+});
+
+test("Tasks opens Graph, links prerequisites to work, and takes an owner to live Stage", () => {
+  const p = panel("idle","working");
+  Object.assign(p, {full:true, focusMode:false, handle:{focus(){},is_focused:()=>true}, composer:{value:()=>""}});
+  p.snap.needs_you = [];
+  p.snap.tasks = [
+    {id:1,title:"Cart",state:"open"},
+    {id:2,title:"Test",state:"claimed",parent:1,dependencies:[1],owner:"docs",note:"Check taxes",acceptance:["Total matches"]},
+  ];
+  p.onKey({key:"1"},cx);
+  assert.equal(p.tab,"tasks");
+  const graph = graphDraw(()=>p.tabBody(theme,false));
+  click(graph,"node-2");
+  p.width = 1200;
+  const detail = graphDraw(()=>p.tabBody(theme,false));
+  assert.ok(detail.some(([m])=>m==="border_l"));
+  for (const value of ["task-graph","link-1-2","Parent-1","Prerequisites-1","Check taxes","•  Total matches"]) {
+    assert.ok(detail.some(([m,v]) => (m==="id" || m==="child") && v===value),value);
+  }
+  click(detail,"Parent-1");
+  assert.equal(p.sel.key,1);
+  click(graph,"tasks-list");
+  const list = graphDraw(()=>p.tabBody(theme,false));
+  assert.ok(list.some(([m,v])=>m==="id" && v==="tg-1"));
+  click(list,"tasks-graph");
+  click(graphDraw(()=>p.tabBody(theme,true)),"node-2");
+  p.hist = {at:1};
+  click(graphDraw(()=>p.tabBody(theme,true)),"owner-2");
+  assert.equal(p.hist,null);
+  assert.equal(p.tab,"stage");
+  assert.deepEqual(p.sel,{kind:"player",key:"docs"});
+  p.onKey({key:"3"},cx);
+  assert.equal(p.tab,"cues");
+  assert.equal(p.sel,null);
+});
+
+test("Needs you expands all items on every tab and collapses without a hidden selection", () => {
+  const p = panel("idle","idle");
+  Object.assign(p,{full:true, focusMode:false, handle:{focus(){}}, shownCues:[], rendered:{ensemble:[]}});
+  p.snap.needs_you = ["docs","qa"].map(player=>({player,type:"idle",key:"idle:"+player,since_ms:8}));
+  p.stable = (kind,items) => p.rendered[kind] = items.map(item=>({item,key:item.key}));
+  for (const tab of ["tasks","stage","cues"]) {
+    p.showTab(tab);
+    click(drawn(()=>p.strip(theme)),"strip-toggle");
+    const events = drawn(()=>p.strip(theme));
+    assert.ok(events.some(([m,v])=>m==="id" && v==="need-idle:qa"));
+    assert.equal(p.navList()[0].kind,"need");
+    p.sel={kind:"need",key:"idle:qa"};
+    click(events,"strip-toggle");
+    assert.equal(p.sel,null);
+  }
+});
+
+test("busy fixture shows the dependency in Graph and withholds Give in List until done", () => {
+  const p = panel("idle","idle");
+  p.snap = JSON.parse(readFileSync(new URL("../dev/fixtures/busy.json", import.meta.url)));
+  assert.ok(graphDraw(()=>p.taskGraphView(theme,false)).some(([m,v])=>m==="id" && v==="link-2-3"));
+  const canGive = () => drawn(()=>p.taskListView(theme)).some(([m,v])=>m==="id" && v==="tg-3");
+  assert.equal(canGive(),false);
+  p.snap.tasks.find(k=>k.id===2).state="done";
+  assert.equal(canGive(),true);
+});
+
+test("follow upstream and downstream through a chain, clear focus or change ensemble", () => {
+  const p = panel("idle","idle");
+  Object.assign(p,{full:true,tab:"tasks",focusMode:false,handle:{focus(){},is_focused:()=>true},
+    composer:{value:()=>"",set_value(){}},replyFields:new Map(),peeks:new Map(),openNotices:new Set()});
+  p.snap.needs_you = [];
+  p.snap.tasks = [1,2,3,4].map(id=>({id,title:"Step "+id,state:"open",dependencies:id>1?[id-1]:[]}));
+  const draw = narrow => graphDraw(()=>p.tabBody(theme,narrow));
+  click(draw(false),"node-2");
+  assert.deepEqual(p.sel,{kind:"task",key:2});
+  const selected = draw(true);
+  assert.ok(selected.some(([m,v])=>m==="id" && v==="node-4"));
+  assert.ok(selected.some(([m])=>m==="border_t"));
+  click(selected,"Downstream-3");
+  assert.equal(p.sel.key,3);
+  click(draw(false),"Prerequisites-2");
+  assert.equal(p.sel.key,2);
+  click(draw(false),"close-task");
+  assert.equal(p.sel,null);
+  click(draw(false),"node-2");
+  p.onKey({key:"escape"},cx);
+  assert.equal(p.sel,null);
+  click(draw(false),"node-2");
+  p.apply({...p.snap,ensemble:{id:"other"},posts:[]});
+  assert.equal(p.sel,null);
+});
+
+test("Give work opens the live Stage task field when all open tasks are waiting", () => {
+  const p = panel("idle","idle");
+  Object.assign(p,{full:true,tab:"tasks",focusMode:false,hist:{at:1},composer:{value:()=>""},taskIn:{focus(){}}});
+  p.snap.tasks = [{id:1,state:"claimed"}, {id:2,state:"open",dependencies:[1]}];
+  p.doNeed({type:"idle",player:"docs"},cx);
+  assert.equal(p.commands,undefined);
+  assert.equal(p.tab,"stage");
+  assert.equal(p.hist,null);
+  assert.equal(p.cardMore,true);
+  assert.equal(p.assignFor,"docs");
 });
 
 test("the start form keeps a typed folder and refuses a stale conductor selection", () => {

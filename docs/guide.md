@@ -226,9 +226,13 @@ Start with **Needs you** to find blocked players, questions and lease
 conflicts. Select a player to address a cue to them, or type `@name`
 followed by a message. Press `?` for keyboard shortcuts.
 
-Choose **Full screen** to open **Stage** (`1`), **Cues** (`2`) or **Tasks**
-(`3`). On Stage, select a player and choose **More** to see their terminal
-preview, file leases and **Show diff** action.
+Choose **Full screen** to open three tabs, with **Needs you** above them all:
+
+- **Tasks** (`1`): how the work is going. **Graph** shows what waits for what,
+  and **List** is where you add, give, drop or reopen a task.
+- **Stage** (`2`): who is doing what. Select a player and choose **More** to
+  see their terminal preview, file leases and **Show diff** action.
+- **Cues** (`3`): what was said.
 
 By default, the panel follows the machine hosting your current space.
 Pick a specific machine in **Settings → Hub** to keep watching it when

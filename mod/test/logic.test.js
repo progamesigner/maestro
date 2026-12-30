@@ -395,8 +395,8 @@ test("a blocked player needs you, in the status's own words", () => {
 });
 
 test("the full view has three tabs on keys 1 to 3", () => {
-  assert.deepEqual(L.TABS.map((k) => L.tabLabel(k)), ["Stage", "Cues", "Tasks"]);
-  assert.equal(L.tabForKey("3"), "tasks");
+  assert.deepEqual(L.TABS.map((k) => L.tabLabel(k)), ["Tasks", "Stage", "Cues"]);
+  assert.deepEqual(["1", "2", "3"].map(L.tabForKey), L.TABS);
   assert.equal(L.tabForKey("4"), null);
 });
 
@@ -1110,4 +1110,46 @@ test("the replay lists the cues of the 30 minutes its arrows count, newest first
   const posts = [1, 15, 16, 45, 46].map((m, i) => ({ seq: i + 1, from: "pm", to: ["qa"], at: at(m) }));
   assert.deepEqual(L.historyWindow(posts, now).map((p) => p.seq), [4, 3, 2]);
   assert.equal(L.stageEdges({ needs_you: [], posts: L.postsUpTo(posts, now) }, { now })[0].count, 3);
+});
+
+test("Graph separates parents and missing references from dependency paths", () => {
+  const tasks = [{id:1}, {id:2}, {id:3,parent:1,dependencies:[2,2,99]}, {id:4,dependencies:[3]}];
+  const {focus,lit,edges} = L.taskGraph(tasks,3,900,500);
+  assert.equal(focus.parent.task.id,1);
+  assert.deepEqual(focus.missing,[99]);
+  assert.deepEqual(focus.before.map(n=>n.task.id),[2]);
+  assert.deepEqual(focus.after.map(n=>n.task.id),[4]);
+  assert.deepEqual([...lit].map(n=>n.task.id).sort(),[2,3,4]);
+  assert.equal(edges.length,2);
+  assert.ok(edges.every(e=>e.active && e.from.x < e.to.x));
+  assert.equal(L.taskGraph(tasks,99).focus,undefined);
+});
+
+test("Graph keeps cycles, self links and long chains finite and separated", () => {
+  const tasks = [{id:1,dependencies:[2,1]}, {id:2,dependencies:[1,3]}, {id:3},
+    {id:4,dependencies:[1]}, {id:5,dependencies:[4,2]}, {id:6}];
+  for (const width of [320,1440]) {
+    const {nodes,edges,w,h,lit} = L.taskGraph(tasks,1,width,400);
+    assert.equal(nodes.length,6);
+    assert.equal(edges.length,7);
+    assert.equal(lit.size,5);
+    for (const a of nodes) {
+      assert.ok(a.x >= 76 && a.x <= w-76 && a.y >= 38 && a.y <= h-94);
+      for (const b of nodes) if (a !== b) {
+        assert.ok(Math.abs(a.x-b.x) >= 152 || Math.abs(a.y-b.y) >= 136);
+      }
+    }
+    for (const e of edges) assert.ok(e.points.flat().every(Number.isFinite));
+  }
+  const chain = Array.from({length:10000},(_,id)=>({id,dependencies:id?[id-1]:[]}));
+  assert.equal(L.taskGraph(chain,5000).lit.size,chain.length);
+});
+
+test("Needs you and Focus offer only open tasks with all prerequisites done", () => {
+  const idle = {type:"idle",player:"qa"};
+  const tasks = [{id:1,state:"claimed"}, {id:2,state:"open",dependencies:[1]}, {id:3,state:"open",parent:1}];
+  assert.equal(L.needAction(idle,[],tasks).task.id,3);
+  assert.deepEqual(L.focusDetails(idle,tasks,[]).open,[tasks[2]]);
+  tasks[0].state = "done";
+  assert.equal(L.nextOpenTask(tasks).id,2);
 });

@@ -86,6 +86,10 @@ terminal in herdr and type there yourself.
   `baton cue --option "Use a flag" --option "Wait" --recommend 1 -- @you Ship?`.
   Press the option's number in the panel, or run `baton answer 10 1` to pick
   option 1 of post #10.
+- A task can wait for others: `baton task add "Test the cart" --after 1` keeps
+  the new task unassigned until #1 is done. The panel's Tasks tab draws the
+  order as a graph. See [Planning tasks](docs/guide.md#planning-tasks), and
+  update every `baton` first.
 - A claimed task with no activity for 30 minutes appears under Needs you, so
   you can ask its owner for an update or give the task to someone else.
 - To set a reminder aside in the panel, select it and press `s`, then `1`,

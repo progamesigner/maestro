@@ -75,9 +75,14 @@ export function needKey(n) {
 }
 
 // The one action that resolves a "needs you" item, and its key hint.
-// The open task an idle player would get next: the oldest one.
+function availableTasks(tasks = []) {
+  const done = new Set(tasks.filter(k => k.state === "done").map(k => k.id));
+  return tasks.filter(k => k.state === "open" && !k.dependencies?.some(id => !done.has(id)))
+    .sort((a,b) => a.id - b.id);
+}
+
 export function nextOpenTask(tasks) {
-  return (tasks ?? []).filter((t) => t.state === "open").sort((a, b) => a.id - b.id)[0] ?? null;
+  return availableTasks(tasks ?? [])[0] ?? null;
 }
 
 export function needAction(n, players, tasks = []) {
@@ -574,7 +579,7 @@ export function validateSnapshot(s) {
 
 // ---- full view ----
 
-export const TABS = ["stage", "cues", "tasks"];
+export const TABS = ["tasks", "stage", "cues"];
 
 export function tabLabel(key) {
   return key[0].toUpperCase() + key.slice(1);
@@ -665,6 +670,85 @@ export function screenLines(rows) {
   const lines = rows.map((row) => clean(row.cells.map((c) => c.text || " ").join("")).replace(/\n/g, " ").trimEnd());
   while (lines.length && !lines[lines.length - 1]) lines.pop();
   return lines.length ? lines : null;
+}
+
+// Work back from the sinks so prerequisites sit just before their earliest consumer.
+export function taskGraph(tasks, selected, width = 744, height = 340) {
+  const nodes = tasks.map(task => ({task, before:[], after:[], missing:[]}));
+  const byId = new Map(nodes.map(n => [n.task.id,n]));
+  const edges = [];
+  for (const n of nodes) {
+    n.parent = byId.get(n.task.parent);
+    for (const id of new Set(n.task.dependencies)) {
+      const from = byId.get(id);
+      if (!from) { n.missing.push(id); continue; }
+      n.before.push(from);
+      from.after.push(n);
+      edges.push({from,to:n});
+    }
+  }
+  const pending = new Map(nodes.map(n => [n,n.after.length]));
+  const queue = nodes.filter(n => !n.after.length);
+  let last = 0;
+  for (const n of queue) {
+    n.depth = n.after.reduce((depth,k) => Math.max(depth,k.depth+1),0);
+    last = Math.max(last,n.depth);
+    for (const k of n.before) {
+      pending.set(k,pending.get(k)-1);
+      if (!pending.get(k)) queue.push(k);
+    }
+  }
+  // Cycles and their prerequisites never drain. Keep them together in the first column.
+  if (queue.length && queue.length < nodes.length) last++;
+  const columns = Array.from({length:last+1}, () => []);
+  for (const n of nodes) {
+    n.col = n.depth != null && (n.before.length || n.after.length) ? last-n.depth : 0;
+    columns[n.col].push(n);
+  }
+  const focus = byId.get(selected);
+  const lit = new Set();
+  for (const dir of ["before","after"]) {
+    const seen = new Set(focus ? [focus] : []);
+    for (const n of seen) {
+      lit.add(n);
+      for (const k of n[dir]) seen.add(k);
+    }
+  }
+  const rows = columns.reduce((max,c) => Math.max(max,c.length),1);
+  const dx = Math.max(184,Math.min(300,(width-192)/Math.max(1,last)));
+  const dy = Math.max(168,Math.min(210,(height-172)/Math.max(1,rows-1)));
+  const w = Math.max(width,192+dx*last), h = Math.max(height,172+dy*(rows-1));
+  for (const [i,col] of columns.entries()) {
+    col.sort((a,b) => (a.before[0]?.row ?? (a.after.length ? 0 : Infinity)) -
+      (b.before[0]?.row ?? (b.after.length ? 0 : Infinity)) || a.task.id-b.task.id);
+    col.forEach((n,j) => {
+      const mean = n.before.reduce((sum,k) => sum+(k.row ?? 0),0)/n.before.length;
+      n.row = i && col.length === 1 && n.before.length ? mean : j;
+      n.x = (w-last*dx)/2+i*dx;
+      n.y = (h-(rows-1)*dy)/2-26+n.row*dy;
+    });
+  }
+  for (const e of edges) {
+    const a = e.from, b = e.to;
+    e.active = lit.has(a) && lit.has(b);
+    const start = [a.x+40,a.y], end = [b.x-42,b.y];
+    const mid = (a.x+b.x)/2;
+    if (a === b) {
+      e.points = [start,[a.x+94,a.y-60],[a.x+8,a.y-68],[a.x+8,a.y-41]];
+    } else if (a.col === b.col) {
+      const side = a.y < b.y ? 1 : -1, x = a.x+side*86;
+      e.points = [[a.x+side*40,a.y],[x,a.y],[x,b.y],[b.x+side*42,b.y]];
+    } else if (b.col > a.col+1) {
+      // Cross intervening columns above the top row.
+      const left = a.x+dx/2, right = b.x-dx/2;
+      e.points = [start,[left,a.y],[left,12],[right,12],[right,b.y],end];
+    } else if (a.y !== b.y) {
+      e.points = [start,[mid,a.y],[mid,b.y],end];
+    } else {
+      e.points = [start,[mid,a.y-14],[mid,b.y-14],end];
+    }
+  }
+  return {nodes,edges,focus,lit,w,h};
 }
 
 // The Tasks tab's columns. A claimed task whose owner exited or left says so, since nobody works on it.
@@ -966,7 +1050,7 @@ export function focusDetails(n, tasks, posts) {
   return {
     name, headline: n.type === "stalled" ? needText(n, Date.now(), tasks) : name + " " + phrase[n.type],
     task: tasks.find(k => n.type === "stalled" ? k.id === n.task : k.owner === name && k.state === "claimed"),
-    open: tasks.filter(k => k.state === "open").sort((a,b) => a.id - b.id).slice(0,2),
+    open: availableTasks(tasks).slice(0,2),
     last: posts.findLast(p => p.from === name || p.to?.includes(name)),
     post: n.type === "post" ? posts.find(p => p.seq === n.seq) : null,
   };
