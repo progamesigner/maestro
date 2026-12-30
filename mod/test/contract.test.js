@@ -93,6 +93,9 @@ test("fake-baton's --json outputs follow docs/snapshot.schema.json", { skip: !py
     spawnSync("python3", [join(here, "..", "dev", "fake-baton"), "use", "busy"], { env: { ...process.env, FAKE_BATON_STATE: state } });
     const [a, b] = run("snapshot", "--json").players.filter((m) => m.terminal && m.status !== "gone").map((m) => m.name);
     for (const next of [
+      ["task","add","--accept","Retry works","--","Test checkout"],
+      () => ["review","require","--",String(run("snapshot","--json").tasks.at(-1).id),"qa"],
+      ["task","route","--","3","engineer"], ["task","route","3","--clear"],
       ["cue", "--", `@${a} hello`], ["tutti", "--", "standup"], ["say", b, "@you a question"],
       ["task", "add", "--", "open one"], ["task", "add", "--to", a, "--", "given one"], () => ["task", "give", String(run("snapshot", "--json").tasks.find((t) => t.state === "open").id), "--", b],
       ["task", "give", "--", "1", "design"],
@@ -102,6 +105,18 @@ test("fake-baton's --json outputs follow docs/snapshot.schema.json", { skip: !py
       const r = spawnSync("python3", [join(here, "..", "dev", "fake-baton"), ...action], { env: { ...process.env, FAKE_BATON_STATE: state }, encoding: "utf8" });
       assert.equal(r.status, 0, `fake-baton ${action.join(" ")}: ${r.stderr}`);
       assert.deepEqual(check("#", run("snapshot", "--json")), [], `snapshot after ${action.join(" ")}`);
+      if (action.includes("--accept") || action[0] === "review") {
+        const task = run("snapshot","--json").tasks.at(-1);
+        assert.equal(task.title,"Test checkout");
+        assert.deepEqual(task.acceptance,["Retry works"]);
+        assert.equal(task.state,"open");
+        if (action[0] === "review") assert.deepEqual([task.reviewer,task.review_state],["qa","required"]);
+      }
+      if (action[1] === "route") {
+        const task = run("snapshot","--json").tasks.find(k => k.id === 3);
+        assert.equal(task.state,"open");
+        assert.equal(task.auto_to || "",action.at(-1) === "--clear" ? "" : "engineer");
+      }
       if (action[1] === "give") {
         const snap = run("snapshot", "--json");
         assert.equal(snap.posts.at(-1).notice, true);

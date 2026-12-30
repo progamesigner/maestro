@@ -113,6 +113,7 @@ export default class MaestroPanel extends View {
     this.nameIn = this.input("", (cx) => this.addPlayer(cx));
     this.taskIn = this.input("Task title", (cx) => this.assignTask(cx));
     this.newTaskIn = this.input("New task title, Enter to add", (cx) => this.addTask(cx));
+    this.acceptIn = this.input("Acceptance criterion (optional)", (cx) => this.addTask(cx));
     this.giveFor = null; // {task, where} owns the single open handoff surface
     this.motion = L.motionOf(localStorage.getItem("maestro.motion"));
     this.flights = []; // cue dots in the air: {id, from, to, phase}
@@ -844,7 +845,12 @@ export default class MaestroPanel extends View {
   addTask(cx) {
     const title = this.newTaskIn.value().trim();
     if (!title) return;
-    this.act([L.taskAddArgs(this.shownEnsemble, "", title)], cx, () => this.newTaskIn.set_value(""));
+    const acceptance = this.acceptIn.value().trim();
+    this.act([L.taskAddArgs(this.shownEnsemble, "", title, acceptance)], cx, () => {
+      if (this.newTaskIn.value().trim() !== title || this.acceptIn.value().trim() !== acceptance) return;
+      this.newTaskIn.set_value("");
+      this.acceptIn.set_value("");
+    });
   }
 
   saveSettings(cx) {
@@ -907,7 +913,7 @@ export default class MaestroPanel extends View {
     if (!this.handle.is_focused()) {
       if (e.key === "escape") {
         if (this.focusMode) this.focusAction("cancel", cx);
-        for (const s of [this.focusIn, this.replyIn, this.composer, this.titleIn, this.goalIn, this.roleIn, this.nameIn, this.taskIn, this.newTaskIn, this.batonIn]) s?.blur();
+        for (const s of [this.focusIn, this.replyIn, this.composer, this.titleIn, this.goalIn, this.roleIn, this.nameIn, this.taskIn, this.newTaskIn, this.acceptIn, this.batonIn]) s?.blur();
         this.handle.focus();
         cx.stop_propagation();
         cx.notify();
@@ -1606,7 +1612,7 @@ export default class MaestroPanel extends View {
       if (f.edit !== key) this.focusIn.set_value(key === "r" ? `@${name} ` : "");
       f.edit = key;
       this.focusIn.focus();
-    } else if ((error && key === "x") || ((error || f.n.type === "stalled") && key === "g" && task)) {
+    } else if ((error && key === "x") || ((error || f.n.type === "stalled") && key === "g" && task && !L.reviewLocked(task))) {
       f.edit = f.edit === key ? null : key;
     } else if (key === "remove" && error && f.edit === "x") {
       this.act([this.ensembleArgs(["remove"], ["--", name])], cx);
@@ -1672,8 +1678,8 @@ export default class MaestroPanel extends View {
     else {
       if (n.type === "stalled") {
         button("enter",`Ask ${name}  ⏎`,true);
-        button("g","Give to…  g");
-        if (task && f.edit === "g") right.child(this.giveChoices(t,task));
+        if (!L.reviewLocked(task)) button("g","Give to…  g");
+        if (task && !L.reviewLocked(task) && f.edit === "g") right.child(this.giveChoices(t,task));
       } else if (n.type === "idle") {
         open.forEach((k,j) => button(j ? "second" : "enter",`Give #${k.id}${j ? "" : "  ⏎"}`,!j));
         button("t","New task  t",!open.length);
@@ -1687,8 +1693,8 @@ export default class MaestroPanel extends View {
       }
       if (f.edit === "r" || f.edit === "t") right.child(this.field(t,this.focusIn,true)).child(label("Enter to send"));
       if (n.type === "error") {
-        if (task) button("g",`Give #${task.id} to another  g`);
-        if (task && f.edit === "g") right.child(this.giveChoices(t,task));
+        if (task && !L.reviewLocked(task)) button("g",`Give #${task.id} to another  g`);
+        if (task && !L.reviewLocked(task) && f.edit === "g") right.child(this.giveChoices(t,task));
         button("x","Remove  x");
         if (f.edit === "x" && m) {
           right.child(div().child(L.removeNote(m)));
@@ -1804,7 +1810,8 @@ export default class MaestroPanel extends View {
     menu.child(this.menuItem(t,`need-message-${key}`,"@",`Message ${name}`,"r",cx => {
       this.needMenu = null; this.snoozeMenu = null; this.compose(name,cx);
     }));
-    if (n.type === "stalled") menu.child(this.menuItem(t,`card-give-${n.task}`,"→","Give to…","",cx => {
+    const stalled = n.type === "stalled" && this.snap.tasks.find(k => k.id === n.task);
+    if (stalled && !L.reviewLocked(stalled)) menu.child(this.menuItem(t,`card-give-${n.task}`,"→","Give to…","",cx => {
       this.needMenu = null; this.snoozeMenu = null; this.giveFor = {task:n.task,where:"need:"+key};
     }));
     return menu;
@@ -2043,11 +2050,17 @@ export default class MaestroPanel extends View {
     const status = n => {
       const k = n.task, owner = this.player(k.owner);
       if (k.state === "done") return "Done";
-      if (k.state === "open") return n.missing.length || n.before.some(b => b.task.state !== "done") ? "Waiting" : "Open";
+      if (k.state === "open") {
+        if (n.missing.length || n.before.some(b => b.task.state !== "done")) return "Waiting";
+        return k.auto_to ? "Queued" : "Open";
+      }
+      if (k.review_state === "pending") return "In review";
+      if (k.review_state === "escalated") return "Escalated";
       if (k.owner && k.owner !== "you" && !owner) return "Owner left";
       if (owner?.status === "gone") return "Owner exited";
       if (owner?.status === "blocked") return "Needs you";
-      return stalled.has(k.id) ? "Stalled" : "In progress";
+      if (stalled.has(k.id)) return k.resume_attempted ? "Stalled · needs you" : "Stalled";
+      return "In progress";
     };
     for (const n of nodes) {
       const k = n.task, owner = this.player(k.owner), on = n === focus;
@@ -2056,9 +2069,9 @@ export default class MaestroPanel extends View {
       const face = owner ? this.avatar(t,owner,25,false,this.motion !== "full")
         : div().size(60).rounded(30).border(2).border_dashed().border_color(color).bg(t.raised)
           .flex().items_center().justify_center().text_size(16).font_semibold().child("#"+k.id);
-      const label = `#${k.id} ${k.title}`;
+      const label = `#${k.id} ${k.title}`, state = status(n);
       layers.push(v_flex().id("node-"+k.id).absolute().left(n.x-76).top(n.y-38).w(152).items_center()
-        .cursor_pointer().role("button").accessibility_label(label).tooltip(label+" · "+status(n))
+        .cursor_pointer().role("button").accessibility_label(label).tooltip(label+" · "+state)
         .opacity(!focus || lit.has(n) ? 1 : .56).when(this.motion !== "off",el => el.transition("opacity",180))
         .on_click((_e,cx) => pick(n,cx))
         .child(div().size(76).rounded(38).flex().items_center().justify_center()
@@ -2067,7 +2080,7 @@ export default class MaestroPanel extends View {
         .child(div().w_full().text_center().font_semibold().text_size(13).line_height("17px")
           .max_h(34).overflow_hidden().child(k.title))
         .child(div().max_w_full().truncate().mt(4).text_size(12).text_color(L.readable(color,ink,t.foreground))
-          .child(`#${k.id} · ${k.owner || status(n)}`)));
+          .child(`#${k.id} · ${L.reviewLocked(k) ? state : k.owner || state}`)));
     }
     const canvas = div().id("task-graph").flex_1().min_w(0).min_h(0).overflow_scrollbar()
       .on_size_change((px,cx) => {
@@ -2081,6 +2094,9 @@ export default class MaestroPanel extends View {
     const body = (wide ? h_flex() : v_flex()).flex_1().min_h(0).min_w(0).mt(12).child(canvas);
     if (!focus) return body;
     const k = focus.task;
+    const target = this.player(k.auto_to);
+    const canRoute = k.state === "open" && k.acceptance?.some(line => line.trim()) &&
+      (this.snap.me === "you" || (this.snap.me && this.snap.me === this.snap.ensemble.conductor));
     const section = title => div().mt(6).font_semibold().text_size(12).text_color(t.muted).child(title);
     const links = (title,items,missing = []) => v_flex().flex_none().gap(6).child(section(title))
       .children(items.map(n => div().id(title+"-"+n.task.id).rounded(7).p(9)
@@ -2100,11 +2116,52 @@ export default class MaestroPanel extends View {
       .when(!!this.player(k.owner),el => el.child(this.btn(t,"owner-"+k.id,L.middle(k.owner,22)+" on Stage ›",cx => {
         this.showPlayer(k.owner,cx); this.handle.focus(); cx.notify();
       },{h:32,always:true})))
-      .when(!!k.note,el => el.child(div().child(k.note)))
+      .when(!!k.resume_attempted,el => el.child(div().text_color(t.muted).child("Resume attempted")))
+      .when(!!k.auto_to,el => el.child(div().font_semibold().child("Queued for "+k.auto_to))
+        .when(!target || !["idle","done"].includes(target.status) || target.undelivered > 0 || !!target.task,
+          row => row.child(div().text_color(t.muted).child("Paused until the agent is free"))))
+      .when(!!canRoute,el => el.child(h_flex().gap(6)
+        .child(this.taskPicker(t,k,"route"))
+        .when(!k.auto_to,row => row.child(this.taskPicker(t,k,"review")))))
+      .when(!!k.review_state,el => el.child(section("Review · "+k.review_state+" · "+k.reviewer))
+        .when(k.review_state === "escalated",row => row.child(div().child("Only you can approve or request another revision."))
+          .child(div().child(`baton review approve ${k.id} --note TEXT`))
+          .child(div().child(`baton review retry ${k.id} --note TEXT`)))
+        .when(!!k.rejections,row => row.child(div().child((k.review_state === "escalated" ? "Needs you · " : "") +
+          (k.rejections === 1 ? "1 rejection" : k.rejections+" rejections")))))
+      .when(!!k.evidence,el => el.child(section("Evidence")).child(div().child(k.evidence)))
+      .when(!!k.review_note,el => el.child(section(k.review_by ? "Review note · "+k.review_by : "Review note")).child(div().child(k.review_note)))
+      .when(!!k.note && k.note !== k.evidence,el => el.child(div().child(k.note)))
       .when(!!k.acceptance?.length,el => el.child(section("Acceptance criteria"))
         .children(k.acceptance.map(line => div().child("•  "+line))))
       .when(!!k.parent,el => el.child(focus.parent ? links("Parent",[focus.parent]) : links("Parent",[],[k.parent])))
       .child(links("Prerequisites",focus.before,focus.missing)).child(links("Downstream",focus.after)));
+  }
+
+  taskPicker(t,k,where) {
+    const review = where === "review";
+    const candidates = L.giveCandidates(this.snap.players,k.reviewer)
+      .filter(m => m.name !== "you" && (review || (m.agent?.trim() && m.terminal && m.name !== k.auto_to)));
+    if (!candidates.length && !k.auto_to) return div();
+    const id = where+"-"+k.id;
+    const owns = () => this.giveFor?.task === k.id && this.giveFor.where === where;
+    const label = review ? (k.reviewer ? "Change reviewer…" : "Require review…") : "Auto-assign…";
+    const trigger = this.btn(t,id,label,() => {},{always:true,h:30});
+    const run = args => cx => {
+      this.giveFor = null;
+      this.act([args],cx);
+    };
+    return this.menuPopover("popover-"+id,trigger,owns(),() =>
+      this.menuSurface(t,id+"-menu").w(260).max_h(260).overflow_y_scrollbar()
+        .child(div().px(8).py(6).text_size(12).child(review ? `Require review of #${k.id} by` : `Auto-assign #${k.id} when ready`))
+        .child(this.menuDivider(t))
+        .children(candidates.map(m => this.menuItem(t,id+"-"+m.name,"○",m.name,"",
+          run(this.ensembleArgs(review ? ["review","require"] : ["task","route"],["--",String(k.id),m.name])))))
+        .when(!review && !!k.auto_to,el => el.child(this.menuItem(t,"clear-route-"+k.id,"×","Cancel auto-assignment","",
+          run(this.ensembleArgs(["task","route"],[String(k.id),"--clear"])),true))),open => {
+        if (open) this.giveFor = {task:k.id,where};
+        else if (owns()) this.giveFor = null;
+      });
   }
 
   // One list: work in progress first, then open, then done. Each row: owner, title, progress, one action.
@@ -2124,7 +2181,7 @@ export default class MaestroPanel extends View {
       const pct = Number(m?.progress);
       const color = m?.status === "blocked" ? t.attention : t.working;
       const busy = k.state === "claimed" && Number.isFinite(pct);
-      const who = k.owner ? (k.owner === "you" ? "you" : k.owner) : "nobody yet";
+      const who = k.owner ? (k.owner === "you" ? "you" : k.owner) : k.auto_to ? "Queued for "+k.auto_to : "nobody yet";
       const alert = (text) => div().min_w(0).truncate().text_color(L.readable(t.attention, bg, t.foreground)).child(text);
       return h_flex().id(`task-${k.id}`).flex_none().px(16).py(12).gap(14).items_center().rounded(12)
         .bg(bg).border(1).border_color(stalled || stale ? t.attention : giving ? t.accent : t.border)
@@ -2152,7 +2209,8 @@ export default class MaestroPanel extends View {
         .children(rows.map(row))
         .child(h_flex().flex_none().h(44).px(12).gap(8).items_center().rounded(12).border(1).border_dashed().border_color(t.border)
           .child(div().text_color(t.dim).child("+"))
-          .child(div().flex_1().child(Input.new(this.newTaskIn).w_full().text_size(13).text_color(t.foreground)))));
+          .children([this.newTaskIn,this.acceptIn].map(state =>
+            div().flex_1().min_w(0).child(Input.new(state).w_full().text_size(13).text_color(t.foreground))))));
   }
 
   composerView(t) {
@@ -2466,10 +2524,11 @@ export default class MaestroPanel extends View {
   }
 
   giveChoices(t,k) {
+    if (L.reviewLocked(k)) return div().child("Awaiting review");
     return this.menuSurface(t,`give-menu-${k.id}`).max_h(260).overflow_y_scrollbar()
       .child(div().px(8).py(6).text_size(11).font_semibold().text_color(t.muted).child(L.giveLabel(k.id)))
       .child(this.menuDivider(t))
-      .children(L.giveCandidates(this.snap.players,k.owner).map(m =>
+      .children(L.giveCandidates(this.snap.players,k.owner).filter(m => m.name !== k.reviewer).map(m =>
         this.menuItem(t,`tgo-${k.id}-${m.name}`,"○",m.name,"",cx => {
           this.giveFor = null; this.act([L.taskArgs(this.shownEnsemble,"give",k.id,m.name)],cx);
         })));

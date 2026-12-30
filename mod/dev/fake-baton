@@ -26,7 +26,7 @@ LOG = os.path.join(STATE, "log")
 FAIL = os.path.join(STATE, "fail")
 VALUE_FLAGS = {"--for", "--ensemble", "--posts", "--changed", "--timeout", "--title", "--goal", "--agent", "--role", "--mode",
                "--terminal", "--to", "--ttl", "--name", "--cwd", "--on", "--model", "--since", "--note",
-               "--lines", "--conductor", "--conduct-terminal", "--space"}
+               "--accept", "--lines", "--conductor", "--conduct-terminal", "--space"}
 STAMP = re.compile(r'"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)"')
 
 
@@ -314,6 +314,24 @@ def main(argv):
             print("Stopped courier t99.\nWorktrees players used; remove each once its work is merged or saved:")
             print("  git worktree remove .worktrees/engineer")
         print("Left running: pm (t2), engineer (t3). Stop them yourself once their work is saved.")
+    elif (cmd, pos[0] if pos else "") in (("task", "route"), ("review", "require")):
+        t = next((t for t in s["tasks"] if t["id"] == int(pos[1])), None)
+        if not t or t["state"] != "open" or not t.get("acceptance") or s["me"] not in ("you", s["ensemble"]["conductor"]):
+            sys.exit("baton: expected an open task with acceptance criteria")
+        if cmd == "review":
+            m = player(s, pos[2])
+            if m["status"] == "starting" or m["name"] == t.get("auto_to"):
+                sys.exit("baton: ineligible reviewer")
+            t["reviewer"] = m["name"]
+            t.setdefault("review_state", "required")
+        elif "clear" in flags:
+            t.pop("auto_to", None)
+        else:
+            m = player(s, pos[2])
+            if not m["agent"] or not m["terminal"] or m["status"] == "starting" or m["name"] == t.get("reviewer"):
+                sys.exit("baton: ineligible agent")
+            t["auto_to"] = m["name"]
+        t["updated"] = iso(now())
     elif cmd == "task" and pos and pos[0] == "give" and os.path.exists(FAIL) and open(FAIL).read().strip() == "no-give":
         print('baton: usage: baton task add "title" [--to NAME] | claim N | done N [--note TEXT] | drop N | list [--json]', file=sys.stderr)
         return 2
@@ -327,6 +345,7 @@ def main(argv):
         for m in s["players"]:
             if m.get("task") == tid:
                 m["task"] = 0
+        t.pop("auto_to", None)
         t.update(owner=name, state="claimed", updated=iso(now()), quiet_ms=int(time.time()*1000))
         drop_needs(s, lambda n: n.get("task") != tid)
         player(s, name)["task"] = tid
@@ -362,6 +381,8 @@ def main(argv):
         owner = flags.get("to", "")
         s["tasks"].append({"id": tid, "title": " ".join(pos[1:]), "owner": owner, "state": "claimed" if owner else "open",
                            "note": "", "created": iso(now()), "updated": iso(now())})
+        if "accept" in flags:
+            s["tasks"][-1]["acceptance"] = [flags["accept"]]
         if owner:
             player(s, owner)["task"] = tid
             drop_needs(s, lambda n: not (n["type"] == "idle" and n["player"] == owner))

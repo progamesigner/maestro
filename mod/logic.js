@@ -75,14 +75,15 @@ export function needKey(n) {
 }
 
 // The one action that resolves a "needs you" item, and its key hint.
-function availableTasks(tasks = []) {
+function availableTasks(tasks = [], player) {
   const done = new Set(tasks.filter(k => k.state === "done").map(k => k.id));
-  return tasks.filter(k => k.state === "open" && !k.dependencies?.some(id => !done.has(id)))
+  return tasks.filter(k => k.state === "open" && !k.auto_to && (!player || k.reviewer !== player) &&
+    !k.dependencies?.some(id => !done.has(id)))
     .sort((a,b) => a.id - b.id);
 }
 
-export function nextOpenTask(tasks) {
-  return availableTasks(tasks ?? [])[0] ?? null;
+export function nextOpenTask(tasks, player) {
+  return availableTasks(tasks ?? [], player)[0] ?? null;
 }
 
 export function needAction(n, players, tasks = []) {
@@ -95,7 +96,7 @@ export function needAction(n, players, tasks = []) {
     case "post":
       return { act: "reply", hint: "r", label: "Reply" };
     case "idle": {
-      const t = nextOpenTask(tasks);
+      const t = nextOpenTask(tasks,n.player);
       return t ? { act: "give", task: t, hint: "⏎", label: `Give #${t.id}` } : { act: "assign", hint: "⏎", label: "Give work" };
     }
     default:
@@ -150,7 +151,7 @@ export function needText(n, now = Date.now(), tasks = []) {
       return `${n.from}: ${stripMentions(n.text)}`;
     case "idle":
     {
-      const t = nextOpenTask(tasks);
+      const t = nextOpenTask(tasks,n.player);
       const t0 = needSince(n);
       return `${n.player} is resting${t0 !== null ? ` for ${ago(t0, now)}` : ""}, ${t ? `#${t.id} ${t.title} is open` : "nothing queued"}`;
     }
@@ -304,7 +305,7 @@ export function clean(text) {
 
 // Every string in a snapshot comes from people and agents; clean them all once, on arrival.
 // Only post text and the goal may span lines; every other field is drawn on one.
-const MULTILINE = new Set(["text", "goal"]);
+const MULTILINE = new Set(["text", "goal", "evidence", "review_note"]);
 export function cleanSnapshot(v, key = "") {
   if (typeof v === "string") return MULTILINE.has(key) ? clean(v) : clean(v).replace(/\s*[\n\t]\s*/g, " ");
   if (Array.isArray(v)) return v.map((x) => cleanSnapshot(x, key));
@@ -469,8 +470,10 @@ export async function runFirst(paths, run) {
 export function cueArgs(ensemble, text) {
   return withEnsemble(["cue"], ensemble, ["--", text]);
 }
-export function taskAddArgs(ensemble, to, title) {
-  return withEnsemble(["task", "add"], ensemble, [...(to ? ["--to", to] : []), "--", title]);
+export function taskAddArgs(ensemble, to, title, acceptance = "") {
+  const flags = to ? ["--to", to] : [];
+  if (acceptance) flags.push("--accept", acceptance);
+  return withEnsemble(["task", "add"], ensemble, [...flags, "--", title]);
 }
 // give N NAME, drop N, reopen N.
 export function taskArgs(ensemble, verb, n, ...rest) {
@@ -770,7 +773,12 @@ export function taskColumns(tasks, players, needs = []) {
   return cols;
 }
 
+export function reviewLocked(task) {
+  return task?.review_state === "pending" || task?.review_state === "escalated";
+}
+
 export function taskActions(task) {
+  if (task.auto_to || reviewLocked(task)) return [];
   if (task.state === "open") return ["give"];
   if (task.state === "claimed") return ["give", "drop"];
   return task.state === "done" ? ["reopen"] : [];
@@ -1050,7 +1058,7 @@ export function focusDetails(n, tasks, posts) {
   return {
     name, headline: n.type === "stalled" ? needText(n, Date.now(), tasks) : name + " " + phrase[n.type],
     task: tasks.find(k => n.type === "stalled" ? k.id === n.task : k.owner === name && k.state === "claimed"),
-    open: availableTasks(tasks).slice(0,2),
+    open: availableTasks(tasks,name).slice(0,2),
     last: posts.findLast(p => p.from === name || p.to?.includes(name)),
     post: n.type === "post" ? posts.find(p => p.seq === n.seq) : null,
   };

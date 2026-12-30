@@ -1153,3 +1153,21 @@ test("Needs you and Focus offer only open tasks with all prerequisites done", ()
   tasks[0].state = "done";
   assert.equal(L.nextOpenTask(tasks).id,2);
 });
+
+test("idle cards and Focus skip work queued for automatic assignment", () => {
+  const queued = {id:1,state:"open",auto_to:"qa"};
+  const ready = {id:2,state:"open"};
+  const n = {type:"idle",player:"docs"};
+  assert.equal(L.needAction(n,[],[queued,ready]).task,ready);
+  assert.deepEqual(L.focusDetails(n,[queued,ready],[]).open,[ready]);
+});
+
+test("Give and Drop respect queued tasks, reviewers and pending decisions", () => {
+  const k = {id:1,state:"open",reviewer:"qa"};
+  assert.equal(L.needAction({type:"idle",player:"qa"},[],[k]).act,"assign");
+  assert.deepEqual(L.taskActions({...k,auto_to:"docs"}),[]);
+  for (const review_state of ["pending","escalated"]) {
+    assert.deepEqual(L.taskActions({...k,state:"claimed",review_state}),[]);
+  }
+  assert.deepEqual(L.taskActions({...k,state:"claimed",review_state:"revision"}),["give","drop"]);
+});

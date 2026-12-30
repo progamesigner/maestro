@@ -907,3 +907,159 @@ test("empty Graph cues the current conductor and keeps addressed drafts", () => 
     assert.equal(p.commands,undefined);
   }
 });
+
+test("Graph queues a waiting task only on explicit choice and can cancel it", () => {
+  const p = panel("idle","working");
+  p.snap = JSON.parse(readFileSync(new URL("../dev/fixtures/busy.json", import.meta.url)));
+  p.handle = {focus(){}};
+  const k = p.snap.tasks.find(k => k.id === 3);
+  Object.assign(k,{reviewer:"qa",review_state:"required"});
+  const draw = () => graphDraw(()=>p.taskGraphView(theme,true));
+  click(draw(),"node-3");
+  nativeChange(draw(),"popover-route-3",true);
+  const menu = draw();
+  assert.ok(!menu.some(([m,v])=>m==="id" && v==="route-3-qa"));
+  assert.equal(p.commands,undefined);
+  click(menu,"route-3-engineer");
+  assert.deepEqual(p.commands,[["task","route","--ensemble",p.snap.ensemble.id,"--","3","engineer"]]);
+  k.auto_to = "engineer";
+  p.snap.me = "qa";
+  const hasRoute = () => draw().some(([m,v])=>m==="popover" && v==="popover-route-3");
+  assert.ok(draw().some(([m,v])=>m==="child" && v==="Queued for engineer"));
+  assert.ok(draw().some(([m,v])=>m==="child" && v==="Paused until the agent is free"));
+  assert.equal(hasRoute(),false);
+  p.snap.me = p.snap.ensemble.conductor;
+  nativeChange(draw(),"popover-route-3",true);
+  click(draw(),"clear-route-3");
+  assert.deepEqual(p.commands,[["task","route","--ensemble",p.snap.ensemble.id,"3","--clear"]]);
+  k.state = "claimed";
+  assert.equal(hasRoute(),false);
+  Object.assign(k,{state:"open",auto_to:"",acceptance:["  "]});
+  assert.equal(hasRoute(),false);
+  k.acceptance = [];
+  assert.equal(hasRoute(),false);
+});
+
+test("Graph keeps escalated review evidence visible after the question is answered", () => {
+  const p = panel("idle","working");
+  p.sel = {kind:"task",key:4};
+  p.snap.tasks = [{id:4,state:"claimed",owner:"docs",title:"Ship",reviewer:"qa",review_state:"escalated",
+    evidence:"Tests passed",review_note:"Retry failed",rejections:2}];
+  p.snap.needs_you = [];
+  const events = graphDraw(()=>p.taskGraphView(theme,false));
+  for (const text of ["Review · escalated · qa","Tests passed","Retry failed","Needs you · 2 rejections","baton review retry 4 --note TEXT"]) {
+    assert.ok(events.some(([m,v])=>m==="child" && v===text),text);
+  }
+  assert.equal(p.commands,undefined);
+});
+
+test("Inspector shows one resume attempt, a persistent stall and the latest reviewer decision", () => {
+  const p = panel("stalled","idle");
+  p.sel = {kind:"task",key:4};
+  const k = {id:4,state:"claimed",owner:"docs",title:"Ship",resume_attempted:true,reviewer:"qa",
+    review_state:"revision",review_by:"qa",review_note:"Retry",rejections:1};
+  p.snap.tasks = [k];
+  p.snap.needs_you = [{type:"stalled",task:4,player:"docs"}];
+  const texts = () => graphDraw(()=>p.taskGraphView(theme,false)).filter(([m])=>m==="child").map(([,v])=>v);
+  assert.ok(texts().includes("Resume attempted"));
+  assert.ok(texts().includes("Stalled · needs you · docs"));
+  assert.ok(!texts().includes("Needs you · 2 rejections"));
+  Object.assign(k,{state:"done",review_state:"approved",review_by:"you",review_note:"Checked",rejections:2});
+  p.snap.needs_you = [];
+  assert.ok(texts().includes("Review note · you"));
+  assert.ok(!texts().includes("Needs you · 2 rejections"));
+  assert.equal(p.commands,undefined);
+});
+
+test("List adds an open task with optional acceptance and keeps both drafts on failure", async () => {
+  const p = panel("idle","idle");
+  const input = value => ({value:()=>value,set_value:v=>{value=v;}});
+  p.newTaskIn = input("  --cart  ");
+  p.acceptIn = input("  ");
+  const commands = [];
+  let code = 0;
+  p.act = Panel.prototype.act;
+  p.baton = async args => { commands.push(args); return {code,stdout:"",stderr:"failed"}; };
+  p.refresh = async () => {};
+  let pending;
+  const submit = () => {
+    p.addTask({...cx,spawn:fn=>{pending=fn(cx);}});
+    return pending;
+  };
+  const drafts = () => [p.newTaskIn.value(),p.acceptIn.value()];
+  await submit();
+  assert.deepEqual(commands,[["task","add","--ensemble","abc","--","--cart"]]);
+  assert.deepEqual(drafts(),["",""]);
+  p.acceptIn.set_value("  Retry works  ");
+  await submit();
+  assert.equal(commands.length,1);
+  p.newTaskIn.set_value("  Ship  ");
+  code = 1;
+  await submit();
+  assert.deepEqual(commands[1],["task","add","--ensemble","abc","--accept","Retry works","--","Ship"]);
+  assert.deepEqual(drafts(),["  Ship  ","  Retry works  "]);
+  code = 0;
+  await submit();
+  assert.deepEqual(drafts(),["",""]);
+});
+
+test("Graph requires review only after choosing a reviewer on an unqueued open task", () => {
+  const p = panel("idle","idle");
+  p.snap.me = "you";
+  p.sel = {kind:"task",key:3};
+  const k = {id:3,title:"Cart",state:"open",acceptance:["Retry works"]};
+  p.snap.tasks = [k];
+  const draw = () => graphDraw(()=>p.taskGraphView(theme,true));
+  const offered = () => draw().some(([m,v])=>m==="popover" && v==="popover-review-3");
+  nativeChange(draw(),"popover-review-3",true);
+  const menu = draw();
+  assert.equal(p.commands,undefined);
+  click(menu,"review-3-docs");
+  assert.deepEqual(p.commands,[["review","require","--ensemble","abc","--","3","docs"]]);
+  k.auto_to = "docs";
+  assert.equal(offered(),false);
+  Object.assign(k,{auto_to:"",state:"claimed"});
+  assert.equal(offered(),false);
+  Object.assign(k,{state:"open",acceptance:[]});
+  assert.equal(offered(),false);
+  k.acceptance = ["Retry works"];
+  p.snap.me = "docs";
+  assert.equal(offered(),false);
+  p.snap.ensemble.conductor = "docs";
+  assert.equal(offered(),true);
+});
+
+test("queued inspector accepts idle and done targets unless work or deliveries remain", () => {
+  const p = panel("idle","done");
+  p.sel = {kind:"task",key:1};
+  p.snap.tasks = [{id:1,title:"Ship",state:"open",auto_to:"docs"}];
+  const paused = () => graphDraw(()=>p.taskGraphView(theme,false))
+    .some(([m,v])=>m==="child" && v==="Paused until the agent is free");
+  const target = p.snap.players[0];
+  for (const status of ["done","idle"]) {
+    Object.assign(target,{status,task:null,undelivered:0});
+    assert.equal(paused(),false,status);
+    target.task = 2;
+    assert.equal(paused(),true);
+    Object.assign(target,{task:null,undelivered:1});
+    assert.equal(paused(),true);
+  }
+});
+
+test("Graph labels queued and review nodes even when the task has an owner", () => {
+  const p = panel("idle","idle");
+  const task = {id:1,title:"Ship",state:"open",auto_to:"docs"};
+  p.snap.tasks = [task];
+  const check = label => {
+    const events = graphDraw(()=>p.taskGraphView(theme,false));
+    assert.ok(events.some(([m,v])=>m==="child" && v==="#1 · "+label),label);
+    assert.ok(events.some(([m,v])=>m==="tooltip" && v==="#1 Ship · "+label),label);
+  };
+  check("Queued");
+  task.dependencies = [2];
+  check("Waiting");
+  Object.assign(task,{state:"claimed",owner:"docs",auto_to:"",dependencies:[],review_state:"pending"});
+  check("In review");
+  task.review_state = "escalated";
+  check("Escalated");
+});

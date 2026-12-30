@@ -30,7 +30,7 @@ the sidebar, the Needs you strip and Focus.
 Blocked cards show the last five cleaned terminal lines, the assigned task and
 **Open terminal ⏎**. When the terminal is outside the visible pane, the panel
 requests 14 lines from `baton peek` and trims the preview. Idle cards offer
-the oldest ready task: one that is open with every prerequisite done. Select a question to reply inline with Enter.
+the oldest open task with every prerequisite done. They skip queued tasks and work the idle agent must review. Select a question to reply inline with Enter.
 **Focus ▸ F** opens the queue from the section header.
 
 ## Questions with choices
@@ -51,6 +51,48 @@ has left the ensemble, baton records the answer without delivering it.
 Questions carry `options` and an optional one-based `recommend` in posts and
 Needs you. Answer posts carry `answers` (the question number) and `choice`.
 Cues marks the chosen option when both posts are loaded.
+
+## Automatic assignment
+
+In **Tasks → List**, enter a title and an acceptance criterion at the bottom.
+Press Enter in either field to add the open task. The panel passes the criterion
+as `--accept`. Leave the field blank for a task you plan to assign manually.
+If the command fails, both fields keep your drafts.
+
+In **Tasks → Graph**, select an open task with acceptance criteria. You or the
+conductor can choose **Auto-assign…** and then an agent. Only choosing a name
+runs `baton task route N NAME`. The reviewer cannot take the task.
+
+The Graph inspector and List show **Queued for NAME**. The node reads
+**Waiting** until all prerequisites are done, then **Queued** until claimed.
+The courier can assign work to an agent whose status is `idle` or `done`.
+The inspector shows **Paused until the agent is free** for other statuses,
+a missing agent, another claim or undelivered posts. The courier checks the
+terminal and the agent’s identity before assigning work. A stopped courier
+leaves the task queued.
+
+To change the target, select another agent in the same menu. To cancel while
+the task is open, choose **Cancel auto-assignment** (`baton task route N --clear`).
+Cancel before using **Give…** in List.
+
+## Task reviews
+
+Before queuing a task with acceptance criteria, you or the conductor can
+choose **Require review…** in the Graph inspector. Selecting a name runs
+`baton review require N NAME`. Use **Change reviewer…** to choose someone
+else while the task is open and unqueued.
+
+The Graph inspector shows the reviewer, review state, evidence and latest
+decision. While the node reads **In review** or **Escalated**, you cannot
+change the owner or drop the task. After one rejection, the owner revises the work and
+submits fresh evidence before approval.
+
+After two rejections, a post to `@you` appears in Needs you. Replying can
+clear the post. The inspector keeps showing the escalation until you decide.
+Check the evidence against the acceptance criteria, then run
+`baton review approve N --note TEXT` to approve or
+`baton review retry N --note TEXT` to request another revision and reset the
+rejection count. The panel displays these commands for you to run.
 
 ## Stalled tasks
 
@@ -83,6 +125,9 @@ the threshold in `since_ms`. The quiet duration starts at the last activity.
 Press Enter to draft a status request. Review it before sending. In Focus,
 check the terminal and last cue, press `g` to reassign or `j` to skip.
 Tasks highlights stalled claims and shows how long each has been quiet.
+For an automatically assigned task, the courier can try to resume work once.
+The inspector shows **Resume attempted** when `resume_attempted` is true and
+**Stalled · needs you** if the task still appears among stalled claims.
 
 ## Snooze
 
@@ -145,7 +190,7 @@ after three seconds. New items wait there until you open Focus again.
 | --- | --- |
 | Unblock an agent | "Needs you" card → Enter (opens its terminal) |
 | Answer the conductor | "Needs you" post → `r` (reply field gets `@pm `) → type → Enter |
-| Give an idle agent work | Its "Needs you" row → Enter: "Give #N" hands it the oldest ready task (`baton task give N NAME`); with none ready, the task field opens → type → Enter |
+| Give an idle agent work | Its "Needs you" row → Enter: "Give #N" hands it the oldest eligible task (`baton task give N NAME`); with none ready, the task field opens → type → Enter |
 | Tell everyone something | `/` → `@all …` → Enter |
 | See what is holding up the work | Tasks → Graph → select a task → follow what it waits for → select the owner to see them on Stage |
 | See what an agent is doing | Stage → select a seat → More → terminal preview, file leases and Show diff |
@@ -189,7 +234,7 @@ not the other open ensembles.
 - Tasks shows the same tasks in two ways, **Graph** and **List**, and opens on Graph.
 - When Graph is empty, **Add task** opens List and focuses the new task field. If an agent conducts, **Cue conductor** opens Cues with that agent as the recipient. A draft you already wrote to someone keeps its recipient. Neither button submits anything.
 - Graph draws an arrow from each prerequisite to the task that waits for it. Scroll to see tasks that do not fit. Select a task to highlight its upstream and downstream paths. The inspector opens on the right or, in a narrow window, below the graph. It shows the task's status, owner, note and acceptance criteria. Select a prerequisite, a downstream task or the parent to inspect it. A parent alone adds no arrow. Missing tasks appear as **Unavailable**. Select the owner to see that player on the live Stage. Click the selected task again or press Esc to clear the selection.
-- List holds open, claimed and completed work. Enter a title at the bottom to add a task. A task with unfinished prerequisites says **Waits for #N** and offers no actions. Choose **Give…** to assign a ready task, **Give to…** to change the owner, **Drop** to return it to the open list or **Reopen** to resume completed work.
+- List holds open, claimed and completed work. Enter a title and an optional acceptance criterion at the bottom to add a task. A task with unfinished prerequisites says **Waits for #N** and offers no actions. Choose **Give…** to assign a ready task, **Give to…** to change the owner, **Drop** to return it to the open list or **Reopen** to resume completed work.
 - Cue history: History on the Stage replays the cues. The first time it opens for an ensemble the panel reads the whole log once (`baton log -n 0 --json`); after that the snapshot and its `--since` gap fill keep it current. Seats come from today's players and anyone else who sent or got a cue (a dashed seat for one no longer here), and show no status, since baton keeps no past statuses. Arrows count the cues in the 30 minutes before the moment shown. The latest cue at that moment has a blue arrow, and its sender and recipients a ring. The list on the right holds the cues of the same 30 minutes, newest first and at most 100; clicking one moves to it. Below the stage, the log is drawn as 60 equal time spans with those 30 minutes shaded: click or drag along it to move. Play steps cue by cue at 1, 4 or 16 cues a second, flying each one with full motion; the buttons beside it, or `←` and `→`, step by hand, and Space plays or pauses. Playback stops when the Stage is hidden. Back to live, the history icon or Esc returns to the live stage without flying what the replay skipped.
 - Motion (⋯ → Settings): Full, Reduced or Off. Full flies a dot from sender to recipient for each new cue while the Stage is shown (three at most per pair per refresh), breathes the halo of a playing player and pulses the dashed halo of one that needs you; seats spring to new places. A player who joins fades in and springs up into its seat; one removed fades out where it sat while the others move. While the pointer is on the Stage or its inspector, no seat moves: a player who left keeps a dashed seat, one who joined waits in the caption, and both changes play 0.6 s after the pointer leaves. When an arrow's count or a seat's queued count changes, a ring opens out of the number and fades; a number that just appeared does not pop. Reduced keeps the springs, fades and rings and drops the pulses and dots; Off moves nothing. All of it runs as native transitions, springs and loops, not as renders. A Stage that was hidden flies nothing on return: it shows the state as it is.
 - The full view polls only while its tab is the shown tab of the shown space, and it raises no notifications or badge: the sidebar does. With the full view in front, the sidebar leaves `maestro.compose` and `maestro.help` to it.
@@ -275,6 +320,8 @@ check the same example, the fixtures and `fake-baton` against the
 - Post `text` keeps its leading mentions (`@you …`), as stored; `to` lists the recipients separately.
 - `tasks` lists every task in id order. `state` is `open`, `claimed` or `done`; `owner` is `""` while a task is open. `note` is what came of it, given with `baton task done N --note TEXT`, or after `baton task reopen N --note TEXT` what is still wrong, and `""` when there is none. A reopen replaces the done note, so one without `--note` leaves `""`.
 - A task may also carry `dependencies` (the ids it waits for), `parent` (the id of the task it belongs to) and `acceptance` (a list of conditions). They come from `baton task add --after`, `--parent` and `--accept`. Treat a missing field as none. Waiting is not a `state`: a task that waits is `open`, and the panel works out what it waits for from `dependencies`.
+- `auto_to` names the agent queued for an open task. A missing or empty value means no automatic assignment.
+- A task with a `reviewer` has a `review_state` of `required`, `pending`, `revision`, `escalated` or `approved`. The inspector shows `evidence`, `review_note`, `review_by` and `rejections` when present. Escalations use the existing `post` need.
 - `token` changes whenever the index, the ensemble document, the log, the delivery cursors or any player's status record (word, kind, msg, progress) changes.
 - Times are RFC 3339 in UTC, except `since_ms`.
 - Text fields are stored as given by the core, so a document written with `hc doc set` can hold anything. baton drops control and format characters on entry, but it keeps variation selectors (U+FE00–FE0F, U+E0100–E01EF) and invisible letters such as U+3164. The panel should escape what it shows and not trust that a field is a single line.
