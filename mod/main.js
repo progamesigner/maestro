@@ -517,6 +517,7 @@ export default class MaestroPanel extends View {
     }
     for (const n of next.needs_you) if (n.type === "post") this.replyState(n);
     this.snap = next;
+    if (this.drawer === "source" && next.ensemble) this.prepareSourceInputs(this.sourceDraft(false));
   }
 
   // Posts to you announce themselves while the window is in the background, and the app badge
@@ -1370,7 +1371,9 @@ export default class MaestroPanel extends View {
   openSource() {
     this.closeMenus();
     this.drawer = "source";
-    this.sourceDraft(false).review = null;
+    const d = this.sourceDraft(false);
+    d.review = null;
+    this.prepareSourceInputs(d);
   }
 
   sourceDraft(start) {
@@ -1454,20 +1457,24 @@ export default class MaestroPanel extends View {
     }, () => { d.review = null; });
   }
 
+  // GPUI only allows InputState.new outside render.
+  prepareSourceInputs(d) {
+    if (d.kind === "maestro" || d[d.kind]) return;
+    for (const key of d.kind === "muninn" ? ["profile","muninn"] : ["markdown"]) {
+      const state = d[key] = this.input("", () => this.handle.focus());
+      const value = key === "profile" ? d.saved?.profile : key === d.saved?.kind && d.saved.path;
+      if (typeof value === "string") state.set_value(value);
+      state.on("change", (_e,cx) => { d.review = null; cx.notify(); });
+    }
+  }
+
   sourceForm(t, start) {
     const d = this.activeSource = this.sourceDraft(start);
-    const field = (key, label, hint) => {
-      if (!d[key]) {
-        const state = d[key] = this.input("", cx => this.handle.focus());
-        const value = key === "profile" ? d.saved?.profile : key === d.saved?.kind && d.saved.path;
-        if (typeof value === "string") state.set_value(value);
-        state.on("change", (_e,cx) => { d.review = null; cx.notify(); });
-      }
-      return this.part(t,label,"",this.formBox(t,Input.new(d[key])).h(40),hint);
-    };
+    const field = (key, label, hint) =>
+      this.part(t,label,"",this.formBox(t,Input.new(d[key])).h(40),hint);
     const body = v_flex().w_full().gap(12);
     const choices = this.segments(t,"source",[["maestro","Maestro"],["markdown","Markdown"],["muninn","Muninn"]],
-      d.kind, kind => { d.kind = kind; d.review = null; });
+      d.kind, kind => { d.kind = kind; d.review = null; this.prepareSourceInputs(d); });
     body.child(start ? this.part(t,"Task source","",choices) : choices);
     const note = text => div().text_size(12).line_height("18px").text_color(t.muted).child(text);
     if (d.kind === "maestro") body.child(note(d.saved ? "Choose Disconnect to return to manual entry."

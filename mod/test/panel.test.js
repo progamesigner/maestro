@@ -1067,6 +1067,7 @@ test("Graph labels queued and review nodes even when the task has an owner", () 
 function sourcePanel() {
   const p = panel("idle","idle");
   p.input = () => {
+    assert.ok(!base.trace, "InputState.new cannot run during render");
     let value = "", change;
     return {value:()=>value, set_value:v=>{ value=v; change?.({},cx); },
       on:(event,fn)=>{ if (event==="change") change=fn; }};
@@ -1082,6 +1083,44 @@ function sourcePanel() {
   };
   return p;
 }
+
+test("initial start keeps separate source inputs across choices and hubs", () => {
+  const p=sourcePanel(), draw=()=>drawn(()=>p.startForm(theme));
+  p.snap.ensemble=null;
+  click(draw(),"source-muninn");
+  draw();
+  const d=p.sourceDraft(true);
+  d.muninn.set_value("Plans");
+  click(draw(),"source-markdown");
+  draw();
+  d.markdown.set_value("tasks.md");
+  p.hub="other";
+  click(draw(),"source-markdown");
+  draw();
+  assert.equal(p.sourceDraft(true).markdown.value(),"");
+  p.hub="box";
+  click(draw(),"source-muninn");
+  draw();
+  assert.equal(d.muninn.value(),"Plans");
+  assert.equal(d.markdown.value(),"tasks.md");
+});
+
+test("an open source form follows saved source changes before rendering", () => {
+  const p=sourcePanel(), draw=()=>drawn(()=>p.pageView(theme));
+  Object.assign(p,{postsEnsemble:"abc",full:true,replyFields:new Map()});
+  p.snap.ensemble.task_source={kind:"markdown",path:"tasks.md"};
+  p.openSource();
+  draw();
+  assert.equal(p.sourceDraft(false).markdown.value(),"tasks.md");
+  p.apply({ensemble:{id:"abc",task_source:{kind:"muninn",profile:"Team",path:"Plans"}},posts:[],needs_you:[]});
+  draw();
+  const d=p.sourceDraft(false);
+  assert.equal(d.profile.value(),"Team");
+  assert.equal(d.muninn.value(),"Plans");
+  d.review={token:"seen"};
+  d.profile.set_value("Other");
+  assert.equal(d.review,null);
+});
 
 test("start reads only on Preview and appends reviewed flags only to init", async () => {
   const p=sourcePanel(), draw=()=>drawn(()=>p.startForm(theme));
