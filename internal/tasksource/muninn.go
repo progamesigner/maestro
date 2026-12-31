@@ -44,7 +44,11 @@ func (p muninnProfile) valid() bool {
 }
 
 func muninnPath(s string) bool {
-	return s != "." && fs.ValidPath(s) && !strings.ContainsAny(s, "\\%") && strings.IndexFunc(s, unicode.IsControl) < 0
+	return validVaultPath(s) && !strings.Contains(s, "%")
+}
+
+func validVaultPath(s string) bool {
+	return s != "." && fs.ValidPath(s) && !strings.Contains(s, "\\") && strings.IndexFunc(s, unicode.IsControl) < 0
 }
 
 // ReadMuninn reads one .md note or all notes below a canonical vault folder.
@@ -53,34 +57,18 @@ func ReadMuninn(ctx context.Context, cfg Config, getenv func(string) string) ([]
 	if !muninnPath(root) {
 		return nil, errors.New("select a relative Muninn note or folder path")
 	}
-	if !muninnProfileName.MatchString(cfg.Profile) || getenv == nil {
-		return nil, errors.New("select a valid named Muninn profile")
-	}
-	var p muninnProfile
-	if json.Unmarshal([]byte(getenv("MAESTRO_MUNINN_"+cfg.Profile)), &p) != nil || !p.valid() {
-		return nil, errors.New("check the Muninn profile URL, agent, user and headers")
-	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	c := muninnClient{profile: p, remaining: muninnBytes}
-	c.http.Transport = &http.Transport{
-		MaxResponseHeaderBytes: 64 << 10,
-		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-			// Plain HTTP must stay on loopback even if localhost resolves elsewhere.
-			if host, port, err := net.SplitHostPort(address); err == nil && host == "localhost" {
-				address = net.JoinHostPort("127.0.0.1", port)
-			}
-			return (&net.Dialer{}).DialContext(ctx, network, address)
-		},
+	c, err := newMuninnClient(ctx, cfg.Profile, getenv)
+	if err != nil {
+		return nil, err
 	}
-	c.http.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	defer c.http.CloseIdleConnections()
 
 	prefix, _ := path.Split(root)
 	names := []string{root}
 	if !strings.HasSuffix(cfg.Path, ".md") {
 		prefix = root + "/"
-		var err error
 		names, err = c.list(ctx, root)
 		if err != nil {
 			return nil, err
@@ -113,16 +101,38 @@ type muninnClient struct {
 	remaining int
 }
 
+func newMuninnClient(ctx context.Context, profile string, getenv func(string) string) (*muninnClient, error) {
+	p, err := resolveProfile(ctx, profile, getenv)
+	if err != nil {
+		return nil, err
+	}
+	c := &muninnClient{profile: p, remaining: muninnBytes}
+	c.http.Transport = &http.Transport{
+		MaxResponseHeaderBytes: 64 << 10,
+		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+			// Plain HTTP must stay on loopback even if localhost resolves elsewhere.
+			if host, port, err := net.SplitHostPort(address); err == nil && host == "localhost" {
+				address = net.JoinHostPort("127.0.0.1", port)
+			}
+			return (&net.Dialer{}).DialContext(ctx, network, address)
+		},
+	}
+	c.http.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return c, nil
+}
+
+type muninnListPage struct {
+	Items []string
+	Next  *string `json:"next_cursor"`
+	Stale bool
+}
+
 func (c *muninnClient) list(ctx context.Context, root string) ([]string, error) {
 	args := map[string]any{"path_prefix": root, "limit": muninnNotes}
 	var names []string
 	seen := map[string]bool{}
 	for {
-		var page struct {
-			Items []string
-			Next  *string `json:"next_cursor"`
-			Stale bool
-		}
+		var page muninnListPage
 		if err := c.call(ctx, "list_memory_notes", args, &page); err != nil {
 			return nil, err
 		}

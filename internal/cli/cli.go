@@ -109,6 +109,9 @@ Watch and steer players:
   baton remove NAME            drop a player; end its terminal if baton started it
 
 Work:
+  baton source profiles --json
+  baton source test --source-profile NAME --json
+  baton source browse --source-profile NAME [--source-path FOLDER] [--cursor CURSOR] --json
   baton source preview --source markdown|muninn --source-path PATH [--source-profile NAME] [--cwd DIR | --ensemble ID] [--json]
   baton source apply --ensemble ID --source KIND --source-path PATH [--source-profile NAME] --source-token TOKEN
   baton source clear --ensemble ID
@@ -196,6 +199,12 @@ func Run(ctx context.Context, e Env, args []string) int {
 		return 0
 	}
 	cmd, rest := args[0], args[1:]
+	if cmd == "source" && len(rest) > 0 {
+		switch rest[0] {
+		case "profiles", "test", "browse":
+			return r.report(r.sourcePicker(rest[0], rest[1:]))
+		}
+	}
 	if cmd == "hook" {
 		return r.report(r.hook(rest))
 	}

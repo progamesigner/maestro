@@ -162,7 +162,29 @@ an `id`, a `title` and optional `parent`, `dependencies` and `acceptance`.
 Apply reads the plan again and checks the token before saving the source
 and tasks together. Clear keeps all tasks. See [Choosing a task source](guide.md#choosing-a-task-source).
 
-For Muninn, set a named profile in the environment of the process that
+To find available Muninn profiles on the hub, run these commands there.
+They work before you create an ensemble.
+
+```sh
+baton source profiles --json
+baton source test --source-profile Codex --json
+baton source browse --source-profile Codex --json
+baton source browse --source-profile Codex --source-path Projects --json
+```
+
+Discovery returns profile names only. Test checks access by listing one
+entry. Browse returns `folders` and `notes` as full vault paths. To get the
+next page, pass `--cursor` with the returned `next_cursor` and keep the
+same profile and folder. Neither command imports tasks or reads note bodies.
+
+The `Codex` profile uses the hub user's `[mcp_servers.muninn]` entry in
+`~/.codex/config.toml` and the scope in `MUNINN_SCOPE_AGENT` and
+`MUNINN_SCOPE_USER`. An explicit `MAESTRO_MUNINN_Codex` takes precedence.
+Discovery never runs a credential helper. A connection can use
+`http_headers_helper` pointing to the absolute path of
+`~/.local/bin/muninn-headers`.
+
+To configure a profile manually, set it in the environment of the process that
 launches baton on the hub. Profile names start with an ASCII letter and
 allow up to 32 letters, digits and underscores. Case matters.
 

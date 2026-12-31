@@ -32,6 +32,8 @@ package: dist
 	cp $(addprefix $(shell go env GOROOT)/,LICENSE PATENTS) dist/maestro-$(VERSION)/licenses/go/
 	mkdir -p dist/maestro-$(VERSION)/licenses/yaml
 	yaml=$$(go list -m -f '{{.Dir}}' go.yaml.in/yaml/v3) && cp "$$yaml/LICENSE" "$$yaml/NOTICE" dist/maestro-$(VERSION)/licenses/yaml/
+	mkdir -p dist/maestro-$(VERSION)/licenses/toml
+	toml=$$(go list -m -f '{{.Dir}}' github.com/pelletier/go-toml/v2) && cp "$$toml/LICENSE" dist/maestro-$(VERSION)/licenses/toml/
 	cd dist && tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@$(EPOCH) -cf - maestro-$(VERSION) \
 		| gzip -n > maestro-$(VERSION).tar.gz
 	cd dist && sha256sum maestro-$(VERSION).tar.gz > SHA256SUMS

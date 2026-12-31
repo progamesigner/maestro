@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"unicode"
@@ -166,4 +167,47 @@ func (r *runner) source(args []string) error {
 		fmt.Fprintf(r.Stdout, "Task source saved. Added %d tasks.\n", p.Added)
 	}
 	return nil
+}
+
+// Source discovery and navigation do not need a running core or an ensemble.
+func (r *runner) sourcePicker(op string, args []string) error {
+	fs := flag.NewFlagSet("baton source "+op, flag.ContinueOnError)
+	fs.SetOutput(r.Stderr)
+	fs.Bool("json", true, "print JSON")
+	var profile, folder, cursor string
+	if op != "profiles" {
+		fs.StringVar(&profile, "source-profile", "", "named Muninn profile on the hub")
+	}
+	if op == "browse" {
+		fs.StringVar(&folder, "source-path", "", "Muninn folder within the vault")
+		fs.StringVar(&cursor, "cursor", "", "continuation from the previous page")
+	}
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return errors.New("unexpected source argument")
+	}
+	enc := json.NewEncoder(r.Stdout)
+	if op == "profiles" {
+		names := tasksource.Profiles(r.Getenv, os.Environ())
+		if names == nil {
+			names = []string{}
+		}
+		return enc.Encode(map[string][]string{"profiles": names})
+	}
+	if profile == "" {
+		return errors.New("choose a Muninn profile with --source-profile")
+	}
+	if op == "test" {
+		if err := tasksource.TestConnection(r.ctx, profile, r.Getenv); err != nil {
+			return err
+		}
+		return enc.Encode(map[string]bool{"ok": true})
+	}
+	page, err := tasksource.Browse(r.ctx, profile, folder, cursor, r.Getenv)
+	if err != nil {
+		return err
+	}
+	return enc.Encode(page)
 }
