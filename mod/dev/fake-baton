@@ -12,6 +12,7 @@ Everything else follows the panel contract in docs/panel.md. State lives in $FAK
 else dev/.state next to this script.
 """
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -26,7 +27,8 @@ LOG = os.path.join(STATE, "log")
 FAIL = os.path.join(STATE, "fail")
 VALUE_FLAGS = {"--for", "--ensemble", "--posts", "--changed", "--timeout", "--title", "--goal", "--agent", "--role", "--mode",
                "--terminal", "--to", "--ttl", "--name", "--cwd", "--on", "--model", "--since", "--note",
-               "--accept", "--lines", "--conductor", "--conduct-terminal", "--space"}
+               "--accept", "--lines", "--conductor", "--conduct-terminal", "--space",
+               "--source", "--source-path", "--source-profile", "--source-token"}
 STAMP = re.compile(r'"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)"')
 
 
@@ -151,6 +153,34 @@ def cue(s, text, sender=None, say=True, notice=False, answers=None):
         print(f"posted #{seq}")
 
 
+def source_plan(s, flags, preview=False):
+    # Make a sample plan without opening a file or contacting a server.
+    source = {"kind": flags.get("source"), "path": flags.get("source-path")}
+    if source["kind"] == "muninn":
+        source["profile"] = flags.get("source-profile")
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,31}", source["profile"] or ""):
+            sys.exit("baton: enter a Muninn profile name")
+    if source["kind"] not in ("markdown", "muninn") or not source["path"]:
+        sys.exit("baton: choose a task source and path")
+    target = [flags.get("ensemble"), flags.get("cwd")]
+    token = hashlib.sha256(json.dumps([source, target]).encode()).hexdigest()
+    title = f"Check checkout ({source.get('profile', 'Markdown')} · {source['path']})"
+    item = {"id": "cart", "title": title, "acceptance": ["An empty cart shows a message"]}
+    tasks = s["tasks"] if flags.get("ensemble") else []
+    added = int(all(t["title"] != title for t in tasks))
+    if preview:
+        print(json.dumps(dict(source=source, items=[item], token=token, added=added)))
+        return
+    if flags.get("source-token") != token:
+        sys.exit("baton: task source changed. Preview again.")
+    s["ensemble"]["task_source"] = source
+    if added:
+        tid = max([t["id"] for t in tasks] + [0]) + 1
+        tasks.append(dict(id=tid, title=title, owner="", state="open", acceptance=item["acceptance"],
+                          note="", created=iso(now()), updated=iso(now())))
+        s["tasks"] = tasks
+
+
 def main(argv):
     if not argv:
         print(__doc__)
@@ -159,7 +189,8 @@ def main(argv):
     os.makedirs(STATE, exist_ok=True)
     if cmd not in ("snapshot", "wait", "use", "fail", "log", "say", "peek", "doctor"):
         with open(LOG, "a") as f:
-            f.write(json.dumps(argv) + "\n")
+            f.write(json.dumps(["<preview>" if i and argv[i-1] == "--source-token" else a
+                                for i, a in enumerate(argv)]) + "\n")
     flags, pos = parse(rest)
 
     if cmd == "use":
@@ -239,12 +270,28 @@ def main(argv):
     if "json" in flags and os.environ.get("FAKE_BATON_NO_JSON") and cmd != "snapshot":
         print("flag provided but not defined: -json", file=sys.stderr)  # what an older baton says
         return 2
-    if cmd == "init":
+    if cmd == "source":
+        if "ensemble" in flags and flags["ensemble"] != (s["ensemble"] or {}).get("id"):
+            sys.exit("baton: unknown ensemble")
+        if pos == ["preview"] and ("ensemble" in flags) != ("cwd" in flags):
+            source_plan(s, flags, preview=True)
+            return 0
+        if "ensemble" not in flags or "cwd" in flags:
+            sys.exit("baton: choose an ensemble")
+        if pos == ["clear"]:
+            s["ensemble"].pop("task_source", None)
+        elif pos == ["apply"]:
+            source_plan(s, flags)
+        else:
+            sys.exit("baton: expected source preview, apply or clear")
+    elif cmd == "init":
         cid = os.urandom(3).hex()
         s.update(ensemble={"id": cid, "title": flags.get("title", "Ensemble"), "goal": flags.get("goal", ""), "conductor": s["me"], "created": iso(now()),
                        "repo": flags.get("cwd", ""), "max_players": 4},
                  players=[], needs_you=[], posts=[], last_seq=0, tasks=[], leases=[])
         s["ensembles"] = [{"id": cid, "title": s["ensemble"]["title"]}] + s["ensembles"]
+        if "source" in flags:
+            source_plan(s, flags)
         conductor = flags.get("conductor")
         existing = flags.get("conduct-terminal")
         if conductor or existing:

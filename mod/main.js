@@ -107,7 +107,7 @@ export default class MaestroPanel extends View {
     this.titleIn = this.input("Checkout revamp", (cx) => this.startEnsemble(cx));
     this.goalIn = this.watch(TextareaState.new({ placeholder: "What the ensemble should get done", rows: 3 }));
     this.repoIn = this.input("~/src/shop", (cx) => this.startEnsemble(cx));
-    this.repoIn.on("change", (_e, cx) => cx.notify());
+    this.repoIn.on("change", (_e, cx) => { this.sourceDraft(true).review = null; cx.notify(); });
     this.roleIn = this.input("engineer", (cx) => this.addPlayer(cx));
     this.roleIn.on("change", (_e, cx) => cx.notify());
     this.nameIn = this.input("", (cx) => this.addPlayer(cx));
@@ -383,6 +383,7 @@ export default class MaestroPanel extends View {
   // Switches to the ensembles on another machine's core (null: this computer) and starts over there.
   useHub(hub, cx) {
     if (hub === this.hub) return;
+    this.invalidateSources();
     this.hub = hub;
     this.batonPath = null;
     this.ensembleId = null;
@@ -463,6 +464,7 @@ export default class MaestroPanel extends View {
 
   apply(next) {
     const id = next.ensemble?.id ?? null;
+    if (id !== this.postsEnsemble || next.ensemble?.repo !== this.snap?.ensemble?.repo) this.invalidateSources();
     if (id !== this.postsEnsemble) {
       this.posts = [];
       this.older = 0;
@@ -794,11 +796,17 @@ export default class MaestroPanel extends View {
       return cx.notify();
     }
     const [init, ...rest] = L.startCommands({ title, goal, repo, ...this.form, terminal: selected?.id });
+    const d = this.sourceDraft(true), review = d.review;
+    const external = d.kind !== "maestro";
+    if (external && !this.reviewed(d, review)) {
+      this.notice = "Preview the task source before starting.";
+      return cx.notify();
+    }
     // A new ensemble is not the only open one, so later commands name it.
     let made = null;
-    const start = existing ? () => {
-      if (this.addr(selected.id) !== selected.address) throw new Error("Machine changed. Choose the conductor again.");
-      return init;
+    const start = existing || external ? () => {
+      if (existing && this.addr(selected.id) !== selected.address) throw new Error("Machine changed. Choose the conductor again.");
+      return external ? [...init, ...this.importFlags(d, review)] : init;
     } : init;
     const cmds = [start, ...rest.map((args) => (out) => {
       made = made ?? L.ensembleFromInit(out);
@@ -810,13 +818,14 @@ export default class MaestroPanel extends View {
         this.firstCueFor = this.ensembleId;
         this.form.address = null;
       }
+      this.sources.delete(d.key);
       this.repoDefault = null;
       this.repoIn.set_value("");
       this.titleIn.set_value("");
       this.goalIn.set_value("");
       this.drawer = null;
       this.handle.focus();
-    });
+    }, () => { d.review = null; });
   }
 
 
@@ -894,7 +903,7 @@ export default class MaestroPanel extends View {
 
   pageOpen() {
     const s = this.snap;
-    return ["settings", "help"].includes(this.drawer) || (!!s && ["close", "closed"].includes(this.drawer)) || (!!s?.ensemble && ["add", "start"].includes(this.drawer));
+    return ["settings", "help"].includes(this.drawer) || (!!s && ["close", "closed"].includes(this.drawer)) || (!!s?.ensemble && ["add", "start", "source"].includes(this.drawer));
   }
 
   closePage() {
@@ -913,7 +922,7 @@ export default class MaestroPanel extends View {
     if (!this.handle.is_focused()) {
       if (e.key === "escape") {
         if (this.focusMode) this.focusAction("cancel", cx);
-        for (const s of [this.focusIn, this.replyIn, this.composer, this.titleIn, this.goalIn, this.roleIn, this.nameIn, this.taskIn, this.newTaskIn, this.acceptIn, this.batonIn]) s?.blur();
+        for (const s of [this.focusIn, this.replyIn, this.composer, this.titleIn, this.goalIn, this.repoIn, this.activeSource?.profile, this.activeSource?.[this.activeSource.kind], this.roleIn, this.nameIn, this.taskIn, this.newTaskIn, this.acceptIn, this.batonIn]) s?.blur();
         this.handle.focus();
         cx.stop_propagation();
         cx.notify();
@@ -1192,7 +1201,8 @@ export default class MaestroPanel extends View {
       return this.menuSurface(t,"dr-menu")
         .when(!this.full,el => el.child(entry("mi-full","⤢","Open full view","",() => this.openFull())))
         .when(!!this.snap?.ensemble,el => el.child(entry("mi-add","+","Add player","",() => { this.drawer = "add"; this.roleIn.focus(); })))
-        .child(entry("mi-start","+","Start an ensemble","",() => { this.drawer = "start"; }))
+        .when(!!this.snap?.ensemble,el => el.child(entry("mi-source","↻","Task source","",() => this.openSource())))
+        .child(entry("mi-start","+","Start an ensemble","",() => { this.sourceDraft(true).review = null; this.drawer = "start"; }))
         .child(this.menuDivider(t))
         .child(entry("mi-settings","⚙","Settings","",() => this.openSettings()))
         .child(entry("mi-help","?","Keyboard shortcuts","?",() => { this.drawer = "help"; }))
@@ -1225,6 +1235,8 @@ export default class MaestroPanel extends View {
     if (!this.pageOpen()) return null;
     switch (this.drawer) {
       case "start": return this.emptyView(t);
+      case "source": return this.page(t, "dr-source", "Task source",
+        `${this.snap.ensemble.title} · ${this.hub ?? "this computer"} · ${this.snap.ensemble.repo ?? ""}`, this.sourceForm(t, false));
       case "add": return this.addView(t);
       case "settings": return this.settingsView(t);
       case "help": return this.helpView(t);
@@ -1351,13 +1363,154 @@ export default class MaestroPanel extends View {
       this.pageButton(t, "add-go", "Add and start", (cx) => this.addPlayer(cx)));
   }
 
+  invalidateSources() {
+    for (const d of this.sources?.values() ?? []) d.review = null;
+  }
+
+  openSource() {
+    this.closeMenus();
+    this.drawer = "source";
+    this.sourceDraft(false).review = null;
+  }
+
+  sourceDraft(start) {
+    this.sources ??= new Map();
+    const e = this.snap?.ensemble, id = start ? null : e?.id;
+    const key = JSON.stringify([this.hub, start, id]);
+    const saved = start ? null : e?.task_source;
+    let d = this.sources.get(key);
+    if (!d || JSON.stringify(saved) !== JSON.stringify(d.saved)) {
+      d = {key, start, id, saved, kind:["markdown","muninn"].includes(saved?.kind) ? saved.kind : "maestro"};
+      this.sources.set(key, d);
+    }
+    return d;
+  }
+
+  sourceArgs(d) {
+    const repo = d.start ? this.repoIn.value().trim() : this.snap?.ensemble?.repo;
+    const path = d[d.kind]?.value().trim(), profile = d.profile?.value().trim();
+    const flags = ["--source", d.kind, "--source-path", path];
+    if (d.kind === "muninn") flags.push("--source-profile", profile);
+    const target = d.start ? ["--cwd", repo] : ["--ensemble", d.id];
+    return {repo, path, profile, flags, target, key:JSON.stringify([repo, target, flags])};
+  }
+
+  currentSource(d) {
+    return d === this.sourceDraft(d.start) && (d.start || d.id === this.shownEnsemble);
+  }
+
+  reviewed(d, review) {
+    return !!review?.token && review === d.review && this.currentSource(d) && review.key === this.sourceArgs(d).key;
+  }
+
+  importFlags(d, review) {
+    if (!this.reviewed(d, review)) throw new Error("Task source changed. Preview again.");
+    return [...this.sourceArgs(d).flags, "--source-token", review.token];
+  }
+
+  async previewSource(d, cx) {
+    if (!this.currentSource(d) || d.kind === "maestro" || this.busy) return;
+    const {repo, path, profile, flags, target, key} = this.sourceArgs(d);
+    const review = d.review = {key};
+    this.notice = null;
+    if (d.start && !repo) review.error = "Enter a repository first.";
+    else if (!path || /:\/\//.test(path)) review.error = "Enter a file, note or folder path without a URL.";
+    else if (d.kind === "muninn" && !/^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(profile ?? ""))
+      review.error = "Enter the hub’s profile name. Start with a letter and use up to 32 letters, digits or underscores.";
+    cx.notify();
+    if (review.error) return;
+    try {
+      const r = await this.baton(["source","preview","--json",...target,...flags]);
+      if (r.code !== 0) throw r;
+      let data;
+      try { data = JSON.parse(r.stdout); } catch {}
+      const source = data?.source;
+      if (source?.kind !== d.kind || typeof source.path !== "string" || !source.path ||
+          (d.kind === "muninn" && source.profile !== profile) || typeof data.token !== "string" || !data.token.trim() || !Array.isArray(data.items) ||
+          !Number.isInteger(data.added) || data.added < 0 || data.added > data.items.length ||
+          data.items.some(i => typeof i?.id !== "string" || !i.id || typeof i.title !== "string" ||
+            (i.parent != null && typeof i.parent !== "string") ||
+            [i.dependencies, i.acceptance].some(list => list != null && (!Array.isArray(list) || list.some(x => typeof x !== "string")))))
+        throw new Error("Invalid task preview. Check the baton version on this hub.");
+      if (d.review === review && this.currentSource(d) && key === this.sourceArgs(d).key)
+        Object.assign(review, {source:L.cleanSnapshot(source), items:L.cleanSnapshot(data.items), added:data.added, token:data.token});
+    } catch (e) {
+      review.error = L.explainFailure(e, this.hub).text;
+    }
+    cx.notify();
+  }
+
+  saveSource(d, review, cx) {
+    const command = () => {
+      if (!this.currentSource(d)) throw new Error("Ensemble changed. Open Task source and preview again.");
+      return review ? ["source","apply","--ensemble",d.id,...this.importFlags(d, review)]
+        : ["source","clear","--ensemble",d.id];
+    };
+    this.act([command], cx, () => {
+      if (!this.currentSource(d)) return;
+      this.sources.delete(d.key);
+      if (this.drawer === "source") this.closePage();
+      this.notice = review ? "Task source saved. Existing tasks kept." : "Disconnected. All tasks kept.";
+    }, () => { d.review = null; });
+  }
+
+  sourceForm(t, start) {
+    const d = this.activeSource = this.sourceDraft(start);
+    const field = (key, label, hint) => {
+      if (!d[key]) {
+        const state = d[key] = this.input("", cx => this.handle.focus());
+        const value = key === "profile" ? d.saved?.profile : key === d.saved?.kind && d.saved.path;
+        if (typeof value === "string") state.set_value(value);
+        state.on("change", (_e,cx) => { d.review = null; cx.notify(); });
+      }
+      return this.part(t,label,"",this.formBox(t,Input.new(d[key])).h(40),hint);
+    };
+    const body = v_flex().w_full().gap(12);
+    const choices = this.segments(t,"source",[["maestro","Maestro"],["markdown","Markdown"],["muninn","Muninn"]],
+      d.kind, kind => { d.kind = kind; d.review = null; });
+    body.child(start ? this.part(t,"Task source","",choices) : choices);
+    const note = text => div().text_size(12).line_height("18px").text_color(t.muted).child(text);
+    if (d.kind === "maestro") body.child(note(d.saved ? "Choose Disconnect to return to manual entry."
+      : "Add tasks manually. Maestro reads no external source."));
+    else {
+      if (d.kind === "muninn") {
+        body.child(field("profile","Muninn profile","Use the exact name configured on this hub. Keep URLs and credentials on the hub."));
+        body.child(field("muninn","Note or folder","Enter the path in Muninn."));
+      } else body.child(field("markdown","Markdown file or folder","Use a path relative to Repository or an absolute path on this hub."));
+      const r = d.review;
+      if (r && r.key !== this.sourceArgs(d).key) d.review = null;
+      const loading = d.review && !r.error && !r.token;
+      body.child(this.pageButton(t,"source-preview",loading ? "Reading…" : "Preview", cx => {
+        if (!loading) cx.spawn(cx => this.previewSource(d,cx));
+      }, {solid:false}));
+      if (d.review?.error) body.child(note(r.error));
+      if (this.reviewed(d,r)) {
+        const reload = d.saved && d.saved.kind === r.source.kind && d.saved.path === r.source.path && d.saved.profile === r.source.profile;
+        body.child(note(`Preview of ${r.source.path}`));
+        body.child(note(`${r.items.length} in source · ${r.added} new · ${r.items.length-r.added} already imported. New tasks stay unassigned.`));
+        body.child(v_flex().id("source-items").max_h(240).overflow_y_scrollbar().gap(8)
+          .children(r.items.map(i => v_flex().flex_none().text_size(13).child(`${i.id} · ${i.title}`)
+            .when(!!i.parent, el => el.child(note(`Parent ${i.parent}`)))
+            .when(!!i.dependencies?.length, el => el.child(note(`After ${i.dependencies.join(", ")}`)))
+            .children((i.acceptance ?? []).map(note)))));
+        if (!start) body.child(this.pageButton(t,"source-apply",reload ? "Reload tasks" : "Import tasks",cx => this.saveSource(d,r,cx)));
+      }
+    }
+    if (d.saved) body.child(note(`Connected to ${d.saved.profile ? "Muninn · " + d.saved.profile : "Markdown"} · ${d.saved.path}. Disconnect keeps all tasks.`))
+      .child(this.pageButton(t,"source-clear","Disconnect",cx => this.saveSource(d,null,cx),{solid:false}));
+    return body;
+  }
+
   startForm(t) {
     const f = this.form, agentLeads = f.conductor === "agent";
     const { repo, folders, agents } = this.startOptions();
     if (!this.repoDefault || this.repoDefault.hub !== this.hub || this.repoDefault.path !== repo) {
       const fill = !this.repoDefault || this.repoIn.value() === this.repoDefault.path;
       this.repoDefault = { hub: this.hub, path: repo };
-      if (fill && this.repoIn.value() !== repo) this.repoIn.set_value(repo);
+      if (fill && this.repoIn.value() !== repo) {
+        this.sourceDraft(true).review = null;
+        this.repoIn.set_value(repo);
+      }
     }
     const path = this.repoIn.value();
     const matches = folders.filter((v) => v !== path && v.startsWith(path)).slice(0, 4);
@@ -1368,7 +1521,7 @@ export default class MaestroPanel extends View {
     return v_flex().w_full().gap(20)
       .child(this.part(t, "Repository", "", this.formBox(t, Input.new(this.repoIn)).h(40).font_family("JetBrains Mono"))
         .children(matches.map((v, i) => this.btn(t, `start-folder-${i}`, L.middle(v, 42),
-          (cx) => { this.repoIn.set_value(v); cx.notify(); }, { h: 28, tip: v })))
+          (cx) => { this.sourceDraft(true).review = null; this.repoIn.set_value(v); cx.notify(); }, { h: 28, tip: v })))
         .child(h_flex().gap(4).text_size(12).text_color(t.muted).child(div().child(`on ${this.hub ?? "this computer"} ·`))
           .child(div().id("start-machine").cursor_pointer().text_color(t.accent).role("button").child("Change")
             .on_click((_e, cx) => { this.openSettings(); cx.notify(); }))))
@@ -1381,6 +1534,7 @@ export default class MaestroPanel extends View {
         agents.length ? hint : "No free agent here. Wait for one to finish or start a new agent.")))
       .when(agentLeads, (el) => el.child(this.agentTiles(t, "agent", f.agent, (a) => { f.agent = a; })))
       .child(this.part(t, "Goal", agentLeads ? "· becomes the first cue" : "· optional", this.formBox(t, Textarea.new(this.goalIn)).h(84).py(8)))
+      .child(this.sourceForm(t, true))
       .child(this.pageButton(t, "start-go", "Start ensemble", (cx) => this.startEnsemble(cx)));
   }
 
@@ -1992,6 +2146,7 @@ export default class MaestroPanel extends View {
     return v_flex().flex_1().min_h(0)
       .child(h_flex().flex_none().px(24).pt(12).gap(6).items_center()
         .child(toggle("graph","Graph")).child(toggle("list","List"))
+        .child(this.btn(t, "tasks-source", "Task source", cx => { this.openSource(); cx.notify(); }, {h:30}))
         .child(div().text_size(12).text_color(t.muted).child(`${this.snap.tasks.length} task${this.snap.tasks.length === 1 ? "" : "s"}`)))
       .child(this.taskView === "list" ? this.taskListView(t) : this.taskGraphView(t,narrow));
   }

@@ -86,6 +86,9 @@ terminal in herdr and type there yourself.
   `baton cue --option "Use a flag" --option "Wait" --recommend 1 -- @you Ship?`.
   Press the option's number in the panel, or run `baton answer 10 1` to pick
   option 1 of post #10.
+- [Choose a task source](docs/guide.md#choosing-a-task-source) when you start
+  an ensemble or later in Tasks. Preview a Markdown file, folder or Muninn
+  plan before importing it. The default board needs no external source.
 - A task can wait for others: `baton task add "Test the cart" --after 1` keeps
   the new task unassigned until #1 is done. The panel's Tasks tab draws the
   order as a graph. See [Planning tasks](docs/guide.md#planning-tasks), and

@@ -89,6 +89,34 @@ test("fake-baton's --json outputs follow docs/snapshot.schema.json", { skip: !py
     assert.deepEqual(check("#/$defs/init", adopted), []);
     assert.equal(adopted.players[0].terminal, "t37");
     assert.deepEqual(run("snapshot", "--json").posts, []);
+    const flags = ["--source","markdown","--source-path","Cart plan.md"];
+    const preview = run("source","preview","--json","--cwd","/cart",...flags);
+    assert.ok(preview.added > 0);
+    assert.deepEqual(run("snapshot","--json").tasks, []);
+    const created = run("init","--json","--title","Cart","--cwd","/cart",...flags,"--source-token",preview.token);
+    const target = ["--ensemble",created.ensemble];
+    const imported = run("snapshot","--json");
+    assert.deepEqual(check("#", imported), []);
+    assert.deepEqual(imported.ensemble.task_source, preview.source);
+    assert.equal(imported.tasks.length,preview.added);
+    assert.ok(imported.tasks.every(t=>t.state==="open" && !t.owner && !t.auto_to));
+    assert.equal(run("source","preview","--json",...target,...flags).added,0);
+    const notes = ["--source","muninn","--source-profile","Team_A","--source-path","Notes"];
+    const other = run("source","preview","--json",...target,...notes);
+    const change = (...args) => {
+      const r = spawnSync("python3",[join(here,"..","dev","fake-baton"),"source",...args],
+        {env:{...process.env,FAKE_BATON_STATE:state},encoding:"utf8"});
+      return r.status;
+    };
+    assert.equal(change("apply",...target,...notes,"--source-token",preview.token),1);
+    assert.equal(change("apply",...target,...notes,"--source-token",other.token),0);
+    const updated = run("snapshot","--json");
+    assert.deepEqual(check("#", updated), []);
+    assert.deepEqual(updated.ensemble.task_source,other.source);
+    assert.equal(change("clear",...target),0);
+    const disconnected = run("snapshot","--json");
+    assert.equal(disconnected.ensemble.task_source,undefined);
+    assert.deepEqual(disconnected.tasks,updated.tasks);
     // Every action the panel runs must leave a snapshot that still follows the contract.
     spawnSync("python3", [join(here, "..", "dev", "fake-baton"), "use", "busy"], { env: { ...process.env, FAKE_BATON_STATE: state } });
     const [a, b] = run("snapshot", "--json").players.filter((m) => m.terminal && m.status !== "gone").map((m) => m.name);

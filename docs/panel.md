@@ -52,6 +52,38 @@ Questions carry `options` and an optional one-based `recommend` in posts and
 Needs you. Answer posts carry `answers` (the question number) and `choice`.
 Cues marks the chosen option when both posts are loaded.
 
+## Task source
+
+On **Start an ensemble**, leave **Task source** on **Maestro** to add tasks
+by hand. The panel reads no external files or notes. To import tasks when
+you start, choose a source on the selected hub.
+
+- **Markdown** takes a file or folder. Enter a path relative to **Repository**
+  or an absolute path on the hub.
+- **Muninn** takes a note or folder and the exact profile name configured on
+  the hub. The name starts with an ASCII letter and can contain up to 32 ASCII
+  letters, digits and underscores in all. Case matters. Keep the server URL
+  and credentials on the hub.
+
+Choose **Preview** to read the source. Scroll through the titles, source IDs,
+parents, prerequisites and acceptance criteria. The count shows how many
+tasks are in the source, how many Maestro would add and how many it already
+imported. **Start ensemble** imports the new tasks. They start open and
+unassigned. The choice of conductor still determines who gets the goal.
+
+For an existing ensemble, open **Tasks → Task source** or **⋯ → Task source**.
+Choose **Preview**, then **Import tasks**. To pick up changes, open the same
+page again, preview the saved source and choose **Reload tasks**. Reopening
+the panel or refreshing the board never reads the source. Each ensemble on
+each hub has its own setting. **Disconnect** returns to manual entry and
+keeps every task, including completed ones.
+
+Reload adds new tasks and keeps existing ones, even if you removed them from
+the source. If a source ID conflicts with an earlier import, check the task
+named in the error. Restore its original details or give a new task a fresh
+ID, then preview again. Changing the source, repository, ensemble or hub
+also requires a new preview. If the import fails, the form keeps your entries.
+
 ## Automatic assignment
 
 In **Tasks → List**, enter a title and an acceptance criterion at the bottom.
@@ -261,7 +293,7 @@ Under Cues, the reader names the terminal a cue was sent from. The sender's name
 
 `/` focuses the composer. `j`/`k` move through "Needs you" and the roster. Enter opens the selected item's terminal. `r` replies to the selected post's author. `Esc` returns focus to the board. `?` lists these.
 
-Add player, Start an ensemble, Settings, Keyboard shortcuts and Close ensemble
+Add player, Task source, Start an ensemble, Settings, Keyboard shortcuts and Close ensemble
 each open as a page in place of the lists. While one is open, only `Esc`, `?` and
 the tab keys work, so no key acts on a list you cannot see. In Settings, the
 machine and motion apply at once; **Done** saves the path to `baton`.
@@ -295,6 +327,13 @@ baton wait --changed TOKEN [--ensemble ID] [--timeout 25s]   prints the new toke
 baton cue / tutti / pass / task / add / kill / revive …  every action
 ```
 
+For a [task source](#task-source), the panel runs `baton source preview --json`
+with `--cwd REPO` for a new ensemble or `--ensemble ID` for an existing one.
+It passes `--source KIND --source-path PATH` and, for Muninn, `--source-profile NAME`.
+The preview returns `source`, `items`, `added` and a `token`. The panel passes the
+same source flags and `--source-token TOKEN` to `init` or `source apply --ensemble ID`.
+Disconnect runs `baton source clear --ensemble ID`.
+
 The panel loop: snapshot, then `wait --changed <token>`, then snapshot again. When `wait` times out (exit 3), the panel also takes a fresh snapshot rather than waiting again on the same token, because some changes come from time alone: an idle player passing 5 minutes, or a lease expiring. Actions run `baton` and then take a fresh snapshot at once.
 
 Without `--ensemble`, `snapshot` and `wait --changed` pick this terminal's ensemble, else the newest open ensemble, even when several are open. With no ensemble open, the token is the index token, so `wait --changed` wakes when an ensemble starts.
@@ -306,6 +345,7 @@ four players. The Go tests compare it with `baton` output. The panel tests
 check the same example, the fixtures and `fake-baton` against the
 [JSON schema](snapshot.schema.json).
 
+- Optional `ensemble.task_source` holds `kind` (`markdown` or `muninn`), `path` and the Muninn `profile` name when applicable. Without it, the ensemble uses Maestro.
 - `ensemble.conductor` names the conductor. Each entry in `players` has a boolean `conductor` flag.
 - `ensemble` is null and `players`, `posts`, `tasks`, `leases`, `needs_you` and `snoozed` are empty arrays when no ensemble is open. Arrays are never null.
 - `status` is `idle`, `working`, `done`, `blocked`, `error`, `starting` (baton is starting the agent), `gone` (terminal not found or finished, or a start that stopped without finishing) or `""` (no terminal, or it reports nothing).

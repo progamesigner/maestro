@@ -1063,3 +1063,101 @@ test("Graph labels queued and review nodes even when the task has an owner", () 
   task.review_state = "escalated";
   check("Escalated");
 });
+
+function sourcePanel() {
+  const p = panel("idle","idle");
+  p.input = () => {
+    let value = "", change;
+    return {value:()=>value, set_value:v=>{ value=v; change?.({},cx); },
+      on:(event,fn)=>{ if (event==="change") change=fn; }};
+  };
+  Object.assign(p,{hub:"box",form:{conductor:"me"},repoIn:p.input(),titleIn:p.input(),goalIn:p.input(),
+    startOptions:()=>({repo:"/cart",folders:[],agents:[]}), reads:[]});
+  p.titleIn.set_value("Cart");
+  p.baton = async args => {
+    p.reads.push(args);
+    return {code:0,stdout:JSON.stringify({source:{kind:args[args.indexOf("--source")+1],path:args[args.indexOf("--source-path")+1],
+      profile:args.includes("--source-profile") ? args[args.indexOf("--source-profile")+1] : undefined},
+      items:[{id:"cart",title:"Check\u001b[31m cart",acceptance:["Empty cart"]}],added:1,token:"seen"})};
+  };
+  return p;
+}
+
+test("start reads only on Preview and appends reviewed flags only to init", async () => {
+  const p=sourcePanel(), draw=()=>drawn(()=>p.startForm(theme));
+  click(draw(),"source-markdown");
+  const d=p.sourceDraft(true);
+  draw();
+  d.markdown.set_value("my plan.md");
+  p.startEnsemble(cx);
+  assert.equal(p.commands,undefined);
+  assert.deepEqual(p.reads,[]);
+  await p.previewSource(d,cx);
+  const flags=["--source","markdown","--source-path","my plan.md"];
+  assert.deepEqual(p.reads,[["source","preview","--json","--cwd","/cart",...flags]]);
+  assert.ok(draw().some(([m,v])=>m==="child" && v.includes?.("Check cart")));
+  p.startEnsemble(cx);
+  assert.deepEqual(p.commands[0](),["init","--title","Cart","--cwd","/cart",...flags,"--source-token","seen"]);
+  p.repoIn.set_value("/other");
+  assert.throws(p.commands[0],/preview/i);
+  p.commands=null;
+  p.startEnsemble(cx);
+  assert.equal(p.commands,null);
+  click(draw(),"source-maestro");
+  p.startEnsemble(cx);
+  assert.deepEqual(p.commands,[["init","--title","Cart","--cwd","/other"]]);
+});
+
+test("existing source reopens without reading, keeps drafts local and requires fresh preview", async () => {
+  const p=sourcePanel();
+  p.snap.ensemble.task_source={kind:"muninn",profile:"Team_A",path:"Plans"};
+  p.openSource();
+  const draw=()=>drawn(()=>p.pageView(theme)), d=p.sourceDraft(false);
+  draw();
+  assert.equal(d.muninn.value(),"Plans");
+  d.profile.set_value("bad-name");
+  await p.previewSource(d,cx);
+  assert.deepEqual(p.reads,[]);
+  d.profile.set_value("Team_A");
+  await p.previewSource(d,cx);
+  const flags=["--ensemble","abc","--source","muninn","--source-path","Plans","--source-profile","Team_A"];
+  assert.deepEqual(p.reads,[["source","preview","--json",...flags]]);
+  click(draw(),"source-apply");
+  assert.deepEqual(p.commands[0](),["source","apply",...flags,"--source-token","seen"]);
+  p.hub="other";
+  assert.throws(p.commands[0],/preview/i);
+  p.hub="box";
+  d.muninn.set_value("Draft");
+  const pending=p.previewSource(d,cx);
+  d.muninn.set_value("Changed");
+  d.muninn.set_value("Draft");
+  await pending;
+  assert.ok(!draw().some(([m,v])=>m==="id" && v==="source-apply"));
+  p.snap.ensemble={id:"xyz"};
+  assert.equal(p.sourceDraft(false).kind,"maestro");
+  p.snap.ensemble={id:"abc",task_source:{kind:"muninn",profile:"Team_A",path:"Plans"}};
+  p.openSource();
+  assert.equal(p.sourceDraft(false).muninn.value(),"Draft");
+  click(draw(),"source-clear");
+  assert.deepEqual(p.commands[0](),["source","clear","--ensemble","abc"]);
+});
+
+test("source conflicts and malformed previews keep drafts and block import", async () => {
+  const p=sourcePanel();
+  p.openSource();
+  const draw=()=>drawn(()=>p.pageView(theme));
+  click(draw(),"source-markdown");
+  draw();
+  const d=p.sourceDraft(false);
+  d.markdown.set_value("/plans/cart.md");
+  await p.previewSource(d,cx);
+  assert.ok(draw().some(([m,v])=>m==="child" && v==="Import tasks"));
+  p.baton=async()=>({code:1,stderr:"baton: conflict for cart"});
+  await p.previewSource(d,cx);
+  assert.ok(draw().some(([m,v])=>m==="child" && v==="conflict for cart"));
+  assert.ok(!draw().some(([m,v])=>m==="id" && v==="source-apply"));
+  p.baton=async()=>({code:0,stdout:JSON.stringify({items:[],added:0,token:"unchecked"})});
+  await p.previewSource(d,cx);
+  assert.ok(!draw().some(([m,v])=>m==="id" && v==="source-apply"));
+  assert.equal(d.markdown.value(),"/plans/cart.md");
+});
