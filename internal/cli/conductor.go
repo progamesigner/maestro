@@ -11,6 +11,7 @@ import (
 
 // conductorOpts are the init flags that start an agent to conduct.
 type conductorOpts struct {
+	source                        sourcePlan
 	agent, model, name, role, cwd string
 	noHooks, noCourier            bool
 	maxPlayers                    int
@@ -49,7 +50,7 @@ func (r *runner) initConductor(title, goal string, o conductorOpts) (initDone, e
 	if !o.noHooks {
 		r.ensureHooks(cwd, m.Agent == "claude", o.notes)
 	}
-	c, err := r.st.InitWith(r.ctx, ensemble.InitOptions{Title: title, Goal: goal, Conductor: ensemble.You, Repo: cwd, MaxPlayers: o.maxPlayers})
+	c, err := r.st.InitWith(r.ctx, ensemble.InitOptions{Title: title, Goal: goal, Conductor: ensemble.You, Repo: cwd, MaxPlayers: o.maxPlayers, TaskSource: o.source.Source, SourceItems: o.source.Items})
 	if err != nil {
 		return done, err
 	}
@@ -78,9 +79,13 @@ func (r *runner) initConductor(title, goal string, o conductorOpts) (initDone, e
 		by = fmt.Sprintf("Started by %s of ensemble %s (terminal %s), not by the person: ",
 			t.Labels[ensemble.LabelPlayer], t.Labels[ensemble.LabelEnsemble], via)
 	}
+	work := "Split the goal into tasks with baton task add \"title\" --to NAME, and ask @you for decisions."
+	if len(o.source.Items) > 0 {
+		work = "Read the imported plan with baton task list --json before assigning work. Ask @you for decisions."
+	}
 	text := fmt.Sprintf("@%s %sYou conduct this ensemble. Goal: %s "+
 		"No players yet: start them with baton add NAME --agent AGENT --spawn; the ensemble holds at most %d players, you included. "+
-		"Split the goal into tasks with baton task add \"title\" --to NAME, and ask @you for decisions.",
+		work,
 		m.Name, by, ensemble.Sentence(goal), c.Limit())
 	p, err := r.st.PostVia(r.ctx, c, ensemble.You, via, text)
 	if err != nil {

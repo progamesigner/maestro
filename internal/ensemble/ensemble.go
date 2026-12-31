@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/progamesigner/maestro/internal/hc"
+	"github.com/progamesigner/maestro/internal/tasksource"
 )
 
 // You is the person at the keyboard. It is a valid sender, recipient and conductor but never a player.
@@ -45,6 +46,7 @@ var (
 
 // Ensemble is the maestro-v2-<id> document.
 type Ensemble struct {
+	TaskSource *tasksource.Config `json:"task_source,omitempty"`
 	Dispatches map[int]dispatch   `json:"dispatches,omitempty"`
 	Snoozes    []Snooze           `json:"snoozes,omitempty"`
 	ID         string             `json:"id"`
@@ -224,6 +226,8 @@ func (s *Store) Init(ctx context.Context, title, goal, conductor string, first *
 
 // InitOptions describes a new ensemble.
 type InitOptions struct {
+	TaskSource                   *tasksource.Config
+	SourceItems                  []tasksource.Item
 	Title, Goal, Conductor, Repo string
 	First                        *Player // the conductor, when it joins at once
 	MaxPlayers                   int     // 0 means DefaultMaxPlayers
@@ -267,6 +271,9 @@ func (s *Store) InitWith(ctx context.Context, o InitOptions) (*Ensemble, error) 
 			m := *first
 			m.Joined = now
 			c.Players[m.Name] = &m
+		}
+		if _, err := c.applySource(o.TaskSource, o.SourceItems, now); err != nil {
+			return nil, err
 		}
 		if _, err := s.Core.DocSet(ctx, ensembleDoc(id), c, 0); errors.Is(err, hc.ErrConflict) {
 			continue // the id is taken

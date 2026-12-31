@@ -71,6 +71,32 @@ var taskKey = regexp.MustCompile(`^[a-zA-Z0-9._:-]{1,128}$`)
 
 // AddTaskWithOptions checks references on every write attempt.
 func (s *Store) AddTaskWithOptions(ctx context.Context, id, by, title, to string, opts TaskOptions) (Task, error) {
+	plan, err := newTask(title, to, opts, s.now())
+	if err != nil {
+		return Task{}, err
+	}
+	var t Task
+	_, err = s.change(ctx, id, func(c *Ensemble) error {
+		if !c.isPlayer(by) {
+			return fmt.Errorf("%s is not in the ensemble", by)
+		}
+		if to != "" && !c.isPlayer(to) {
+			return fmt.Errorf("%s is not in the ensemble; players: %s", to, strings.Join(c.PlayerNames(), ", "))
+		}
+		var err error
+		t, err = c.addTask(plan)
+		if err != nil {
+			return err
+		}
+		return c.checkTaskBudget(t.ID)
+	})
+	if errors.Is(err, errStop) {
+		return t, nil
+	}
+	return t, err
+}
+
+func newTask(title, to string, opts TaskOptions, now time.Time) (Task, error) {
 	if opts.Key != "" && (!taskKey.MatchString(opts.Key) || to != "") {
 		return Task{}, errors.New("use a 1–128 character key (letters, digits, . _ : -) without --to")
 	}
@@ -92,51 +118,46 @@ func (s *Store) AddTaskWithOptions(ctx context.Context, id, by, title, to string
 	if err := capped("the acceptance criteria", strings.Join(opts.Acceptance, "\n"), MaxNote); err != nil {
 		return Task{}, err
 	}
-	now := s.now()
-	var t Task
-	_, err := s.change(ctx, id, func(c *Ensemble) error {
-		if !c.isPlayer(by) {
-			return fmt.Errorf("%s is not in the ensemble", by)
-		}
-		if to != "" && !c.isPlayer(to) {
-			return fmt.Errorf("%s is not in the ensemble; players: %s", to, strings.Join(c.PlayerNames(), ", "))
-		}
-		if opts.Key != "" {
-			for _, old := range c.Tasks {
-				if old.Key != opts.Key {
-					continue
-				}
-				if old.Title != title || old.Parent != opts.Parent || !slices.Equal(old.Dependencies, opts.Dependencies) || !slices.Equal(old.Acceptance, opts.Acceptance) {
-					return fmt.Errorf("key %q belongs to task #%d with a different plan", opts.Key, old.ID)
-				}
-				t = old
-				return errStop
-			}
-		}
-		if err := c.taskRoom(); err != nil {
-			return err
-		}
-		if opts.Parent != 0 && c.Task(opts.Parent) == nil {
-			return fmt.Errorf("no parent task #%d", opts.Parent)
-		}
-		if err := c.checkDependencies(opts.Dependencies, to != ""); err != nil {
-			return err
-		}
-		c.NextTask = max(c.NextTask, len(c.Tasks)) + 1
-		t = Task{TaskOptions: opts, ID: c.NextTask, Title: title, State: Open, Created: now, Updated: now}
-		if to != "" {
-			t.Owner, t.State = to, Claimed
-		}
-		c.Tasks = append(c.Tasks, t)
-		if c.pruneDone(t.ID) > TaskBudget {
-			return errors.New("tasks exceed the storage limit; finish outstanding tasks or use fewer links")
-		}
-		return nil
-	})
-	if errors.Is(err, errStop) {
-		return t, nil
+	t := Task{TaskOptions: opts, Title: title, State: Open, Created: now, Updated: now}
+	if to != "" {
+		t.Owner, t.State = to, Claimed
 	}
-	return t, err
+	return t, nil
+}
+
+func (c *Ensemble) addTask(t Task) (Task, error) {
+	opts := t.TaskOptions
+	if opts.Key != "" {
+		for _, old := range c.Tasks {
+			if old.Key != opts.Key {
+				continue
+			}
+			if old.Title != t.Title || old.Parent != opts.Parent || !slices.Equal(old.Dependencies, opts.Dependencies) || !slices.Equal(old.Acceptance, opts.Acceptance) {
+				return Task{}, fmt.Errorf("key %q belongs to task #%d with a different plan", opts.Key, old.ID)
+			}
+			return old, errStop
+		}
+	}
+	if err := c.taskRoom(); err != nil {
+		return Task{}, err
+	}
+	if opts.Parent != 0 && c.Task(opts.Parent) == nil {
+		return Task{}, fmt.Errorf("no parent task #%d", opts.Parent)
+	}
+	if err := c.checkDependencies(opts.Dependencies, t.Owner != ""); err != nil {
+		return Task{}, err
+	}
+	c.NextTask = max(c.NextTask, len(c.Tasks)) + 1
+	t.ID = c.NextTask
+	c.Tasks = append(c.Tasks, t)
+	return t, nil
+}
+
+func (c *Ensemble) checkTaskBudget(keep int) error {
+	if c.pruneDone(keep) > TaskBudget {
+		return errors.New("tasks exceed the storage limit; finish outstanding tasks or use fewer links")
+	}
+	return nil
 }
 
 func (c *Ensemble) checkDependencies(ids []int, requireDone bool) error {

@@ -109,6 +109,9 @@ Watch and steer players:
   baton remove NAME            drop a player; end its terminal if baton started it
 
 Work:
+  baton source preview --source markdown|muninn --source-path PATH [--source-profile NAME] [--cwd DIR | --ensemble ID] [--json]
+  baton source apply --ensemble ID --source KIND --source-path PATH [--source-profile NAME] --source-token TOKEN
+  baton source clear --ensemble ID
   baton task add "title" [--to NAME | --key KEY] [--after ID]... [--parent ID] [--accept TEXT]...
   baton task claim N | done N [--note T] | drop N | list [--json]
   baton task route N NAME | route N --clear   set or clear automatic assignment by the courier
@@ -169,6 +172,7 @@ var commands = map[string]func(r *runner, args []string) error{
 	"status":   (*runner).status,
 	"review":   (*runner).review,
 	"task":     (*runner).task,
+	"source":   (*runner).source,
 	"tutti":    func(r *runner, a []string) error { return r.cue(a, "@all ") },
 	"unlease":  (*runner).unlease,
 	"wait":     (*runner).wait,
@@ -317,6 +321,7 @@ func (r *runner) init(args []string) error {
 	fs := flag.NewFlagSet("baton init", flag.ContinueOnError)
 	fs.SetOutput(r.Stderr)
 	r.spaceFlag(fs)
+	source := bindSource(fs)
 	title := fs.String("title", "", "what the ensemble is for")
 	goal := fs.String("goal", "", "the outcome that ends the ensemble")
 	conductor := fs.String("conductor", "", "start this agent to conduct the ensemble (claude, codex, agy, pi…)")
@@ -336,6 +341,17 @@ func (r *runner) init(args []string) error {
 	}
 	given := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	var plan sourcePlan
+	if given["source"] || given["source-path"] || given["source-profile"] || given["source-token"] {
+		repo, err := r.abs(*cwd)
+		if err != nil {
+			return err
+		}
+		plan, err = r.readSource(&ensemble.Ensemble{Repo: repo}, *source, false)
+		if err != nil {
+			return err
+		}
+	}
 	out, notes := r.Stdout, r.Stdout
 	if *asJSON {
 		r.Stdout = io.Discard // the JSON object is the only output
@@ -351,7 +367,7 @@ func (r *runner) init(args []string) error {
 		if given["agent"] {
 			return errors.New("--agent goes with --conduct-here; --conductor names the agent to start")
 		}
-		done, err := r.initConductor(*title, *goal, conductorOpts{agent: *conductor, model: *model, name: *name, role: *role,
+		done, err := r.initConductor(*title, *goal, conductorOpts{source: plan, agent: *conductor, model: *model, name: *name, role: *role,
 			cwd: *cwd, noHooks: *noHooks, noCourier: *noCourier, notes: notes, maxPlayers: *maxPlayers})
 		if *asJSON && done.id != "" {
 			// An agent runs, so stdout names the ensemble even when a later step failed.
@@ -399,7 +415,7 @@ func (r *runner) init(args []string) error {
 		initial = *name
 	}
 	c, err := r.st.InitWith(r.ctx, ensemble.InitOptions{Title: *title, Goal: *goal, Conductor: initial, Repo: repo, First: first,
-		MaxPlayers: *maxPlayers})
+		MaxPlayers: *maxPlayers, TaskSource: plan.Source, SourceItems: plan.Items})
 	if err != nil {
 		return err
 	}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/progamesigner/maestro/internal/hc"
+	"github.com/progamesigner/maestro/internal/tasksource"
 )
 
 // IdleAfter is how long a player may sit idle or done with nothing to do before it needs you.
@@ -52,14 +53,15 @@ type EnsembleRef struct {
 
 // EnsembleInfo is the selected ensemble's header.
 type EnsembleInfo struct {
-	ActivityTracking bool      `json:"activity_tracking"`
-	ID               string    `json:"id"`
-	Title            string    `json:"title"`
-	Goal             string    `json:"goal"`
-	Conductor        string    `json:"conductor"`
-	Created          time.Time `json:"created"`
-	Repo             string    `json:"repo"`        // where new players work by default; empty when unset
-	MaxPlayers       int       `json:"max_players"` // how many players the ensemble may hold
+	TaskSource       *tasksource.Config `json:"task_source,omitempty"`
+	ActivityTracking bool               `json:"activity_tracking"`
+	ID               string             `json:"id"`
+	Title            string             `json:"title"`
+	Goal             string             `json:"goal"`
+	Conductor        string             `json:"conductor"`
+	Created          time.Time          `json:"created"`
+	Repo             string             `json:"repo"`        // where new players work by default; empty when unset
+	MaxPlayers       int                `json:"max_players"` // how many players the ensemble may hold
 }
 
 // PlayerView is one player with the status herdr-core reports for its terminal.
@@ -213,7 +215,7 @@ func (s *Store) Snapshot(ctx context.Context, terms hc.Terminals, o SnapshotOpti
 	} else if m := c.PlayerAt(o.Terminal); m != nil {
 		snap.Me = m.Name
 	}
-	snap.Ensemble = &EnsembleInfo{ID: c.ID, Title: c.Title, Goal: c.Goal, Conductor: c.Conductor, Created: c.Created,
+	snap.Ensemble = &EnsembleInfo{TaskSource: c.TaskSource, ID: c.ID, Title: c.Title, Goal: c.Goal, Conductor: c.Conductor, Created: c.Created,
 		Repo: c.Repo, MaxPlayers: c.Limit()}
 
 	cur, _, err := get[cursorState](ctx, s.Core, cursorDoc(c.ID))

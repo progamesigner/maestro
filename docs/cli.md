@@ -137,6 +137,46 @@ Find a key in `baton snapshot --json`. For example, use
 `baton snooze --clear idle:qa` to bring it back. Only the person can
 snooze items. A blocked player always stays visible.
 
+## Task sources
+
+Preview a new ensemble with the repository you will pass to `init`.
+
+```sh
+baton source preview --cwd /work/cart --source markdown --source-path plans --json
+baton init --title Cart --cwd /work/cart --source markdown --source-path plans --source-token "$TOKEN"
+```
+
+Use the preview's `token` as `TOKEN`. All three conductor modes accept the
+same source flags. Omit them to start without an external source. For
+an existing ensemble, use its explicit ID on both commands.
+
+```sh
+baton source preview --ensemble "$ID" --source markdown --source-path plans --json
+baton source apply --ensemble "$ID" --source markdown --source-path plans --source-token "$TOKEN"
+baton source clear --ensemble "$ID"
+```
+
+Preview JSON includes `source`, ordered `items`, the count of new tasks
+in `added` and a `token` tied to the plan and destination. Each item has
+an `id`, a `title` and optional `parent`, `dependencies` and `acceptance`.
+Apply reads the plan again and checks the token before saving the source
+and tasks together. Clear keeps all tasks. See [Choosing a task source](guide.md#choosing-a-task-source).
+
+For Muninn, set a named profile in the environment of the process that
+launches baton on the hub. Profile names start with an ASCII letter and
+allow up to 32 letters, digits and underscores. Case matters.
+
+```sh
+export MAESTRO_MUNINN_Cart='{"url":"https://notes.example.org/mcp","agent":"planner","user":"team"}'
+baton source preview --cwd /work/cart --source muninn --source-profile Cart --source-path Projects/Cart --json
+```
+
+Pass the same three source flags to `init` or `source apply`. The profile
+can include a `headers` object of string values for authentication. Keep
+secrets out of paths and command arguments. Use HTTPS or loopback HTTP.
+The ensemble records the source kind, path and profile name. Anyone who can
+read the board can see these fields and the imported task text.
+
 ## Exit codes
 
 | Code | Meaning |

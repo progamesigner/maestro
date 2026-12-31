@@ -87,6 +87,16 @@
         "created": { "$ref": "#/$defs/time" },
         "repo": { "type": "string" },
         "max_players": { "type": "integer", "minimum": 1 },
+        "task_source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "path"],
+          "properties": {
+            "kind": { "enum": ["markdown", "muninn"] },
+            "path": { "type": "string", "minLength": 1 },
+            "profile": { "type": "string" }
+          }
+        },
         "activity_tracking": { "type": "boolean", "description": "A live courier is tracking activity for this ensemble." }
       }
     },

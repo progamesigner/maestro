@@ -200,15 +200,47 @@ that stalls for 30 minutes can get one reminder when its original agent is
 available. Check **Needs you** if the agent still needs help. Maestro leaves
 blocked prompts and terminal restarts to you.
 
-#### From Markdown cards
+#### Choosing a task source
 
-The optional [board bridge](../tools/board/README.md) imports selected
-Muninn or local Markdown cards as unassigned tasks. Preview the plan first.
-You can also run it periodically to record completion references without
-changing card ownership or closing the card. An import alone authorizes no
-agent to start work.
+When you start an ensemble, leave **Task source** on **Maestro** to add
+tasks yourself. Maestro reads no files or services by default. To bring
+in an existing plan, choose a source on the machine running baton.
 
-If you plan in Markdown, with one card per task, the properties map to flags like this:
+- **Markdown** reads one `.md` file or a folder and its subfolders. A relative
+  path starts at the ensemble repository. Absolute paths and `~/` work too.
+  Select a folder of plans. The reader rejects symbolic links and limits a
+  scan to 4,096 Markdown files, 1 MiB per file and 16 MiB total.
+- **Muninn** reads a vault path using a [named profile](cli.md#task-sources)
+  on that machine. Enter the full folder path or a note ending in `.md`.
+  A request can read up to 256 notes within 30 seconds and 16 MiB of responses.
+
+Select **Preview** and check the titles, dependencies and acceptance criteria
+before starting. For an existing ensemble, open **Task source** under **Tasks**
+or in the menu. You or the conductor can preview and import, reload or
+disconnect. A changed plan needs a fresh preview. New tasks start unassigned.
+A new agent conducting the ensemble receives the goal and a prompt to read
+the imported plan.
+
+Both readers understand unchecked boxes like `- [ ] Test the cart`.
+Indent a box under another to group them. Give each box a unique title
+within its file. Checked boxes and fenced code examples are skipped.
+
+For dependencies, use one Markdown file per task. For example, put this
+frontmatter in `Ship.md` beside a task card called `Build.md`.
+
+```yaml
+---
+title: Ship the cart
+dependencies: ["[[Build]]"]
+acceptance: ["All checkout tests pass"]
+---
+```
+
+Use `action`, or a `title` with `state: todo`, `parent`, `dependencies` or
+`acceptance`. The reader uses the card in place of checkboxes in its body.
+Use a unique file name or a path within the selected folder for links.
+Missing, ambiguous or cyclic links stop the import. Completed cards
+satisfy dependencies. The reader also accepts these board properties.
 
 | Property | Example | Flag |
 | --- | --- | --- |
@@ -216,7 +248,16 @@ If you plan in Markdown, with one card per task, the properties map to flags lik
 | `project:board:dependencies` | `["[[Cart reducer]]", "[[Cart copy]]"]` | `--after 2 --after 3` |
 | `project:board:acceptance` | `["Cart totals match"]` | `--accept "Cart totals match"` |
 
-`baton` does not read cards, import them or keep them in step with its tasks. Ask the conductor to do it: add a card only after its parent and all its dependencies have been added, note the ID that `baton` prints for each, and use that ID in place of the link.
+Reload adds new tasks and preserves existing progress. Maestro matches
+cards by path and checkboxes by file and title within the selected source.
+Renaming a file or checkbox, changing the source path or switching profiles
+can create new tasks. If a matching task has a different plan, the whole
+import stops. Disconnecting keeps all tasks. Maestro only reads the source
+on preview and import. It never writes back or closes tasks from file changes.
+
+The optional [board bridge](../tools/board/README.md) has separate rules for
+periodic imports and completion references. Use one importer per plan to
+avoid duplicates.
 
 Update every `baton` that writes to the ensemble before you use these flags: the one on your PATH, the one in the panel's folder, and the running courier, which you must end and start again. An older `baton` does not know the new fields. It ignores prerequisites, and can erase them from every task the next time it writes the ensemble.
 
