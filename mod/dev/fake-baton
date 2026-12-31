@@ -28,7 +28,7 @@ FAIL = os.path.join(STATE, "fail")
 VALUE_FLAGS = {"--for", "--ensemble", "--posts", "--changed", "--timeout", "--title", "--goal", "--agent", "--role", "--mode",
                "--terminal", "--to", "--ttl", "--name", "--cwd", "--on", "--model", "--since", "--note",
                "--accept", "--lines", "--conductor", "--conduct-terminal", "--space",
-               "--source", "--source-path", "--source-profile", "--source-token"}
+               "--source", "--source-path", "--source-profile", "--source-token", "--cursor"}
 STAMP = re.compile(r'"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)"')
 
 
@@ -271,6 +271,26 @@ def main(argv):
         print("flag provided but not defined: -json", file=sys.stderr)  # what an older baton says
         return 2
     if cmd == "source":
+        if pos == ["profiles"]:
+            print(json.dumps({"profiles": ["Codex", "Team_A"]}))
+            return 0
+        if pos in (["test"], ["browse"]):
+            if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,31}", flags.get("source-profile", "")):
+                sys.exit("baton: enter a Muninn profile name")
+            if pos == ["test"]:
+                print(json.dumps({"ok": True}))
+                return 0
+            pages = {
+                ("", ""): dict(folders=["Plans"], notes=["Inbox.md"]),
+                ("Plans", ""): dict(folders=["Plans/Cart"], notes=["Plans/Checkout.md"], next_cursor="more"),
+                ("Plans", "more"): dict(folders=[], notes=["Plans/Delivery.md"]),
+                ("Plans/Cart", ""): dict(folders=[], notes=["Plans/Cart/Tests.md"]),
+            }
+            page = pages.get((flags.get("source-path", ""), flags.get("cursor", "")))
+            if not page:
+                sys.exit("baton: unknown folder or cursor")
+            print(json.dumps(page))
+            return 0
         if "ensemble" in flags and flags["ensemble"] != (s["ensemble"] or {}).get("id"):
             sys.exit("baton: unknown ensemble")
         if pos == ["preview"] and ("ensemble" in flags) != ("cwd" in flags):

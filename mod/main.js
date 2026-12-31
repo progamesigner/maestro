@@ -8,6 +8,8 @@ import { exec, appHome, checking, run, theme, panes, terminalRows, props as host
 import * as herdr from "herdr";
 import * as L from "./logic.js";
 
+const DEFAULT_SOURCE = Object.freeze({kind:"maestro"});
+const PROFILE = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
 const MOD = "maestro";
 const AGENTS = ["claude", "codex", "agy", "pi"];
 const MODES = ["shared", "worktree", "readonly"];
@@ -107,7 +109,7 @@ export default class MaestroPanel extends View {
     this.titleIn = this.input("Checkout revamp", (cx) => this.startEnsemble(cx));
     this.goalIn = this.watch(TextareaState.new({ placeholder: "What the ensemble should get done", rows: 3 }));
     this.repoIn = this.input("~/src/shop", (cx) => this.startEnsemble(cx));
-    this.repoIn.on("change", (_e, cx) => { this.sourceDraft(true).review = null; cx.notify(); });
+    this.repoIn.on("change", (_e, cx) => { this.resetStartReview(); cx.notify(); });
     this.roleIn = this.input("engineer", (cx) => this.addPlayer(cx));
     this.roleIn.on("change", (_e, cx) => cx.notify());
     this.nameIn = this.input("", (cx) => this.addPlayer(cx));
@@ -443,7 +445,7 @@ export default class MaestroPanel extends View {
     const { next: doc, ask } = L.doctorOnRefresh(this.doc, err, this.err?.text, ensemble);
     this.doc = doc;
     if (ask !== null) cx.spawn(async (cx) => this.runDoctor(cx, ask, ensemble));
-    if (!err) this.apply(next);
+    if (!err) this.apply(next,cx);
     if (!err && this.focusMode) this.updateFocus(cx);
     if (!err) this.launchFlights(cx);
     if (!err) this.animateStage(cx);
@@ -462,7 +464,7 @@ export default class MaestroPanel extends View {
     cx.notify();
   }
 
-  apply(next) {
+  apply(next,cx) {
     const id = next.ensemble?.id ?? null;
     if (id !== this.postsEnsemble || next.ensemble?.repo !== this.snap?.ensemble?.repo) this.invalidateSources();
     if (id !== this.postsEnsemble) {
@@ -517,7 +519,10 @@ export default class MaestroPanel extends View {
     }
     for (const n of next.needs_you) if (n.type === "post") this.replyState(n);
     this.snap = next;
-    if (this.drawer === "source" && next.ensemble) this.prepareSourceInputs(this.sourceDraft(false));
+    if (this.drawer === "source" && next.ensemble) {
+      const d = this.sourceDraft(false);
+      if (!d[d.kind] && d.kind !== "maestro") this.chooseSource(d,d.kind,cx);
+    }
   }
 
   // Posts to you announce themselves while the window is in the background, and the app badge
@@ -908,6 +913,7 @@ export default class MaestroPanel extends View {
   }
 
   closePage() {
+    if (["start","source"].includes(this.drawer)) this.invalidateSources();
     this.drawer = this.closing = this.closed = null;
     this.handle.focus();
   }
@@ -1202,7 +1208,7 @@ export default class MaestroPanel extends View {
       return this.menuSurface(t,"dr-menu")
         .when(!this.full,el => el.child(entry("mi-full","⤢","Open full view","",() => this.openFull())))
         .when(!!this.snap?.ensemble,el => el.child(entry("mi-add","+","Add player","",() => { this.drawer = "add"; this.roleIn.focus(); })))
-        .when(!!this.snap?.ensemble,el => el.child(entry("mi-source","↻","Task source","",() => this.openSource())))
+        .when(!!this.snap?.ensemble,el => el.child(entry("mi-source","↻","Task source","",cx => this.openSource(cx))))
         .child(entry("mi-start","+","Start an ensemble","",() => { this.sourceDraft(true).review = null; this.drawer = "start"; }))
         .child(this.menuDivider(t))
         .child(entry("mi-settings","⚙","Settings","",() => this.openSettings()))
@@ -1266,7 +1272,7 @@ export default class MaestroPanel extends View {
         const on = key === current;
         return div().id(`${id}-${key}`).flex_1().h_full().flex().items_center().justify_center().rounded(7).cursor_pointer()
           .text_size(13).text_color(on ? t.foreground : t.muted).when(on, (el) => el.bg(t.selected).font_semibold())
-          .role("button").accessibility_label(tip(label)).on_click((_e, cx) => { pick(key); cx.notify(); }).child(label);
+          .role("button").accessibility_label(tip(label)).on_click((_e, cx) => { pick(key,cx); cx.notify(); }).child(label);
       }));
   }
 
@@ -1365,24 +1371,41 @@ export default class MaestroPanel extends View {
   }
 
   invalidateSources() {
-    for (const d of this.sources?.values() ?? []) d.review = null;
+    for (const d of this.sources?.values() ?? []) {
+      d.review = d.test = d.browse = null;
+      d.profileMenu = false;
+      if (d.profiles?.loading) d.profiles = null;
+    }
   }
 
-  openSource() {
+  openSource(cx) {
     this.closeMenus();
     this.drawer = "source";
     const d = this.sourceDraft(false);
-    d.review = null;
-    this.prepareSourceInputs(d);
+    this.chooseSource(d,d.kind,cx);
   }
 
-  sourceDraft(start) {
-    this.sources ??= new Map();
+  chooseSource(d,kind,cx) {
+    d.kind = kind;
+    d.review = d.profiles = d.test = d.browse = null;
+    d.profileMenu = false;
+    this.prepareSourceInputs(d);
+    if (kind === "muninn") this.readMuninn(d,cx,"profiles");
+  }
+
+  resetStartReview() {
+    const d = this.sourceDraft(true,false);
+    if (d) d.review = null;
+  }
+
+  sourceDraft(start,create=true) {
     const e = this.snap?.ensemble, id = start ? null : e?.id;
     const key = JSON.stringify([this.hub, start, id]);
     const saved = start ? null : e?.task_source;
-    let d = this.sources.get(key);
+    let d = this.sources?.get(key);
     if (!d || JSON.stringify(saved) !== JSON.stringify(d.saved)) {
+      if (!create) return;
+      this.sources ??= new Map();
       d = {key, start, id, saved, kind:["markdown","muninn"].includes(saved?.kind) ? saved.kind : "maestro"};
       this.sources.set(key, d);
     }
@@ -1399,7 +1422,7 @@ export default class MaestroPanel extends View {
   }
 
   currentSource(d) {
-    return d === this.sourceDraft(d.start) && (d.start || d.id === this.shownEnsemble);
+    return d === this.sourceDraft(d.start,false) && (d.start || d.id === this.shownEnsemble);
   }
 
   reviewed(d, review) {
@@ -1418,7 +1441,7 @@ export default class MaestroPanel extends View {
     this.notice = null;
     if (d.start && !repo) review.error = "Enter a repository first.";
     else if (!path || /:\/\//.test(path)) review.error = "Enter a file, note or folder path without a URL.";
-    else if (d.kind === "muninn" && !/^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(profile ?? ""))
+    else if (d.kind === "muninn" && !PROFILE.test(profile ?? ""))
       review.error = "Enter the hub’s profile name. Start with a letter and use up to 32 letters, digits or underscores.";
     cx.notify();
     if (review.error) return;
@@ -1464,25 +1487,120 @@ export default class MaestroPanel extends View {
       const state = d[key] = this.input("", () => this.handle.focus());
       const value = key === "profile" ? d.saved?.profile : key === d.saved?.kind && d.saved.path;
       if (typeof value === "string") state.set_value(value);
-      state.on("change", (_e,cx) => { d.review = null; cx.notify(); });
+      state.on("change", (_e,cx) => {
+        d.review = d.browse = null;
+        if (key === "profile") d.test = null;
+        cx.notify();
+      });
     }
   }
 
+  readMuninn(d,cx,op,path="",more=false) {
+    const profile = d.profile.value().trim();
+    const previous = more ? d.browse : null;
+    const request = d[op] = {loading:true};
+    const args = ["source",op];
+    if (op !== "profiles") {
+      if (!PROFILE.test(profile)) {
+        d[op] = {error:"Choose or enter a valid Muninn profile name."};
+        return cx.notify();
+      }
+      args.push("--source-profile",profile);
+      if (path) args.push("--source-path",path);
+      if (previous) args.push("--cursor",previous.next);
+    }
+    cx.notify();
+    const current = () => d[op] === request && d.kind === "muninn" && this.currentSource(d);
+    cx.spawn(async cx => {
+      if (!current()) return;
+      try {
+        const r = await this.baton([...args,"--json"]);
+        if (!current()) return;
+        if (r.code !== 0) throw r;
+        let data;
+        try { data = JSON.parse(r.stdout); } catch {}
+        const invalid = new Error("Invalid Muninn response. Check the baton version on this hub.");
+        if (op === "profiles") {
+          if (!Array.isArray(data?.profiles) || !data.profiles.every(p => typeof p === "string" && PROFILE.test(p))) throw invalid;
+          request.names = data.profiles;
+        } else if (op === "test") {
+          if (data?.ok !== true) throw invalid;
+        } else {
+          const prefix = path ? path + "/" : "";
+          const children = list => Array.isArray(list) && list.every(v => typeof v === "string" &&
+            v === L.cleanSnapshot(v) && v === v.trim() && v.startsWith(prefix) && /^[^/]+$/.test(v.slice(prefix.length)) &&
+            ![".",".."].includes(v.slice(prefix.length)));
+          if (!children(data?.folders) || !children(data?.notes) ||
+              (data.next_cursor != null && typeof data.next_cursor !== "string")) throw invalid;
+          request.path = path;
+          request.folders = [...(previous?.folders ?? []),...data.folders];
+          request.notes = [...(previous?.notes ?? []),...data.notes];
+          request.next = data.next_cursor;
+        }
+      } catch (e) {
+        if (!current()) return;
+        if (previous) Object.assign(request,previous);
+        request.error = L.explainFailure(e,this.hub).text;
+      }
+      request.loading = false;
+      cx.notify();
+    });
+  }
+
+  muninnFields(t,body,d,field,note) {
+    const button = (id,label,fn) => this.pageButton(t,"source-"+id,label,fn,{solid:false,h:32});
+    const {profiles,test,browse:b} = d;
+    body.child(field("profile","Muninn profile","Enter the exact name on this hub. Keep URLs and credentials on the hub."));
+    if (profiles?.names?.length) {
+      body.child(button("profiles","Choose a profile ▾",cx => { d.profileMenu = !d.profileMenu; cx.notify(); }));
+      if (d.profileMenu) body.child(v_flex().id("source-names").max_h(160).overflow_y_scrollbar()
+        .children(profiles.names.map((name,i) => button("profile-"+i,name,cx => {
+          d.profileMenu = false;
+          d.review = d.test = d.browse = null;
+          d.profile.set_value(name);
+          cx.notify();
+        }))));
+    } else if (profiles) body.child(note(profiles.loading ? "Finding profiles…" : profiles.error || "No profiles found."));
+    body.child(button("test","Test connection",cx => this.readMuninn(d,cx,"test")));
+    if (test) body.child(note(test.loading ? "Testing…" : test.error || "Connected."));
+    body.child(field("muninn","Note or folder","Enter a vault path or browse from the root."));
+    body.child(button("browse","Browse",cx => this.readMuninn(d,cx,"browse")));
+    if (!b) return;
+    if (b.error) body.child(note(b.error));
+    if (b.loading) body.child(note("Loading…"));
+    if (!b.folders) return;
+    const select = path => cx => {
+      d.review = d.browse = null;
+      d.muninn.set_value(path);
+      cx.notify();
+    };
+    body.child(note(b.path || "Vault root"));
+    if (b.path) {
+      body.child(button("up","Up",cx => this.readMuninn(d,cx,"browse",b.path.split("/").slice(0,-1).join("/"))));
+      body.child(button("use-folder","Use this folder",select(b.path)));
+    }
+    const name = path => path.split("/").pop();
+    body.child(v_flex().id("source-children").max_h(220).overflow_y_scrollbar().gap(4)
+      .children(b.folders.map((path,i) => button("folder-"+i,name(path)+" /",cx => this.readMuninn(d,cx,"browse",path))))
+      .children(b.notes.map((path,i) => button("note-"+i,name(path),select(path)))));
+    if (b.next) body.child(button("more","Load more",cx => this.readMuninn(d,cx,"browse",b.path,true)));
+    else if (!b.notes.length && !b.folders.length) body.child(note("This folder is empty."));
+  }
+
   sourceForm(t, start) {
-    const d = this.activeSource = this.sourceDraft(start);
+    const d = this.activeSource = this.sourceDraft(start,false) ?? DEFAULT_SOURCE;
     const field = (key, label, hint) =>
       this.part(t,label,"",this.formBox(t,Input.new(d[key])).h(40),hint);
     const body = v_flex().w_full().gap(12);
     const choices = this.segments(t,"source",[["maestro","Maestro"],["markdown","Markdown"],["muninn","Muninn"]],
-      d.kind, kind => { d.kind = kind; d.review = null; this.prepareSourceInputs(d); });
+      d.kind, (kind,cx) => this.chooseSource(this.sourceDraft(start),kind,cx));
     body.child(start ? this.part(t,"Task source","",choices) : choices);
     const note = text => div().text_size(12).line_height("18px").text_color(t.muted).child(text);
     if (d.kind === "maestro") body.child(note(d.saved ? "Choose Disconnect to return to manual entry."
       : "Add tasks manually. Maestro reads no external source."));
     else {
       if (d.kind === "muninn") {
-        body.child(field("profile","Muninn profile","Use the exact name configured on this hub. Keep URLs and credentials on the hub."));
-        body.child(field("muninn","Note or folder","Enter the path in Muninn."));
+        this.muninnFields(t,body,d,field,note);
       } else body.child(field("markdown","Markdown file or folder","Use a path relative to Repository or an absolute path on this hub."));
       const r = d.review;
       if (r && r.key !== this.sourceArgs(d).key) d.review = null;
@@ -1515,7 +1633,7 @@ export default class MaestroPanel extends View {
       const fill = !this.repoDefault || this.repoIn.value() === this.repoDefault.path;
       this.repoDefault = { hub: this.hub, path: repo };
       if (fill && this.repoIn.value() !== repo) {
-        this.sourceDraft(true).review = null;
+        this.resetStartReview();
         this.repoIn.set_value(repo);
       }
     }
@@ -2153,7 +2271,7 @@ export default class MaestroPanel extends View {
     return v_flex().flex_1().min_h(0)
       .child(h_flex().flex_none().px(24).pt(12).gap(6).items_center()
         .child(toggle("graph","Graph")).child(toggle("list","List"))
-        .child(this.btn(t, "tasks-source", "Task source", cx => { this.openSource(); cx.notify(); }, {h:30}))
+        .child(this.btn(t, "tasks-source", "Task source", cx => { this.openSource(cx); cx.notify(); }, {h:30}))
         .child(div().text_size(12).text_color(t.muted).child(`${this.snap.tasks.length} task${this.snap.tasks.length === 1 ? "" : "s"}`)))
       .child(this.taskView === "list" ? this.taskListView(t) : this.taskGraphView(t,narrow));
   }

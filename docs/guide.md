@@ -122,6 +122,10 @@ baton cue "@conductor Ship the new cart behind a flag. Run baton status and bato
 ```
 
 In the panel's start form, choose **Who conducts → Existing** and pick the agent.
+The list covers tabs across spaces on the selected hub. A background terminal
+without a pane or a pane that has not reported an agent name stays off the list.
+An agent working or waiting for input appears once it reports idle or done
+and has no Maestro binding.
 
 `init` sends the agent nothing, not even the goal, so it does nothing until you send that first cue. Say in the cue what you want, because the agent has not been told how an ensemble works.
 
@@ -211,7 +215,9 @@ in an existing plan, choose a source on the machine running baton.
   Select a folder of plans. The reader rejects symbolic links and limits a
   scan to 4,096 Markdown files, 1 MiB per file and 16 MiB total.
 - **Muninn** reads a vault path using a [named profile](cli.md#task-sources)
-  on that machine. Enter the full folder path or a note ending in `.md`.
+  on that machine. Choose a profile and use **Test connection** to check
+  access. **Browse** lets you select a folder or a single note. You can
+  also type the full folder path or a note ending in `.md`.
   A request can read up to 256 notes within 30 seconds and 16 MiB of responses.
 
 Select **Preview** and check the titles, dependencies and acceptance criteria
@@ -252,7 +258,7 @@ Reload adds new tasks and preserves existing progress. Maestro matches
 cards by path and checkboxes by file and title within the selected source.
 Renaming a file or checkbox, changing the source path or switching profiles
 can create new tasks. If a matching task has a different plan, the whole
-import stops. Disconnecting keeps all tasks. Maestro only reads the source
+import stops. Disconnecting keeps all tasks. Browsing lists names. Maestro reads note contents
 on preview and import. It never writes back or closes tasks from file changes.
 
 The optional [board bridge](../tools/board/README.md) has separate rules for

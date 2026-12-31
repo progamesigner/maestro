@@ -60,10 +60,17 @@ you start, choose a source on the selected hub.
 
 - **Markdown** takes a file or folder. Enter a path relative to **Repository**
   or an absolute path on the hub.
-- **Muninn** takes a note or folder and the exact profile name configured on
-  the hub. The name starts with an ASCII letter and can contain up to 32 ASCII
-  letters, digits and underscores in all. Case matters. Keep the server URL
-  and credentials on the hub.
+- **Muninn** lists profile names on the selected hub when you choose it or
+  open a saved Muninn source. Pick a name from **Choose a profile** or type
+  it even if the list is unavailable. Names are case-sensitive and start
+  with an ASCII letter. Use up to 32 ASCII letters, digits and underscores.
+  Keep the server URL and credentials on the hub.
+
+For Muninn, **Test connection** checks the profile. Enter a vault path or
+choose **Browse** to start at the vault root. Open a folder to see its
+contents, use **Up** to go back one level or **Load more** to see the next
+page. Choose **Use this folder** inside a folder or click a single note to
+fill in the path. Neither action imports tasks.
 
 Choose **Preview** to read the source. Scroll through the titles, source IDs,
 parents, prerequisites and acceptance criteria. The count shows how many
@@ -326,6 +333,12 @@ baton snapshot --json [--ensemble ID] [--posts 100]
 baton wait --changed TOKEN [--ensemble ID] [--timeout 25s]   prints the new token; exit 3 on timeout
 baton cue / tutti / pass / task / add / kill / revive …  every action
 ```
+
+For [Muninn](#task-source), the panel lists names with `baton source profiles --json`.
+It runs `baton source test --source-profile NAME --json` on request.
+`baton source browse --source-profile NAME --json` lists immediate children
+as full vault paths. The panel adds `--source-path FOLDER` below the root
+and passes `next_cursor` as `--cursor CURSOR` for the next page.
 
 For a [task source](#task-source), the panel runs `baton source preview --json`
 with `--cwd REPO` for a new ensemble or `--ensemble ID` for an existing one.

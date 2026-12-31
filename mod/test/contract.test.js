@@ -101,6 +101,16 @@ test("fake-baton's --json outputs follow docs/snapshot.schema.json", { skip: !py
     assert.equal(imported.tasks.length,preview.added);
     assert.ok(imported.tasks.every(t=>t.state==="open" && !t.owner && !t.auto_to));
     assert.equal(run("source","preview","--json",...target,...flags).added,0);
+    const profile = ["--source-profile","Codex"];
+    assert.ok(run("source","profiles","--json").profiles.includes("Codex"));
+    assert.deepEqual(run("source","test",...profile,"--json"),{ok:true});
+    const root = run("source","browse",...profile,"--json");
+    const browse = ["source","browse",...profile,"--source-path",root.folders[0]];
+    const page = run(...browse,"--json");
+    assert.ok(page.next_cursor);
+    const more = run(...browse,"--cursor",page.next_cursor,"--json");
+    assert.ok(more.notes[0].startsWith(root.folders[0]+"/"));
+    assert.ok(!page.notes.includes(more.notes[0]));
     const notes = ["--source","muninn","--source-profile","Team_A","--source-path","Notes"];
     const other = run("source","preview","--json",...target,...notes);
     const change = (...args) => {

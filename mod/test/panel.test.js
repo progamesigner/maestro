@@ -289,12 +289,12 @@ function drawn(draw) {
   return events;
 }
 
-function click(events,id) {
+function click(events,id,context=cx) {
   const at = events.findIndex(([method,value]) => method === "id" && value === id);
   assert.ok(at >= 0, `missing ${id}`);
   const handler = events.slice(at).find(([method]) => method === "on_click")?.[1];
   assert.equal(typeof handler,"function");
-  handler({},cx);
+  handler({},context);
 }
 
 
@@ -1064,6 +1064,8 @@ test("Graph labels queued and review nodes even when the task has an owner", () 
   check("Escalated");
 });
 
+const sourceCx = {...cx,spawn:fn=>fn(cx)};
+
 function sourcePanel() {
   const p = panel("idle","idle");
   p.input = () => {
@@ -1084,10 +1086,134 @@ function sourcePanel() {
   return p;
 }
 
+test("Muninn discovers names on choice, tests a profile and browses full paths", async () => {
+  const p=sourcePanel(), draw=()=>drawn(()=>p.startForm(theme));
+  let pending, reply={profiles:["Team","Codex"]};
+  p.baton=async args=>{ p.reads.push(args); return {code:0,stdout:JSON.stringify(reply)}; };
+  const choose=id=>{ click(draw(),id,{...cx,spawn:fn=>{pending=fn(cx);}}); return pending; };
+  draw();
+  assert.equal(p.sources,undefined);
+  assert.deepEqual(p.reads,[]);
+  await choose("source-muninn");
+  assert.deepEqual(p.reads,[["source","profiles","--json"]]);
+  const d=p.sourceDraft(true);
+  assert.equal(d.profile.value(),"");
+  await choose("source-profiles");
+  d.profile.set_value=name=>{ d.profile.value=()=>name; };
+  d.browse={loading:true};
+  d.test={loading:true};
+  d.review={token:"stale"};
+  await choose("source-profile-1");
+  assert.equal(d.browse,null);
+  assert.equal(d.test,null);
+  assert.equal(d.review,null);
+  assert.equal(d.profile.value(),"Codex");
+  const flags=["--source-profile","Codex"];
+  reply={ok:true};
+  await choose("source-test");
+  assert.deepEqual(p.reads.at(-1),["source","test",...flags,"--json"]);
+  assert.ok(draw().some(([m,v])=>m==="child" && v==="Connected."));
+  reply={folders:["Plans"],notes:[]};
+  await choose("source-browse");
+  assert.deepEqual(p.reads.at(-1),["source","browse",...flags,"--json"]);
+  reply={folders:[],notes:["Plans/A.md"],next_cursor:"a+b"};
+  await choose("source-folder-0");
+  const folder=[...flags,"--source-path","Plans"];
+  assert.deepEqual(p.reads.at(-1),["source","browse",...folder,"--json"]);
+  reply={folders:[],notes:["Plans/B.md"]};
+  await choose("source-more");
+  assert.deepEqual(p.reads.at(-1),["source","browse",...folder,"--cursor","a+b","--json"]);
+  d.review={token:"old"};
+  await choose("source-note-1");
+  assert.equal(d.muninn.value(),"Plans/B.md");
+  assert.equal(d.review,null);
+  reply={folders:["Plans"],notes:[]};
+  await choose("source-browse");
+  reply={folders:[],notes:[]};
+  await choose("source-folder-0");
+  await choose("source-up");
+  assert.deepEqual(p.reads.at(-1),["source","browse",...flags,"--json"]);
+  reply={folders:["Plans"],notes:[]};
+  await choose("source-browse");
+  reply={folders:[],notes:[]};
+  await choose("source-folder-0");
+  await choose("source-use-folder");
+  assert.equal(d.muninn.value(),"Plans");
+});
+
+test("saved Muninn discovers once and ignores late results after edits or switching sources", async () => {
+  const p=sourcePanel(), draw=()=>drawn(()=>p.pageView(theme));
+  let pending;
+  const context={...cx,spawn:fn=>{pending=fn(cx);}};
+  p.snap.ensemble.task_source={kind:"muninn",profile:"Manual",path:"Plans"};
+  p.baton=async args=>{
+    p.reads.push(args);
+    return {code:0,stdout:JSON.stringify({profiles:[],folders:[],notes:["Old.md"],ok:true})};
+  };
+  p.openSource(context);
+  await pending;
+  draw(); draw();
+  assert.deepEqual(p.reads,[["source","profiles","--json"]]);
+  const d=p.sourceDraft(false);
+  assert.equal(d.profile.value(),"Manual");
+  click(draw(),"source-browse",context);
+  d.profile.set_value("Other");
+  d.profile.set_value("Manual");
+  await pending;
+  assert.ok(!draw().some(([m,v])=>m==="id" && v==="source-note-0"));
+  click(draw(),"source-test",context);
+  click(draw(),"source-markdown",context);
+  await pending;
+  click(draw(),"source-muninn",context);
+  await pending;
+  assert.ok(!draw().some(([m,v])=>m==="child" && v==="Connected."));
+});
+
+test("Muninn keeps manual input on errors and only accepts the latest browse on this hub", async () => {
+  const p=sourcePanel(), draw=()=>drawn(()=>p.startForm(theme));
+  const jobs=[], context={...cx,spawn:fn=>jobs.push(fn(cx))};
+  const choose=id=>click(draw(),id,context);
+  p.baton=async()=>({code:1,stderr:"baton: profiles unavailable"});
+  choose("source-muninn");
+  await jobs.pop();
+  assert.ok(draw().some(([m,v])=>m==="child" && v==="profiles unavailable"));
+  const d=p.sourceDraft(true);
+  d.profile.set_value("Manual");
+  d.muninn.set_value("Tasks.md");
+  const replies=[];
+  p.baton=()=>new Promise(resolve=>replies.push(note=>resolve({
+    code:0,stdout:JSON.stringify({folders:[],notes:[note]})
+  })));
+  choose("source-browse");
+  choose("source-browse");
+  replies[1]("Current.md");
+  await jobs.pop();
+  replies[0]("Old.md");
+  await jobs.pop();
+  assert.deepEqual(d.browse.notes,["Current.md"]);
+  choose("source-browse");
+  replies[2]("Other/Unexpected.md");
+  await jobs.pop();
+  assert.match(d.browse.error,/Invalid Muninn/);
+  assert.equal(d.muninn.value(),"Tasks.md");
+  choose("source-browse");
+  p.batonIn=p.input();
+  const storage=Object.getOwnPropertyDescriptor(globalThis,"localStorage");
+  Object.defineProperty(globalThis,"localStorage",{configurable:true,value:{getItem:()=>null}});
+  try { p.useHub("other",{...cx,spawn(){}}); }
+  finally {
+    if (storage) Object.defineProperty(globalThis,"localStorage",storage);
+    else delete globalThis.localStorage;
+  }
+  replies[3]("Late.md");
+  await jobs.pop();
+  assert.equal(d.browse,null);
+});
+
 test("initial start keeps separate source inputs across choices and hubs", () => {
   const p=sourcePanel(), draw=()=>drawn(()=>p.startForm(theme));
   p.snap.ensemble=null;
-  click(draw(),"source-muninn");
+  click(draw(),"source-muninn",sourceCx);
   draw();
   const d=p.sourceDraft(true);
   d.muninn.set_value("Plans");
@@ -1099,7 +1225,7 @@ test("initial start keeps separate source inputs across choices and hubs", () =>
   draw();
   assert.equal(p.sourceDraft(true).markdown.value(),"");
   p.hub="box";
-  click(draw(),"source-muninn");
+  click(draw(),"source-muninn",sourceCx);
   draw();
   assert.equal(d.muninn.value(),"Plans");
   assert.equal(d.markdown.value(),"tasks.md");
@@ -1109,10 +1235,10 @@ test("an open source form follows saved source changes before rendering", () => 
   const p=sourcePanel(), draw=()=>drawn(()=>p.pageView(theme));
   Object.assign(p,{postsEnsemble:"abc",full:true,replyFields:new Map()});
   p.snap.ensemble.task_source={kind:"markdown",path:"tasks.md"};
-  p.openSource();
+  p.openSource(sourceCx);
   draw();
   assert.equal(p.sourceDraft(false).markdown.value(),"tasks.md");
-  p.apply({ensemble:{id:"abc",task_source:{kind:"muninn",profile:"Team",path:"Plans"}},posts:[],needs_you:[]});
+  p.apply({ensemble:{id:"abc",task_source:{kind:"muninn",profile:"Team",path:"Plans"}},posts:[],needs_you:[]},sourceCx);
   draw();
   const d=p.sourceDraft(false);
   assert.equal(d.profile.value(),"Team");
@@ -1147,20 +1273,20 @@ test("start reads only on Preview and appends reviewed flags only to init", asyn
   assert.deepEqual(p.commands,[["init","--title","Cart","--cwd","/other"]]);
 });
 
-test("existing source reopens without reading, keeps drafts local and requires fresh preview", async () => {
+test("existing source reopens without previewing, keeps drafts local and requires fresh preview", async () => {
   const p=sourcePanel();
   p.snap.ensemble.task_source={kind:"muninn",profile:"Team_A",path:"Plans"};
-  p.openSource();
+  p.openSource(sourceCx);
   const draw=()=>drawn(()=>p.pageView(theme)), d=p.sourceDraft(false);
   draw();
   assert.equal(d.muninn.value(),"Plans");
   d.profile.set_value("bad-name");
   await p.previewSource(d,cx);
-  assert.deepEqual(p.reads,[]);
+  assert.deepEqual(p.reads,[["source","profiles","--json"]]);
   d.profile.set_value("Team_A");
   await p.previewSource(d,cx);
   const flags=["--ensemble","abc","--source","muninn","--source-path","Plans","--source-profile","Team_A"];
-  assert.deepEqual(p.reads,[["source","preview","--json",...flags]]);
+  assert.deepEqual(p.reads,[["source","profiles","--json"],["source","preview","--json",...flags]]);
   click(draw(),"source-apply");
   assert.deepEqual(p.commands[0](),["source","apply",...flags,"--source-token","seen"]);
   p.hub="other";
@@ -1175,7 +1301,7 @@ test("existing source reopens without reading, keeps drafts local and requires f
   p.snap.ensemble={id:"xyz"};
   assert.equal(p.sourceDraft(false).kind,"maestro");
   p.snap.ensemble={id:"abc",task_source:{kind:"muninn",profile:"Team_A",path:"Plans"}};
-  p.openSource();
+  p.openSource(sourceCx);
   assert.equal(p.sourceDraft(false).muninn.value(),"Draft");
   click(draw(),"source-clear");
   assert.deepEqual(p.commands[0](),["source","clear","--ensemble","abc"]);
@@ -1183,7 +1309,7 @@ test("existing source reopens without reading, keeps drafts local and requires f
 
 test("source conflicts and malformed previews keep drafts and block import", async () => {
   const p=sourcePanel();
-  p.openSource();
+  p.openSource(sourceCx);
   const draw=()=>drawn(()=>p.pageView(theme));
   click(draw(),"source-markdown");
   draw();
